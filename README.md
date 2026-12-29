@@ -80,6 +80,12 @@ Users can also construct a `Triangulation`, `MappingQ1`, `FE_Q` and `DoFHandler`
 
 See the [Poisson tutorial](docs/tutorials/poisson.md) for wheel installation, numeric boundary IDs and an independent convergence check. The [compiler tutorial](docs/tutorials/compiler.md) runs the UFL compiler on its own and builds a C++ consumer for the generated header.
 
+## Hyperelasticity and operator actions
+
+The [hyperelastic tutorial](docs/tutorials/hyperelastic.md) starts from a stored energy, derives both variations with UFL, and solves equilibrium with prescribed displacements and free boundaries. For a bilinear form and a compatible increment, `d.apply(form, direction, bcs, method="matrix_free")` applies the operator with homogeneous constraints. Use `method="fe_values"` to compare with direct directional integration. Both paths support scalar and two-component Q1/Q2 fields on the current serial 2D meshes.
+
+See the [verification record](docs/development-status.md) for the tested configurations and reproduction steps.
+
 ## Planning documents
 
 | If you want to… | Read |

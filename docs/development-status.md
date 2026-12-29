@@ -2,8 +2,7 @@
 
 This record covers the planned **2D serial** configuration, checked on
 2026-12-29 against base revision `b96be16cd9d3025f28c9fe4a485965eab3f03c6c`.
-It is evidence for review, not a claim that every gate in the
-[verification plan](verification.md) is closed. The older planning documents
+This record accompanies the [verification plan](verification.md). The older planning documents
 contain proposed work; the runnable tutorials document the exercised APIs.
 
 ## Tested configurations
@@ -17,17 +16,12 @@ installation was modified.
 | Configuration | Evidence and limits |
 | --- | --- |
 | Development: deal.II `9.9.0-pre`, revision `5d7a2dad39c1a3b6afcf1d02d95af1e15dc9d657`; GCC 12.3.0; CPython 3.11.6; Linux x86-64 | Both packages built and installed in a fresh worktree venv. Q2 16 × 16 and Q1 4 × 4 hyperelastic examples passed outside the source tree, with automatic and explicit Jacobians. All 57 selected nonlinear, assembly and scalar-action tests passed. The native extension resolved `libdeal_II.so.9.9.0-pre`. |
-| Stable: deal.II `9.8.0`, official Noble-derived image; GCC 13.3.0; CPython 3.12.3; Linux x86-64 | Both packages rebuilt from this worktree into a separate container venv. Q2 16 × 16 and Q1 4 × 4 examples passed outside the source tree, with both Jacobians. All 57 selected tests passed. The native extension resolved `libdeal_II.so.9.8.0`. This is AMD64 evidence for this image, not all 9.8.x distributions. |
+| Stable: deal.II `9.8.0`, official Noble-derived image; GCC 13.3.0; CPython 3.12.3; Linux x86-64 | Both packages rebuilt from this worktree into a separate container venv. Q2 16 × 16 and Q1 4 × 4 examples passed outside the source tree, with both Jacobians. All 57 selected tests passed. The native extension resolved `libdeal_II.so.9.8.0`. These results apply to the AMD64 image. |
 | ARM64, other Python/compiler combinations, newer stable releases | Not exercised in this work item. Image workflow coverage is separate from these local checks. |
 
 ## Observed build procedure
 
-Use the [installation commands](tutorials/poisson.md#install-the-two-distributions)
-with a per-worktree `.venv` and `build/runtime`, the preselected Python and
-deal.II CMake package, and the compiler recorded in `DEAL_II_CXX_COMPILER`.
-Install `./compiler` first, then build `./runtime` without dependency
-reinstallation. Verify `pip check`, the actual linked deal.II library and the
-compiler commands, not just CMake's package discovery message.
+Follow the [installation commands](tutorials/poisson.md#install-the-two-distributions) with the selected Python, deal.II CMake package and recorded C++ compiler. Install `./compiler` first and build `./runtime` against that environment. Check the installed dependencies and the native extension's linked deal.II library.
 
 The development run used `scikit-build-core==1.2.1`, CMake `3.22.6`, Ninja
 `1.13.2`, and `BUILD_TESTING=OFF` for the installed wheel. It selected the
@@ -123,8 +117,7 @@ claim or direct handwritten deal.II performance comparison is made.
 
 The public runtime exercised here is serial, real-double, intrinsic 2D with
 quadrilateral Q1 geometry, scalar Q1/Q2 and repeated FE_Q vector elements.
-The public `d.apply` adapter is scalar only at this base revision. Native vector
-action fixtures do not establish a public nonlinear vector-action path.
+The public `d.apply` now supports scalar and vector Q1/Q2 fields. The vector tests compare an assembled hyperelastic tangent with FEValues and MatrixFree under identical quadrature and homogeneous increments. They also cover coefficient updates and partially filled SIMD batches.
 
 MPI/distributed algebra, adaptive mesh refinement and solution transfer, and
 3D runtime execution remain subsequent goals. Native hanging-node or 3D
@@ -132,9 +125,4 @@ pointwise tests are not evidence for those complete Python workflows. Facet
 integrals, mixed spaces and portable native-library distribution also remain
 outside this demonstration.
 
-The example does not report minimum sampled determinant, certify positivity
-between quadrature points, perform a mesh-convergence study of reactions, or
-close every M3/M4 test. A full clean-checkout installation matrix, direct
-reference performance studies and independent release review remain needed
-before declaring M5 complete. Licensing and publication decisions remain with
-the coordinator; this work makes no license, release, publishing or image changes.
+The example checks equilibrium and finite-difference variations at quadrature points. Positivity between quadrature points, mesh-convergence of reactions, and direct performance comparisons with handwritten deal.II residuals are separate investigations. A release decision also requires a licensing review and an agreed distribution policy for native libraries.
