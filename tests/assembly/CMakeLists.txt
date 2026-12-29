@@ -13,3 +13,8 @@ add_executable(scalar_system_test scalar_system.cc)
 target_include_directories(scalar_system_test PRIVATE ../../runtime/cpp)
 deal_ii_setup_target(scalar_system_test)
 add_test(NAME assembly_scalar_system COMMAND scalar_system_test)
+
+add_executable(vector_cell_test vector_cell.cc)
+target_include_directories(vector_cell_test PRIVATE ../../runtime/cpp)
+deal_ii_setup_target(vector_cell_test)
+add_test(NAME assembly_vector_cell COMMAND vector_cell_test)
