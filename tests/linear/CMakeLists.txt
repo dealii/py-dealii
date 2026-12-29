@@ -8,3 +8,11 @@ add_executable(serial_system_test serial_system.cc)
 target_include_directories(serial_system_test PRIVATE ../../runtime/cpp)
 deal_ii_setup_target(serial_system_test)
 add_test(NAME linear_serial_system COMMAND serial_system_test)
+
+# Compile the same fixture through the no-UMFPACK path, while retaining the
+# installed library and its public configuration unchanged.
+add_executable(serial_system_no_umfpack_test serial_system.cc)
+target_compile_definitions(serial_system_no_umfpack_test PRIVATE PY_DEALII_TEST_WITHOUT_UMFPACK)
+target_include_directories(serial_system_no_umfpack_test PRIVATE ../../runtime/cpp)
+deal_ii_setup_target(serial_system_no_umfpack_test)
+add_test(NAME linear_serial_system_no_umfpack COMMAND serial_system_no_umfpack_test)
