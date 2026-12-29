@@ -1,6 +1,37 @@
 # py-dealii
 
-**Design proposal · Planning only.** This repository contains the design for a Python interface to [deal.II](https://www.dealii.org/). There is no installable package yet.
+Experiment with [deal.II](https://www.dealii.org/) 9.8.0 and UFL in Jupyter Notebook. The new variational interface is still at the design stage.
+
+## Start Jupyter locally
+
+With Docker running, use this command on Linux or macOS.
+
+```sh
+docker run --rm -it -p 127.0.0.1:8888:8888 ghcr.io/dealii/py-dealii:9.8.0
+```
+
+Open the **127.0.0.1** link printed by Jupyter, including its generated token. Keep the token private. The [starter notebook](notebooks/Start.ipynb) opens by default. Choose **Run → Run All Cells**. Refine a unit square with the existing `PyDealII.Release` bindings, then use UFL and Basix to explore Poisson and both variations of a hyperelastic energy. The mesh and symbolic examples run independently. The proposed `dealii` module and solve calls below are future work.
+
+Stop the server with Ctrl+C and confirm shutdown. The container is disposable. To keep your own notebooks, run the following command and save copies in the `work` folder. This leaves the bundled example visible.
+
+```sh
+mkdir -p work
+docker run --rm -it -p 127.0.0.1:8888:8888 \
+  -v "$PWD/work:/home/dealii/notebooks/work" ghcr.io/dealii/py-dealii:9.8.0
+```
+
+The container runs as the base image's `dealii` user (UID 1001). On Linux, grant that user write access to the mounted directory if needed. Use `--pull=always` before the image name to pick up a newer build.
+
+### Build and test locally
+
+```sh
+docker build -f docker/Dockerfile -t py-dealii:local .
+bash docker/smoke-test.sh py-dealii:local
+```
+
+The [image workflow](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml) tests AMD64 and ARM64 on native runners. Changes to the image, notebook or workflow trigger a build. Pull requests only run checks. Successful builds on `main` publish `latest`, `9.8.0` and `sha-<full commit>` to GHCR. A manual run on `main` can rebuild the image.
+
+## Planned packages
 
 The goal is to write a variational problem in [UFL](https://docs.fenicsproject.org/ufl/main/manual/form_language.html) and solve it with deal.II. The design has two separately installable packages in this repository. Their names are provisional.
 
