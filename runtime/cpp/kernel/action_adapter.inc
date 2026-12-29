@@ -1,7 +1,9 @@
 // Included in the binding translation unit to share its checked kernel loader,
-// layout and constraint types. This adapter currently accepts scalar 2D Q spaces.
+// layout and constraint types. Scalar and two-component 2D Q spaces share the
+// batch ABI, with component-aware slots for both state and direction.
+template <int n_components>
 std::vector<double>
-apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
+apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
                   const unsigned int n, const KernelForm &form,
                   const SystemConstraints &constraints,
                   const unsigned int direction_index,
@@ -9,9 +11,10 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
 {
   check_constraints(layout, constraints);
   const auto &dofs = layout.native();
-  if (form.layout.rank != 1 || dofs.get_fe().n_components() != 1 ||
+  if (form.layout.rank != 1 || dofs.get_fe().n_components() != n_components ||
       direction_index >= form.coefficients.size())
-    throw std::invalid_argument("MatrixFree adapter requires a scalar directional residual");
+    throw std::invalid_argument("MatrixFree adapter requires a compatible directional residual");
+  assembly::detail::validate_components(form.layout, n_components);
   checked_rule(n);
   const auto batch_kernel = form.batch();
   CellFormLayout action_layout = form.layout;
@@ -22,21 +25,26 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
       const auto &input = form.inputs[i];
       if (input.source != KernelForm::Source::constant &&
           input.source != KernelForm::Source::coordinate &&
+          input.component >= n_components)
+        throw std::invalid_argument("coefficient component exceeds element value shape");
+      if (input.source != KernelForm::Source::constant &&
+          input.source != KernelForm::Source::coordinate &&
           input.index == direction_index)
         {
           direction_slots[i] = action_layout.trial_slots.size();
           action_layout.trial_slots.push_back(
-            input.source == KernelForm::Source::value ? BasisSlot::value(0) :
-            BasisSlot::gradient(0, input.source == KernelForm::Source::dx ? 0 : 1));
+            input.source == KernelForm::Source::value ? BasisSlot::value(input.component) :
+            BasisSlot::gradient(input.component,
+                                input.source == KernelForm::Source::dx ? 0 : 1));
         }
     }
   if (action_layout.trial_slots.empty())
     throw std::invalid_argument("directional residual has no direction inputs");
-  using Action = action::MatrixFreeAction<2, 1, BasisSlot>;
+  using Action = action::MatrixFreeAction<2, n_components, BasisSlot>;
   Action op(dofs, mapping, dealii::QGauss<1>(n), constraints.constraints,
             action_layout, form.flags);
-  using Evaluation = Action::Evaluation;
-  using Number = Action::Number;
+  using Evaluation = typename Action::Evaluation;
+  using Number = typename Action::Number;
   std::vector<Vector> fields;
   std::vector<std::unique_ptr<Evaluation>> samples;
   for (std::size_t i = 0; i < form.coefficients.size(); ++i)
@@ -48,13 +56,17 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
   unsigned int current_batch = 0;
   const auto width = Number::size();
   const auto ni = form.inputs.size(), no = form.layout.test_slots.size();
-  std::vector<double> packed(width * ni), output(width * no);
+  // Padding is deliberately invalid: only active lanes may enter the kernel.
+  std::vector<double> packed(width * ni, std::numeric_limits<double>::quiet_NaN());
+  std::vector<double> output(width * no);
   std::vector<unsigned char> mask(width);
   Vector destination;
   op.apply(to_native(source, dofs.n_dofs()), destination,
     [&](Evaluation &phi, unsigned int batch, unsigned int) {
       geometry = &phi;
       current_batch = batch;
+      // A partial batch may follow a full one; discard its previous samples.
+      std::fill(packed.begin(), packed.end(), std::numeric_limits<double>::quiet_NaN());
       for (std::size_t i = 0; i < samples.size(); ++i)
         if (i != direction_index)
           {
@@ -83,10 +95,20 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
               else if (input.source == KernelForm::Source::coordinate)
                 value = geometry->quadrature_point(q)[input.index][lane];
               else if (input.source == KernelForm::Source::value)
-                value = samples[input.index]->get_value(q)[lane];
+                {
+                  if constexpr (n_components == 1)
+                    value = samples[input.index]->get_value(q)[lane];
+                  else
+                    value = samples[input.index]->get_value(q)[input.component][lane];
+                }
               else
-                value = samples[input.index]->get_gradient(q)
-                  [input.source == KernelForm::Source::dx ? 0 : 1][lane];
+                {
+                  const auto axis = input.source == KernelForm::Source::dx ? 0 : 1;
+                  if constexpr (n_components == 1)
+                    value = samples[input.index]->get_gradient(q)[axis][lane];
+                  else
+                    value = samples[input.index]->get_gradient(q)[input.component][axis][lane];
+                }
               packed[lane * ni + i] = value;
             }
         }
@@ -102,4 +124,24 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
       return 0;
     });
   return to_list(destination);
+}
+
+std::vector<double>
+apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
+                  const unsigned int n, const KernelForm &form,
+                  const SystemConstraints &constraints,
+                  const unsigned int direction_index,
+                  const std::vector<double> &source)
+{
+  switch (layout.native().get_fe().n_components())
+    {
+      case 1:
+        return apply_matrix_free_components<1>(layout, mapping, n, form,
+                                               constraints, direction_index, source);
+      case 2:
+        return apply_matrix_free_components<2>(layout, mapping, n, form,
+                                               constraints, direction_index, source);
+      default:
+        throw std::invalid_argument("MatrixFree adapter requires one or two components");
+    }
 }

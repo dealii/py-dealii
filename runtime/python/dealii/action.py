@@ -1,4 +1,4 @@
-"""Directional actions without a global matrix on serial scalar 2D Q1/Q2 spaces."""
+"""Directional actions without a global matrix on serial 2D Q1/Q2 spaces."""
 
 import numpy as np
 import ufl
@@ -20,7 +20,8 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     counterparts act on increments. Neither input is modified. Coefficients
     and constants are captured afresh on every call. ``method='fe_values'``
     explicitly assembles the directional residual, without a global matrix.
-    Vector spaces are currently unsupported by this public adapter.
+    Scalar FE_Q and two-component repeated FE_Q systems are supported. Physical
+    state coefficients must already carry their prescribed boundary values.
     """
     if method not in ("matrix_free", "fe_values"):
         raise ValueError("Expected method='matrix_free' or method='fe_values'")
@@ -30,8 +31,9 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     if len(arguments) != 2:
         raise ValueError("apply expects a bilinear UFL form")
     space = arguments[0].ufl_function_space()
-    if space.ufl_element().reference_value_shape:
-        raise NotImplementedError("apply currently supports scalar Q1/Q2 spaces only")
+    shape = space.ufl_element().reference_value_shape
+    if shape not in ((), (2,)):
+        raise NotImplementedError("apply supports scalar or two-component Q1/Q2 spaces")
     if (arguments[1].ufl_function_space().dof_handler is not space.dof_handler or
             direction.function_space.dof_handler is not space.dof_handler):
         raise ValueError("form and direction must use the same DoF handler")
@@ -43,13 +45,13 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     increment.assign(constraints.homogeneous().distribute(direction.snapshot()[1].tolist()))
     bound = _bind(ufl.action(form, increment), cache_dir, "c++")
     prepared = bound.prepare()
-    _check_spaces(prepared, space)
+    _check_spaces(prepared, space, allow_vector=True)
     n = _quadrature_size((bound,), space, quadrature)
     if method == "fe_values":
         return assemble_residual(bound, constraints, quadrature=QGauss(n), cache_dir=cache_dir)
     direction_index = next(i for i, c in enumerate(bound.lowered.coefficients)
                            if c is increment)
-    kernel = _native_kernel(prepared)
+    kernel = _native_kernel(prepared, component_aware=bool(shape))
     prepared.validate_layout()
     return np.asarray(_native().apply_matrix_free(
         space.dof_handler, space.mesh.mapping, n, kernel, constraints,
