@@ -32,11 +32,7 @@ extern "C" unsigned dealii_ufl_output_count_v1()
 
 extern "C" int dealii_ufl_pointwise_v1(const double *in, double *out)
 {
-  dealii_ufl_kernel::evaluate(in, out);
-  for (unsigned j = 0; j < dealii_ufl_kernel::output_count; ++j)
-    if (!std::isfinite(out[j]))
-      return 1;
-  return 0;
+  return dealii_ufl_kernel::evaluate_checked(in, out) ? 0 : 1;
 }
 
 extern "C" int dealii_ufl_batch_v1(int size, const unsigned char *active,
@@ -60,7 +56,18 @@ extern "C" int dealii_ufl_batch_v1(int size, const unsigned char *active,
 
 
 class Kernel:
-    """Hold the loaded library and its scalar and batched entry points."""
+    """Hold the loaded library and its checked scalar and batched entry points.
+
+    Domain errors and non-finite values raise FloatingPointError. A nonlinear
+    bridge can evaluate a lowered determinant or log-determinant form on its
+    candidate samples through the ordinary call/batch interfaces. A determinant
+    alone may be nonpositive: callers must test positivity; a log-determinant
+    kernel rejects nonpositive determinants before taking the logarithm.
+
+    ABI v1 symbols and statuses are unchanged: scalar failure is 1, batch
+    failure is the first failing active lane plus one, and success is zero.
+    Outputs must be discarded on failure; batch rows after failure are not run.
+    """
 
     def __init__(self, path: Path, input_count: int, output_count: int):
         self.path = path
@@ -83,7 +90,7 @@ class Kernel:
         inputs = (ctypes.c_double * self.input_count)(*values)
         outputs = (ctypes.c_double * self.output_count)()
         if self._point(inputs, outputs):
-            raise FloatingPointError("Non-finite pointwise kernel result")
+            raise FloatingPointError("Non-finite pointwise kernel result or invalid domain")
         return tuple(outputs)
 
     def evaluate_batch(self, points, *, active=None):
@@ -101,7 +108,9 @@ class Kernel:
         outputs = (ctypes.c_double * (size * self.output_count))()
         mask = (ctypes.c_ubyte * size)(*map(bool, active))
         if failure := self._batch(size, mask, inputs, outputs):
-            raise FloatingPointError(f"Non-finite kernel result in batch lane {failure - 1}")
+            raise FloatingPointError(
+                f"Non-finite kernel result in batch lane {failure - 1} or invalid domain"
+            )
         return tuple(
             tuple(outputs[i:i + self.output_count])
             for i in range(0, len(outputs), self.output_count)

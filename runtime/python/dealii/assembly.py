@@ -28,26 +28,36 @@ class QGauss:
 
 @dataclass(frozen=True)
 class DirichletBC:
-    """A constant scalar value on a numeric boundary ID or the full boundary."""
+    """Constant scalar or component values on a boundary ID or the full boundary."""
 
     space: FunctionSpace
-    value: float
+    value: float | tuple[float, ...]
     boundary: int | str
 
     def __post_init__(self):
         if not isinstance(self.space, FunctionSpace):
             raise TypeError("DirichletBC expects a deal.II function space")
-        if self.space.ufl_element().reference_value_shape:
-            raise ValueError("This assembly path requires a scalar boundary value")
-        if not isinstance(self.value, Real) or not math.isfinite(self.value):
-            raise ValueError("DirichletBC expects a finite real value")
+        shape = self.space.ufl_element().reference_value_shape
+        if shape:
+            try:
+                values = tuple(self.value)
+            except TypeError:
+                raise ValueError("Vector DirichletBC expects one finite value per component") from None
+            if len(values) != shape[0] or any(
+                not isinstance(value, Real) or not math.isfinite(value) for value in values
+            ):
+                raise ValueError("Vector DirichletBC expects one finite value per component")
+            object.__setattr__(self, "value", tuple(float(value) for value in values))
+        else:
+            if not isinstance(self.value, Real) or not math.isfinite(self.value):
+                raise ValueError("DirichletBC expects a finite real value")
+            object.__setattr__(self, "value", float(self.value))
         if self.boundary != "on_boundary" and (
             isinstance(self.boundary, bool)
             or not isinstance(self.boundary, Integral)
             or self.boundary < 0
         ):
             raise ValueError('Use a numeric boundary ID or "on_boundary"')
-        object.__setattr__(self, "value", float(self.value))
         if self.boundary != "on_boundary":
             object.__setattr__(self, "boundary", int(self.boundary))
 
@@ -211,19 +221,90 @@ def assemble_system(a, L, bcs=(), *, quadrature=None, cache_dir=None, compiler="
     space = bilinear.test_space
     prepared = bilinear.prepare(), linear.prepare()
     for form in prepared:
-        _check_spaces(form, space)
-    constraints = []
-    for bc in bcs:
-        if not isinstance(bc, DirichletBC) or bc.space.dof_handler is not space.dof_handler:
-            raise ValueError("Boundary conditions must use the system's DoF handler")
-        bc.space.validate_layout()
-        boundary_id = None if bc.boundary == "on_boundary" else bc.boundary
-        constraints.append((boundary_id, bc.value))
+        _check_spaces(form, space, allow_vector=True)
+    constraints = _boundary_values(space, bcs)
     n = _quadrature_size((bilinear, linear), space, quadrature)
-    a_kernel, L_kernel = (_native_kernel(form) for form in prepared)
+    a_kernel, L_kernel = (
+        _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
+        for form in prepared
+    )
     for form in prepared:
         form.validate_layout()
     matrix, rhs, affine_constraints = _native().assemble_system(
         space.dof_handler, space.mesh.mapping, n, a_kernel, L_kernel, constraints
     )
     return AssembledSystem(matrix, np.asarray(rhs), affine_constraints)
+
+
+def _boundary_values(space, bcs):
+    space.validate_layout()
+    conditions = []
+    for bc in bcs:
+        if not isinstance(bc, DirichletBC) or bc.space.dof_handler is not space.dof_handler:
+            raise ValueError("Boundary conditions must use the system's DoF handler")
+        bc.space.validate_layout()
+        conditions.append((None if bc.boundary == "on_boundary" else bc.boundary, bc.value))
+    return conditions
+
+
+def prepare_constraints(space, bcs=()):
+    """Prepare native state constraints u=C y+g for repeated assembly and updates."""
+    conditions = _boundary_values(space, bcs)
+    return _native().prepare_constraints(space.dof_handler, space.mesh.mapping, conditions)
+
+
+def apply_constraints(constraints, values):
+    """Return a constrained copy of a state vector, including prescribed data."""
+    return np.asarray(_native().apply_constraints(constraints, np.asarray(values).tolist()))
+
+
+def update_constraints(constraints, state, increment, step=1.0):
+    """Return a lifted trial state using a homogeneous increment; preserve inputs."""
+    return np.asarray(_native().update_constraints(
+        constraints, np.asarray(state).tolist(), np.asarray(increment).tolist(), step
+    ))
+
+
+def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compiler):
+    bound = _bind(form, cache_dir, compiler)
+    if bound.lowered.pointwise.rank != rank:
+        raise ValueError(f"Expected a rank-{rank} form")
+    space = _reference_space(bound)
+    prepared = bound.prepare()
+    _check_spaces(prepared, space, allow_vector=True)
+    kernel = _native_kernel(
+        prepared, component_aware=bool(space.ufl_element().reference_value_shape)
+    )
+    n = _quadrature_size((bound,), space, quadrature)
+    prepared.validate_layout()
+    assemble_native = _native().assemble_residual if rank == 1 else _native().assemble_tangent
+    result = assemble_native(space.dof_handler, space.mesh.mapping, n, kernel, constraints)
+    return np.asarray(result) if rank == 1 else result
+
+
+def assemble_residual(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++"):
+    """Assemble C^T R at the caller's lifted state, with constrained rows zero."""
+    return _assemble_constrained(form, constraints, 1, quadrature, cache_dir, compiler)
+
+
+def assemble_tangent(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++"):
+    """Assemble C^T K C with full-size homogeneous increment constraint rows."""
+    return _assemble_constrained(form, constraints, 2, quadrature, cache_dir, compiler)
+
+
+def assemble_nonlinear_system(tangent, residual, constraints, *, quadrature=None,
+                              cache_dir=None, compiler="c++"):
+    """Return a Newton system with rhs=-C^T R and homogeneous constraints.
+
+    State coefficients must already satisfy the prescribed constraints. A common
+    quadrature rule is used for both forms, including when selected automatically.
+    """
+    tangent, residual = (_bind(form, cache_dir, compiler) for form in (tangent, residual))
+    space = _reference_space(tangent)
+    for bound in (tangent, residual):
+        _check_spaces(bound.prepare(), space, allow_vector=True)
+    rule = QGauss(_quadrature_size((tangent, residual), space, quadrature))
+    options = dict(quadrature=rule, cache_dir=cache_dir, compiler=compiler)
+    matrix = assemble_tangent(tangent, constraints, **options)
+    rhs = -assemble_residual(residual, constraints, **options)
+    return AssembledSystem(matrix, rhs, constraints.homogeneous())

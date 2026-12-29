@@ -1,4 +1,5 @@
 #include "native_types.h"
+#include "assembly/evaluation_error.h"
 #include "kernel/assembly_bindings.h"
 
 #include <deal.II/fe/fe_q.h>
@@ -73,5 +74,7 @@ NB_MODULE(_native, module)
     .def_prop_ro("layout_generation", &DofLayout::layout_generation)
     .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
     .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
+  nb::exception<py_dealii::assembly::PointwiseEvaluationError>(
+    module, "KernelDomainError", PyExc_RuntimeError);
   py_dealii::register_assembly(module);
 }

@@ -1,6 +1,6 @@
 #include "assembly_bindings.h"
 
-#include "assembly/scalar_system.h"
+#include "assembly/scalar_assembly.h"
 #include "discretization/native_types.h"
 #include "linear/serial_system.h"
 
@@ -41,8 +41,9 @@ namespace py_dealii
     using Dofs     = dealii::DoFHandler<2>;
     using Vector   = dealii::Vector<double>;
     using Constraints = dealii::AffineConstraints<double>;
+    using BoundaryValue = std::variant<double, std::vector<double>>;
     using BoundaryValues = std::vector<std::pair<std::optional<unsigned int>,
-                                                double>>;
+                                                BoundaryValue>>;
 
     struct SparseOperator
     {
@@ -63,6 +64,31 @@ namespace py_dealii
     {
       DofIndex    size;
       Constraints constraints;
+      std::shared_ptr<DofLayout> layout;
+      std::uint64_t generation;
+
+      void
+      validate() const
+      {
+        layout->native();
+        if (layout->layout_generation() != generation)
+          throw std::invalid_argument("constraints refer to a stale DoF layout");
+      }
+
+      std::shared_ptr<SystemConstraints>
+      homogeneous() const
+      {
+        validate();
+        auto result = std::make_shared<SystemConstraints>();
+        result->size = size;
+        result->layout = layout;
+        result->generation = generation;
+        result->constraints.copy_from(constraints);
+        for (const auto &line : constraints.get_lines())
+          result->constraints.set_inhomogeneity(line.index, 0.0);
+        result->constraints.close();
+        return result;
+      }
     };
 
     std::vector<double>
@@ -122,24 +148,6 @@ namespace py_dealii
       for (const auto &[source, index] : inputs)
         expanded.emplace_back(source, index, 0);
       return expanded;
-    }
-
-    ScalarFormLayout
-    scalar_layout(const CellFormLayout &form)
-    {
-      const auto convert = [](const std::vector<BasisSlot> &slots) {
-        std::vector<ScalarSlot> converted;
-        for (const auto &slot : slots)
-          {
-            if (slot.component != 0)
-              throw std::invalid_argument("constrained assembly requires scalar slots");
-            converted.push_back(slot.axis ?
-                                  static_cast<ScalarSlot>(*slot.axis + 1) :
-                                  ScalarSlot::value);
-          }
-        return converted;
-      };
-      return {form.rank, convert(form.test_slots), convert(form.trial_slots)};
     }
 
     struct LibraryClose
@@ -452,26 +460,41 @@ namespace py_dealii
     }
 
     std::shared_ptr<SystemConstraints>
-    make_constraints(const Dofs &dofs,
+    make_constraints(const std::shared_ptr<DofLayout> &layout,
                      const Mapping &mapping,
                      const BoundaryValues &conditions)
     {
+      const auto &dofs = layout->native();
       auto result = std::make_shared<SystemConstraints>();
       result->size = dofs.n_dofs();
+      result->layout = layout;
+      result->generation = layout->layout_generation();
       auto &constraints = result->constraints;
       dealii::DoFTools::make_hanging_node_constraints(dofs, constraints);
       const auto available = dofs.get_triangulation().get_boundary_ids();
       std::map<DofIndex, double> prescribed;
       for (const auto &[index, value] : conditions)
         {
-          if (!std::isfinite(value))
-            throw std::invalid_argument("a Dirichlet value must be finite");
+          std::vector<double> components;
+          if (const auto scalar = std::get_if<double>(&value))
+            {
+              if (dofs.get_fe().n_components() != 1)
+                throw std::invalid_argument("vector Dirichlet data requires one value per component");
+              components.push_back(*scalar);
+            }
+          else
+            components = std::get<std::vector<double>>(value);
+          if (components.size() != dofs.get_fe().n_components())
+            throw std::invalid_argument("Dirichlet value shape does not match the element");
+          for (const auto component : components)
+            if (!std::isfinite(component))
+              throw std::invalid_argument("a Dirichlet value must be finite");
           if (index &&
               (*index >= dealii::numbers::invalid_boundary_id ||
                std::find(available.begin(), available.end(), *index) == available.end()))
             throw std::invalid_argument("unknown Dirichlet boundary ID");
 
-          dealii::Functions::ConstantFunction<2> function(value);
+          dealii::Functions::ConstantFunction<2> function(components);
           for (const auto boundary : available)
             if (!index || *index == boundary)
               {
@@ -499,34 +522,126 @@ namespace py_dealii
     }
 
     auto
-    assemble_system(const DofLayout &layout,
+    assemble_system(const std::shared_ptr<DofLayout> &layout,
                     const Mapping &mapping,
                     const unsigned int quadrature_order,
                     const KernelForm &bilinear,
                     const KernelForm &linear,
                     const BoundaryValues &conditions)
     {
-      const auto &dofs = layout.native();
-      if (dofs.get_fe().n_components() != 1)
-        throw std::invalid_argument("scalar assembly requires a scalar finite element");
-      if (bilinear.component_aware || linear.component_aware)
-        throw std::invalid_argument("constrained assembly requires scalar kernels");
+      const auto &dofs = layout->native();
+      if (dofs.get_fe().n_components() != 1 &&
+          (!bilinear.component_aware || !linear.component_aware))
+        throw std::invalid_argument("vector assembly requires component-aware kernels");
+      if (bilinear.layout.rank != 2 || linear.layout.rank != 1)
+        throw std::invalid_argument("A system requires one bilinear and one linear form");
+      assembly::detail::validate_components(bilinear.layout, dofs.get_fe().n_components());
+      assembly::detail::validate_components(linear.layout, dofs.get_fe().n_components());
       const auto quadrature = checked_rule(quadrature_order);
-      const auto constraints = make_constraints(dofs, mapping, conditions);
+      const auto constraints = make_constraints(layout, mapping, conditions);
       auto matrix = std::make_shared<SparseOperator>(dofs, constraints->constraints);
-      Vector rhs;
+      Vector rhs(dofs.n_dofs());
       KernelEvaluation evaluate_matrix(bilinear, dofs, quadrature.size());
       KernelEvaluation evaluate_rhs(linear, dofs, quadrature.size());
-      auto prepare_cell = [&](const dealii::FEValues<2> &values, const auto &) {
-        evaluate_matrix.prepare(values);
-        evaluate_rhs.prepare(values);
-      };
-      assemble_scalar_system(dofs, mapping, quadrature, constraints->constraints,
-                             scalar_layout(bilinear.layout), scalar_layout(linear.layout),
-                             bilinear.flags | linear.flags, prepare_cell,
-                             evaluate_matrix, evaluate_rhs, matrix->entries, rhs);
+      dealii::FEValues<2> values(mapping, dofs.get_fe(), quadrature,
+        basis_update_flags(bilinear.layout) | basis_update_flags(linear.layout) |
+        bilinear.flags | linear.flags);
+      ScalarCellTensor local_matrix, local_rhs;
+      std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
+      for (const auto &cell : dofs.active_cell_iterators())
+        {
+          values.reinit(cell);
+          evaluate_matrix.prepare(values);
+          evaluate_rhs.prepare(values);
+          assemble_cell(values, bilinear.layout, evaluate_matrix, local_matrix);
+          assemble_cell(values, linear.layout, evaluate_rhs, local_rhs);
+          cell->get_dof_indices(indices);
+          constraints->constraints.distribute_local_to_global(
+            local_matrix.matrix, local_rhs.vector, indices, matrix->entries, rhs, true);
+        }
       return std::make_tuple(matrix, to_list(rhs), constraints);
     }
+    void
+    check_constraints(const DofLayout &layout, const SystemConstraints &constraints)
+    {
+      constraints.validate();
+      if (&layout != constraints.layout.get())
+        throw std::invalid_argument("constraints belong to another DoF handler");
+    }
+
+    std::vector<double>
+    apply_constraints(const SystemConstraints &constraints,
+                      const std::vector<double> &state)
+    {
+      constraints.validate();
+      auto result = to_native(state, constraints.size);
+      constraints.constraints.distribute(result);
+      return to_list(result);
+    }
+
+    std::vector<double>
+    update_constraints(const SystemConstraints &constraints,
+                       const std::vector<double> &state,
+                       const std::vector<double> &increment,
+                       const double step)
+    {
+      if (!std::isfinite(step))
+        throw std::invalid_argument("the update step must be finite");
+      const auto homogeneous = constraints.homogeneous();
+      auto result = to_native(state, constraints.size);
+      auto direction = to_native(increment, constraints.size);
+      homogeneous->constraints.distribute(direction);
+      result.add(step, direction);
+      constraints.constraints.distribute(result);
+      return to_list(result);
+    }
+
+    FormResult
+    assemble_constrained(const DofLayout &layout,
+                         const Mapping &mapping,
+                         const unsigned int quadrature_order,
+                         const KernelForm &form,
+                         const SystemConstraints &constraints,
+                         const unsigned int rank)
+    {
+      check_constraints(layout, constraints);
+      if (form.layout.rank != rank)
+        throw std::invalid_argument("unexpected constrained form rank");
+      const auto &dofs = layout.native();
+      if (!form.component_aware && dofs.get_fe().n_components() != 1)
+        throw std::invalid_argument("vector assembly requires component-aware kernels");
+      assembly::detail::validate_components(form.layout, dofs.get_fe().n_components());
+      const auto homogeneous = constraints.homogeneous();
+      const auto &increments = homogeneous->constraints;
+      const auto quadrature = checked_rule(quadrature_order);
+      Vector residual(rank == 1 ? dofs.n_dofs() : 0);
+      std::shared_ptr<SparseOperator> matrix;
+      if (rank == 2)
+        matrix = std::make_shared<SparseOperator>(dofs, increments);
+      dealii::FEValues<2> values(mapping, dofs.get_fe(), quadrature,
+                                basis_update_flags(form.layout) | form.flags);
+      KernelEvaluation evaluate(form, dofs, quadrature.size());
+      ScalarCellTensor tensor;
+      std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
+      for (const auto &cell : dofs.active_cell_iterators())
+        {
+          values.reinit(cell);
+          evaluate.prepare(values);
+          assemble_cell(values, form.layout, evaluate, tensor);
+          cell->get_dof_indices(indices);
+          if (rank == 1)
+            increments.distribute_local_to_global(tensor.vector, indices, residual);
+          else
+            increments.distribute_local_to_global(tensor.matrix, indices, matrix->entries);
+        }
+      if (rank == 1)
+        {
+          increments.set_zero(residual);
+          return to_list(residual);
+        }
+      return matrix;
+    }
+
     const char *
     termination_name(const linear::LinearTermination termination)
     {
@@ -552,6 +667,7 @@ namespace py_dealii
                     const SystemConstraints &constraints,
                     const std::string &backend)
     {
+      constraints.validate();
       if (constraints.size != matrix.entries.m())
         throw std::invalid_argument("the constraints and matrix sizes differ");
       Vector solution;
@@ -604,19 +720,29 @@ namespace py_dealii
       });
     nb::class_<SystemConstraints>(module, "AffineConstraints")
       .def("is_constrained", [](const SystemConstraints &system, DofIndex i) {
+        system.validate();
         check_index(i, system.size);
         return system.constraints.is_constrained(i);
       })
       .def("inhomogeneity", [](const SystemConstraints &system, DofIndex i) {
+        system.validate();
         check_index(i, system.size);
         return system.constraints.get_inhomogeneity(i);
       })
-      .def("distribute", [](const SystemConstraints &system,
-                           const std::vector<double> &values) {
-        auto result = to_native(values, system.size);
-        system.constraints.distribute(result);
-        return to_list(result);
-      });
+      .def("distribute", &apply_constraints, "values"_a)
+      .def("homogeneous", &SystemConstraints::homogeneous);
+    module.def("prepare_constraints", &make_constraints, "layout"_a, "mapping"_a, "bcs"_a);
+    module.def("apply_constraints", &apply_constraints, "constraints"_a, "values"_a);
+    module.def("update_constraints", &update_constraints, "constraints"_a,
+               "state"_a, "increment"_a, "step"_a = 1.0);
+    module.def("assemble_residual", [](const DofLayout &layout, const Mapping &mapping,
+               unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
+      return assemble_constrained(layout, mapping, n, form, constraints, 1);
+    }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
+    module.def("assemble_tangent", [](const DofLayout &layout, const Mapping &mapping,
+               unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
+      return assemble_constrained(layout, mapping, n, form, constraints, 2);
+    }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
     module.def("assemble_form", &assemble_form, "layout"_a, "mapping"_a,
                "quadrature_points_per_axis"_a, "form"_a);
     module.def("assemble_system", &assemble_system, "layout"_a, "mapping"_a,
