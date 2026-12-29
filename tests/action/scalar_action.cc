@@ -1,4 +1,5 @@
 #include "action/scalar_action.h"
+#include "action/matrix_free_action.h"
 #include "assembly/scalar_system.h"
 
 #include <deal.II/base/function_lib.h>
@@ -13,6 +14,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <random>
 
 namespace {
@@ -31,11 +33,13 @@ void close(double actual, double expected) {
           "Action comparison failed");
 }
 
-// Cases: variable diffusion, shared nonsymmetric fixture, rectangular slots.
+// Cases: variable diffusion, shared nonsymmetric fixture, rectangular slots,
+// and constant-coefficient Poisson.
 void check(unsigned int degree, unsigned int problem) {
   Triangulation<2> mesh;
   GridGenerator::subdivided_hyper_cube(mesh, 3, 0, 1, true);
   mesh.begin_active()->set_refine_flag();
+  std::next(mesh.begin_active())->set_refine_flag();
   mesh.execute_coarsening_and_refinement();
   GridTools::transform(
       [](const Point<2> &p) {
@@ -56,11 +60,12 @@ void check(unsigned int degree, unsigned int problem) {
   VectorTools::interpolate_boundary_values(
       mapping, dofs, 1, Functions::ConstantFunction<2>(-0.75), constraints);
   constraints.close();
+  const bool diffusion = problem == 0 || problem == 3;
   const std::vector<ScalarSlot> grad{ScalarSlot::dx, ScalarSlot::dy};
   const std::vector<ScalarSlot> all{ScalarSlot::value, ScalarSlot::dx,
                                     ScalarSlot::dy};
   const ScalarFormLayout form =
-      problem == 0   ? ScalarFormLayout{2, grad, grad}
+      diffusion      ? ScalarFormLayout{2, grad, grad}
       : problem == 1 ? ScalarFormLayout{2, all, all}
                      : ScalarFormLayout{2, {ScalarSlot::value}, grad};
   std::vector<double> coefficient;
@@ -70,10 +75,11 @@ void check(unsigned int degree, unsigned int problem) {
     ++prepared;
     coefficient.resize(quadrature.size());
     for (const auto q : values.quadrature_point_indices())
-      coefficient[q] = coefficient_scale * (1 + values.quadrature_point(q)[0]);
+      coefficient[q] = coefficient_scale *
+          (problem == 3 ? 1. : 1 + values.quadrature_point(q)[0]);
   };
   auto matrix_kernel = [&](unsigned int q, double *out) {
-    if (problem == 0) {
+    if (diffusion) {
       out[0] = out[3] = coefficient[q];
       out[1] = out[2] = 0;
     } else if (problem == 1) {
@@ -88,7 +94,7 @@ void check(unsigned int degree, unsigned int problem) {
   auto directional_kernel = [&](unsigned int q, const auto &h, double *out) {
     require(q == calls++ % quadrature.size(),
             "Wrong quadrature callback order");
-    if (problem == 0) {
+    if (diffusion) {
       out[0] = coefficient[q] * h[0];
       out[1] = coefficient[q] * h[1];
     } else if (problem == 1) {
@@ -111,6 +117,55 @@ void check(unsigned int degree, unsigned int problem) {
                       source, actual);
   close(prepared, mesh.n_active_cells());
   close(calls, mesh.n_active_cells() * quadrature.size());
+
+  // The actual MatrixFree path runs before allocating the assembled matrix.
+  MatrixFreeScalarAction<2> mf(dofs, mapping, QGauss<1>(degree + 2),
+                               constraints, form, update_quadrature_points);
+  using Number = MatrixFreeScalarAction<2>::Number;
+  std::vector<Number> batch_coefficient;
+  unsigned int batches = 0, batch_calls = 0, active_cells = 0;
+  bool partial = false;
+  auto batch_prepare = [&](const auto &phi, auto, unsigned int active) {
+    ++batches;
+    active_cells += active;
+    partial |= active < Number::size();
+    batch_coefficient.resize(phi.n_q_points);
+    for (unsigned int q = 0; q < phi.n_q_points; ++q) {
+      batch_coefficient[q] = problem == 3 ? Number(coefficient_scale) :
+          coefficient_scale * (1. + phi.quadrature_point(q)[0]);
+      for (unsigned int lane = active; lane < Number::size(); ++lane)
+        batch_coefficient[q][lane] = batch_coefficient[q][0];
+    }
+  };
+  auto batch_kernel = [&](unsigned int q, const auto &h, Number *out,
+                          unsigned int active) {
+    ++batch_calls;
+    for (unsigned int lane = active; lane < Number::size(); ++lane)
+      for (const auto &slot : h)
+        close(slot[lane], slot[0]);
+    if (diffusion) {
+      out[0] = batch_coefficient[q] * h[0];
+      out[1] = batch_coefficient[q] * h[1];
+    } else if (problem == 1) {
+      out[0] = 2. * h[0] + 3. * h[1];
+      out[1] = 7. * h[2];
+      out[2] = -5. * h[0];
+    } else
+      out[0] = h[0] + 2. * h[1];
+    // Deliberately poison padding; the action must exclude it from scatter.
+    for (unsigned int lane = active; lane < Number::size(); ++lane)
+      for (unsigned int row = 0; row < form.test_slots.size(); ++row)
+        out[row][lane] = std::numeric_limits<double>::quiet_NaN();
+    return 0;
+  };
+  Vector<double> batched;
+  mf.apply(source, batched, batch_prepare, batch_kernel);
+  require(Number::size() > 1 && partial, "Missing partial SIMD batch");
+  close(active_cells, mesh.n_active_cells());
+  close(batches, mf.data().n_cell_batches());
+  close(batch_calls, batches * quadrature.size());
+  for (unsigned int i = 0; i < n; ++i)
+    close(batched[i], actual[i]);
 
   DynamicSparsityPattern dynamic(n, n);
   DoFTools::make_sparsity_pattern(dofs, dynamic, constraints, false);
@@ -156,7 +211,7 @@ void check(unsigned int degree, unsigned int problem) {
         const auto v = values.shape_value(i, q);
         const auto dv = values.shape_grad(i, q);
         const double integrand =
-            problem == 0 ? (1 + values.quadrature_point(q)[0]) * (dv * dh)
+            diffusion ? (problem == 3 ? 1. : 1 + values.quadrature_point(q)[0]) * (dv * dh)
             : problem == 1
                 ? 2 * v * h + 3 * v * dh[0] - 5 * dv[1] * h + 7 * dv[0] * dh[1]
                 : v * (dh[0] + 2 * dh[1]);
@@ -185,6 +240,27 @@ void check(unsigned int degree, unsigned int problem) {
     require(transposed.l2_norm() > 1e-4, "Fixture cannot detect transpose");
   }
 
+  // MatrixFree aliasing, homogeneous increments, and ignored constrained input.
+  Vector<double> mf_alias(source);
+  mf.apply(mf_alias, mf_alias, batch_prepare, batch_kernel);
+  mf_alias -= actual;
+  close(mf_alias.l2_norm(), 0);
+  Vector<double> changed(source);
+  for (const auto &line : constraints.get_lines())
+    changed[line.index] += 123.;
+  mf.apply(changed, mf_alias, batch_prepare, batch_kernel);
+  mf_alias -= actual;
+  close(mf_alias.l2_norm(), 0);
+  changed = source;
+  changed *= -0.5;
+  mf.apply(changed, mf_alias, batch_prepare, batch_kernel);
+  mf_alias.add(0.5, actual);
+  close(mf_alias.l2_norm(), 0);
+  Vector<double> lifting_after(n);
+  constraints.distribute(lifting_after);
+  lifting_after -= lifting;
+  close(lifting_after.l2_norm(), 0);
+
   // Alias support and linearity with homogeneous increments.
   Vector<double> alias(source);
   apply_scalar_action(dofs, mapping, quadrature, constraints, form,
@@ -198,17 +274,21 @@ void check(unsigned int degree, unsigned int problem) {
                       source, alias);
   alias.add(0.5, actual);
   close(alias.l2_norm(), 0);
-  if (problem == 0) {
+  if (diffusion) {
     coefficient_scale = 2;
     source *= -2;
     apply_scalar_action(dofs, mapping, quadrature, constraints, form,
                         update_quadrature_points, prepare, directional_kernel,
                         source, alias);
+    mf.apply(source, mf_alias, batch_prepare, batch_kernel);
+    mf_alias.add(-2, actual);
+    close(mf_alias.l2_norm(), 0);
     alias.add(-2, actual);
     close(alias.l2_norm(), 0);
   }
   std::cout << "Q" << degree << " problem=" << problem << " free=" << free_count
-            << " assembled/direct/alias/linearity PASS\n";
+            << " SIMD=" << Number::size() << " partial=" << partial
+            << " assembled/FEValues/MatrixFree/alias/linearity PASS\n";
 }
 
 void failures() {
@@ -256,6 +336,64 @@ void failures() {
     }
     require(caught, "Invalid layout accepted");
   }
+  DoFHandler<2> dofs(mesh);
+  dofs.distribute_dofs(fe);
+  AffineConstraints<double> constraints;
+  constraints.close();
+  MatrixFreeScalarAction<2> mf(dofs, mapping, QGauss<1>(2), constraints, form);
+  Vector<double> source(dofs.n_dofs()), destination;
+  auto prepare = [](auto &, auto, auto) {};
+  caught = false;
+  calls = 0;
+  try {
+    mf.apply(source, destination, prepare,
+             [&](auto q, const auto &, auto *out, auto) {
+               ++calls;
+               out[0] = 0.;
+               return q == 1 ? 7 : 0;
+             });
+  } catch (const std::runtime_error &error) {
+    caught = std::string(error.what()).find(
+                 "batch 0 at quadrature point 1 with status 7") != std::string::npos;
+  }
+  require(caught && calls == 2, "MatrixFree kernel status lost context");
+  caught = false;
+  try {
+    mf.apply(source, destination, prepare,
+             [](auto, const auto &, auto *, auto) -> int {
+               throw std::runtime_error("callback exception");
+             });
+  } catch (const std::runtime_error &error) {
+    caught = std::string(error.what()) == "callback exception";
+  }
+  require(caught, "MatrixFree callback exception swallowed");
+  caught = false;
+  try {
+    Vector<double> wrong_size(1);
+    mf.apply(wrong_size, destination, prepare,
+             [](auto, const auto &, auto *, auto) { return 0; });
+  } catch (const std::invalid_argument &) {
+    caught = true;
+  }
+  require(caught, "MatrixFree accepted wrong source size");
+  caught = false;
+  try {
+    MatrixFreeScalarAction<2> bad(
+        dofs, mapping, QGauss<1>(2), constraints,
+        {2, {ScalarSlot::dz}, {ScalarSlot::value}});
+  } catch (const std::invalid_argument &) {
+    caught = true;
+  }
+  require(caught, "MatrixFree accepted invalid slots");
+  caught = false;
+  try {
+    AffineConstraints<double> open;
+    open.add_line(0);
+    MatrixFreeScalarAction<2> bad(dofs, mapping, QGauss<1>(2), open, form);
+  } catch (const std::invalid_argument &) {
+    caught = true;
+  }
+  require(caught, "MatrixFree accepted open constraints");
   std::cout << "failure propagation/layout validation PASS\n";
 }
 } // namespace
@@ -263,7 +401,7 @@ void failures() {
 int main() {
   try {
     for (unsigned int degree : {1u, 2u})
-      for (unsigned int problem : {0u, 1u, 2u})
+      for (unsigned int problem : {0u, 1u, 2u, 3u})
         check(degree, problem);
     failures();
   } catch (const std::exception &error) {
