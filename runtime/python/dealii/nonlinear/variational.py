@@ -1,0 +1,77 @@
+"""Connect UFL residuals to native constrained assembly and serial UMFPACK."""
+
+import numpy as np
+import ufl
+
+from .. import assembly
+from ..model import Function
+from ..model.objects import _native
+from .newton import InadmissibleStateError, NewtonSolveError, newton_solve
+
+
+def solve_nonlinear(residual, u, bcs=(), *, J=None, quadrature=None,
+                    backend="umfpack", cache_dir=None, compiler="c++",
+                    **newton_options):
+    """Solve a rank-one residual using private trial coefficient storage.
+
+    Native KernelDomainError is the only retryable native assembly exception.
+    It must represent checked pointwise kernel rejection, not loader, ABI,
+    layout or compiler errors. With an older runtime lacking this typed
+    exception, native errors propagate unchanged.
+    """
+    space = u.function_space
+    if not isinstance(residual, ufl.Form) or len(residual.arguments()) != 1:
+        raise ValueError("R == 0 requires a residual with one test argument")
+    if J is None:
+        J = ufl.derivative(residual, u, ufl.TrialFunction(space))
+    if not isinstance(J, ufl.Form) or len(J.arguments()) != 2:
+        raise ValueError("J must be a bilinear UFL tangent form")
+    if any(arg.ufl_function_space() is not space
+           for form in (residual, J) for arg in form.arguments()):
+        raise ValueError("All form arguments must use the solution function's space")
+
+    # Keep the original coefficient identity in user forms. Only these bound
+    # replacements observe proposed states, including rejected line-search trials.
+    working = Function(space)
+    bound_r, bound_j = (
+        assembly._bind(ufl.replace(form, {u: working}), cache_dir, compiler)
+        for form in (residual, J)
+    )
+    rule = assembly.QGauss(assembly._quadrature_size((bound_r, bound_j), space, quadrature))
+    options = dict(quadrature=rule)
+    constraints = assembly.prepare_constraints(space, bcs)
+    homogeneous = constraints.homogeneous()
+    native = _native()
+    domain_type = getattr(native, "KernelDomainError", None)
+    domain_errors = () if domain_type is None else (domain_type,)
+
+    def evaluate(form, values, assemble):
+        working.assign(values)
+        try:
+            return assemble(form, constraints, **options)
+        except domain_errors as error:
+            raise InadmissibleStateError(str(error)) from error
+
+    def linear_solve(matrix, rhs):
+        status, values, _, message = native.solve_serial(
+            matrix, rhs.tolist(), homogeneous, backend,
+        )
+        if status != "solved":
+            raise np.linalg.LinAlgError(f"{status}: {message}")
+        return values
+
+    try:
+        values, report = newton_solve(
+            u.snapshot()[1],
+            lambda x: evaluate(bound_r, x, assembly.assemble_residual),
+            lambda x: evaluate(bound_j, x, assembly.assemble_tangent),
+            linear_solve=linear_solve,
+            constrain_state=lambda x: assembly.apply_constraints(constraints, x),
+            constrain_increment=lambda x, delta: assembly.apply_constraints(homogeneous, delta),
+            **newton_options,
+        )
+    except NewtonSolveError as error:
+        u.assign(error.solution)
+        raise
+    u.assign(values)
+    return report

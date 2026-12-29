@@ -1,5 +1,5 @@
-"""Global callback-based Newton iteration; native nonlinear assembly is pending."""
+"""Residual backtracking and the UFL-to-native nonlinear solve bridge."""
 
-from .newton import NewtonSolveError, SolveReport, newton_solve
+from .newton import InadmissibleStateError, NewtonSolveError, SolveReport, newton_solve
 
-__all__ = ["NewtonSolveError", "SolveReport", "newton_solve"]
+__all__ = ["InadmissibleStateError", "NewtonSolveError", "SolveReport", "newton_solve"]
