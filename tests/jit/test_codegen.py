@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from dealii_ufl.ir import Expr, Input, PointwiseForm, Slot
-from dealii_ufl.jit import generate_header
+from dealii_ufl.jit import compile_kernel, generate_header
 
 
 class HeaderTest(unittest.TestCase):
@@ -18,6 +18,24 @@ class HeaderTest(unittest.TestCase):
         logarithm = Expr("log", (Expr("input", value=0),))
         output = Expr("add", (logarithm, logarithm))
         return PointwiseForm(2, 0, inputs, (), (), (output,))
+
+    def test_batch_and_scalar_share_code_and_skip_inactive_lanes(self):
+        compiler = os.environ.get("CXX", "c++")
+        if not shutil.which(compiler):
+            self.skipTest("C++ compiler unavailable")
+        with TemporaryDirectory() as directory:
+            cache = Path(directory)
+            form = self.make_form()
+            kernel = compile_kernel(form, cache_dir=cache, compiler=compiler)
+            self.assertEqual(kernel([1.0]), (0.0,))
+            self.assertEqual(kernel.evaluate_batch([[2.0], [-1.0]], active=[True, False]),
+                             (kernel([2.0]), (0.0,)))
+            with self.assertRaisesRegex(FloatingPointError, "lane 1"):
+                kernel.evaluate_batch([[2.0], [-1.0]])
+            stamp = kernel.path.stat().st_mtime_ns
+            cached = compile_kernel(form, cache_dir=cache, compiler=compiler)
+            self.assertEqual(cached.path, kernel.path)
+            self.assertEqual(cached.path.stat().st_mtime_ns, stamp)
 
     def test_invalid_operation(self):
         form = PointwiseForm(2, 0, (), (), (), (Expr("unknown"),))

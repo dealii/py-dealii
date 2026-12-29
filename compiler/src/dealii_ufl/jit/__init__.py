@@ -2,4 +2,6 @@
 
 from .codegen import generate_header
 
-__all__ = ["generate_header"]
+from .kernel import compile_kernel
+
+__all__ = ["compile_kernel", "generate_header"]
