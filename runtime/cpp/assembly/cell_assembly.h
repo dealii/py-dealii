@@ -1,6 +1,8 @@
 #ifndef PY_DEALII_CELL_ASSEMBLY_H
 #define PY_DEALII_CELL_ASSEMBLY_H
 
+#include "assembly/evaluation_error.h"
+
 #include <deal.II/fe/fe_values.h>
 #include <deal.II/lac/full_matrix.h>
 #include <deal.II/lac/vector.h>
@@ -206,9 +208,9 @@ namespace py_dealii::assembly
       {
         const int status = evaluate(q, result.point_result.data());
         if (status != 0)
-          throw std::runtime_error("Pointwise kernel failed at quadrature point " +
-                                   std::to_string(q) + " with status " +
-                                   std::to_string(status));
+          throw PointwiseEvaluationError("Pointwise kernel failed at quadrature point " +
+                                         std::to_string(q) + " with status " +
+                                         std::to_string(status));
 
         const double weight = values.JxW(q);
         if (form.rank == 0)
