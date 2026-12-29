@@ -1,3 +1,25 @@
 *
 !notebooks/
 !notebooks/Start.ipynb
+!compiler/
+!compiler/pyproject.toml
+!compiler/src/
+!compiler/src/**
+!runtime/
+!runtime/pyproject.toml
+!runtime/CMakeLists.txt
+!runtime/cpp/
+!runtime/cpp/**
+!runtime/python/
+!runtime/python/**
+# Never package stale host extensions or other local build products.
+**/__pycache__/
+**/*.pyc
+**/*.so
+**/*.so.*
+**/*.o
+**/*.a
+**/*.egg-info/
+**/build/
+**/dist/
+**/.venv/
