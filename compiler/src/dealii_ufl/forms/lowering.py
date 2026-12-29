@@ -1,0 +1,311 @@
+"""Pointwise analysis for real H¹ cell forms on quadrilaterals and hexahedra."""
+
+from dataclasses import dataclass
+from math import isfinite
+
+import ufl
+from ufl import classes
+from ufl.algorithms import compute_form_data, expand_indices
+from ufl.algorithms.check_arities import ArityMismatch
+
+from ..ir import Expr, Input, PointwiseForm, Slot
+
+
+class FormLoweringError(ValueError):
+    """The form lies outside the supported UFL subset."""
+
+
+Degree = int | tuple[int, ...]
+Monomial = tuple[tuple[int, Slot], ...]
+Polynomial = dict[Monomial, Expr]
+
+
+@dataclass(frozen=True)
+class LoweredForm:
+    """Pointwise instructions and the UFL objects needed to bind runtime data."""
+
+    pointwise: PointwiseForm
+    domain: ufl.Mesh
+    coefficients: tuple[ufl.Coefficient, ...]
+    constants: tuple[ufl.Constant, ...]
+    quadrature_degree: Degree | None
+    estimated_polynomial_degree: Degree | None
+
+
+_ZERO = Expr("literal", value=0.0)
+_ONE = Expr("literal", value=1.0)
+
+
+def _literal(value):
+    value = float(value)
+    if not isfinite(value):
+        raise FormLoweringError("Expected a finite real literal")
+    return Expr("literal", value=value)
+
+
+def _add(a, b):
+    if a == _ZERO:
+        return b
+    if b == _ZERO:
+        return a
+    if a.op == b.op == "literal":
+        return _literal(a.value + b.value)
+    return Expr("add", (a, b))
+
+
+def _multiply(a, b):
+    if a == _ZERO or b == _ZERO:
+        return _ZERO
+    if a == _ONE:
+        return b
+    if b == _ONE:
+        return a
+    if a.op == b.op == "literal":
+        return _literal(a.value * b.value)
+    return Expr("mul", (a, b))
+
+
+def _sum_polynomials(a, b):
+    result = a.copy()
+    for monomial, factor in b.items():
+        result[monomial] = _add(result.get(monomial, _ZERO), factor)
+    return result
+
+
+def _multiply_polynomials(a, b):
+    result = {}
+    for left, lhs in a.items():
+        for right, rhs in b.items():
+            monomial = tuple(sorted(left + right, key=lambda term: term[0]))
+            if len({number for number, _ in monomial}) != len(monomial):
+                raise FormLoweringError("An integrand must be linear in each form argument")
+            result[monomial] = _add(result.get(monomial, _ZERO), _multiply(lhs, rhs))
+    return result
+
+
+_SCALAR_OPERATIONS = {
+    classes.Power: "pow",
+    classes.Ln: "log",
+    classes.Sqrt: "sqrt",
+    classes.Sin: "sin",
+    classes.Cos: "cos",
+    classes.Exp: "exp",
+}
+
+
+class _Factorization:
+    def __init__(self, arguments, coefficients, constants, dim):
+        self.dim = dim
+        self.arguments = arguments
+        self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
+        self.constant_numbers = {value: i for i, value in enumerate(constants)}
+        self.inputs = {}
+        self.argument_slots = {i: set() for i in range(len(arguments))}
+        self.memo = {}
+
+    def _input(self, source, number, slot):
+        index = self.inputs.setdefault(Input(source, number, slot), len(self.inputs))
+        return {(): Expr("input", value=index)}
+
+    def _terminal(self, terminal, component):
+        axis = None
+        if isinstance(terminal, classes.Grad):
+            (terminal,) = terminal.ufl_operands
+            if not component:
+                raise FormLoweringError("Expected an indexed gradient component")
+            component, axis = component[:-1], component[-1]
+        slot = Slot("value" if axis is None else "gradient", component, axis)
+
+        if isinstance(terminal, classes.Argument):
+            number = terminal.number()
+            self.argument_slots[number].add(slot)
+            return {((number, slot),): _ONE}
+
+        if isinstance(terminal, classes.Coefficient):
+            return self._input("coefficient", self.coefficient_numbers[terminal], slot)
+
+        if isinstance(terminal, classes.Constant) and axis is None:
+            return self._input("constant", self.constant_numbers[terminal], slot)
+
+        if isinstance(terminal, classes.SpatialCoordinate) and axis is None:
+            return self._input("coordinate", 0, slot)
+
+        raise FormLoweringError(f"Unsupported terminal {type(terminal).__name__}")
+
+    def factors(self, node):
+        if node not in self.memo:
+            self.memo[node] = self._factors(node)
+        return self.memo[node]
+
+    def _factors(self, node):
+        if isinstance(node, classes.Zero):
+            return {(): _ZERO}
+        if isinstance(node, (classes.IntValue, classes.FloatValue)):
+            return {(): _literal(node)}
+        if isinstance(node, classes.Indexed):
+            terminal, index = node.ufl_operands
+            return self._terminal(terminal, tuple(int(i) for i in index.indices()))
+        if isinstance(node, (classes.Argument, classes.Coefficient, classes.Constant)):
+            return self._terminal(node, ())
+
+        operands = tuple(self.factors(arg) for arg in node.ufl_operands)
+        if isinstance(node, classes.Sum):
+            return _sum_polynomials(*operands)
+        if isinstance(node, classes.Product):
+            return _multiply_polynomials(*operands)
+        if isinstance(node, classes.Division):
+            numerator, denominator = operands
+            divisor = self._independent(node, denominator)
+            return {key: Expr("div", (factor, divisor)) for key, factor in numerator.items()}
+        operation = _SCALAR_OPERATIONS.get(type(node))
+        if operation is None:
+            raise FormLoweringError(f"Unsupported scalar UFL operation {type(node).__name__}")
+        return {(): Expr(operation, tuple(self._independent(node, arg) for arg in operands))}
+
+    @staticmethod
+    def _independent(node, polynomial):
+        if any(monomial for monomial in polynomial):
+            raise FormLoweringError(f"{type(node).__name__} requires argument-independent operands")
+        return polynomial.get((), _ZERO)
+
+    def pointwise(self, polynomial):
+        rank = len(self.arguments)
+        for monomial, factor in polynomial.items():
+            if factor != _ZERO and tuple(n for n, _ in monomial) != tuple(range(rank)):
+                raise FormLoweringError("An integrand must be homogeneous in each form argument")
+
+        test_slots = self._field_slots(0)
+        trial_slots = self._field_slots(1)
+        if rank == 0:
+            outputs = (polynomial.get((), _ZERO),)
+        elif rank == 1:
+            outputs = tuple(polynomial.get(((0, i),), _ZERO) for i in test_slots)
+        else:
+            outputs = tuple(
+                polynomial.get(((0, i), (1, j)), _ZERO) for i in test_slots for j in trial_slots
+            )
+        return PointwiseForm(self.dim, rank, tuple(self.inputs), test_slots, trial_slots, outputs)
+
+    def _field_slots(self, number):
+        if number not in self.argument_slots:
+            return ()
+        shape = self.arguments[number].ufl_shape
+        components = [()] if not shape else [(i,) for i in range(shape[0])]
+        used = {slot.quantity for slot in self.argument_slots[number]}
+        slots = []
+        if "value" in used:
+            slots.extend(Slot("value", component) for component in components)
+        if "gradient" in used:
+            slots.extend(
+                Slot("gradient", component, axis)
+                for component in components
+                for axis in range(self.dim)
+            )
+        return tuple(slots)
+
+
+def _check_domain(form):
+    # Inspect the integration domains before asking UFL to group arguments.
+    # Otherwise equally numbered arguments on two meshes can mask the error.
+    integral_domains = {integral.ufl_domain() for integral in form.integrals()}
+    if len(integral_domains) != 1:
+        raise FormLoweringError("Expected exactly one UFL mesh domain")
+    try:
+        domains = form.ufl_domains()
+    except ValueError as error:
+        raise FormLoweringError(f"Could not inspect UFL domains. {error}") from error
+    if len(domains) != 1 or not isinstance(domains[0], ufl.Mesh):
+        raise FormLoweringError("Expected exactly one UFL mesh domain")
+    domain = domains[0]
+    dim = domain.geometric_dimension
+    if dim != domain.topological_dimension or domain.ufl_cell() not in (
+        ufl.quadrilateral,
+        ufl.hexahedron,
+    ):
+        raise FormLoweringError("Only full-dimensional quadrilaterals and hexahedra are supported")
+    return domain, dim
+
+
+def _check_fields(fields):
+    for field in fields:
+        element = field.ufl_function_space().ufl_element()
+        if (
+            len(field.ufl_shape) > 1
+            or element.sobolev_space != ufl.H1
+            or element.pullback != ufl.identity_pullback
+            or getattr(element, "is_mixed", False)
+        ):
+            raise FormLoweringError(
+                f"Expected a scalar or vector H1 field with identity pullback, got {element}"
+            )
+
+
+def lower_form(form):
+    """Analyze a UFL form and retain the original coefficient and constant ordering.
+
+    Inputs are numbered within each source kind. For test and trial, a
+    referenced value or gradient keeps the full block of corresponding slots
+    in component-major order. Missing entries in those blocks are zero.
+    The returned expressions carry neither physical weights nor pullbacks.
+    """
+    if not isinstance(form, ufl.Form):
+        raise FormLoweringError("Expected a UFL Form")
+    domain, dim = _check_domain(form)
+    arguments = form.arguments()
+    if len(arguments) > 2 or any(
+        arg.number() != i or arg.part() is not None for i, arg in enumerate(arguments)
+    ):
+        raise FormLoweringError("Expected an unsplit form of rank zero, one or two")
+
+    explicit_degrees = set()
+    for integral in form.integrals():
+        if integral.integral_type() != "cell" or integral.subdomain_id() != "everywhere":
+            raise FormLoweringError(
+                f"Only whole-domain cell integrals are supported, got {integral.integral_type()} "
+                f"over {integral.subdomain_id()}"
+            )
+        if integral.subdomain_data() is not None:
+            raise FormLoweringError("Cell markers are not supported")
+        metadata = integral.metadata()
+        if metadata.keys() - {"quadrature_degree"}:
+            raise FormLoweringError(f"Unsupported integral metadata {sorted(metadata)}")
+        degree = metadata.get("quadrature_degree")
+        if degree is not None and (type(degree) is not int or degree < 0):
+            raise FormLoweringError("Expected a nonnegative integer quadrature_degree")
+        explicit_degrees.add(degree)
+    if len(explicit_degrees) != 1:
+        raise FormLoweringError("Cell integrals must use consistent quadrature metadata")
+
+    coefficients, constants = tuple(form.coefficients()), tuple(form.constants())
+    _check_fields(arguments + coefficients)
+    try:
+        data = compute_form_data(
+            form,
+            do_apply_function_pullbacks=False,
+            do_apply_integral_scaling=False,
+            do_apply_geometry_lowering=False,
+            do_replace_functions=False,
+            complex_mode=False,
+        )
+        integrals = expand_indices(data.preprocessed_form).integrals()
+    except (ArityMismatch, ValueError, NotImplementedError) as error:
+        raise FormLoweringError(f"Could not normalize UFL form. {error}") from error
+
+    factorization = _Factorization(arguments, coefficients, constants, dim)
+    polynomial = {}
+    estimated_degrees = []
+    for integral in integrals:
+        polynomial = _sum_polynomials(polynomial, factorization.factors(integral.integrand()))
+        degree = integral.metadata().get("estimated_polynomial_degree")
+        if degree is not None:
+            estimated_degrees.append(degree)
+    estimated = None
+    if estimated_degrees and len(estimated_degrees) == len(integrals):
+        if all(isinstance(d, int) for d in estimated_degrees):
+            estimated = max(estimated_degrees)
+        elif all(isinstance(d, tuple) and len(d) == dim for d in estimated_degrees):
+            estimated = tuple(map(max, zip(*estimated_degrees)))
+    return LoweredForm(
+        factorization.pointwise(polynomial), domain, coefficients, constants,
+        explicit_degrees.pop(), estimated,
+    )
