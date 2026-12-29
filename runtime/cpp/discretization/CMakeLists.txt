@@ -31,6 +31,6 @@ if(BUILD_TESTING)
     NAME native_discretization_binding
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_binding_probe>"
             "${Python_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/discretization/test_binding_probe.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/discretization/probe_check.py"
   )
 endif()

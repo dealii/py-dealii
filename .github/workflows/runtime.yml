@@ -54,8 +54,7 @@ jobs:
           export CMAKE_BUILD_PARALLEL_LEVEL=2
           uv pip install ./compiler ./runtime pytest nanobind==2.13.0 fenics-basix==0.12.0
 
-          python -m pytest -q tests/fixtures tests/forms tests/jit tests/model \
-            tests/kernel/test_binding.py tests/integration tests/nonlinear
+          python -m pytest -q tests
 
           cmake -S runtime -B build/runtime -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DPython_EXECUTABLE="$VIRTUAL_ENV/bin/python" \

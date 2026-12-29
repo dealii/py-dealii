@@ -24,7 +24,7 @@ if(BUILD_TESTING)
     NAME native_discretization
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
             "${Python_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/test_native.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_check.py"
   )
   foreach(rank RANGE 0 2)
     add_library(test_point_rank${rank} MODULE ../tests/kernel/native_fixture.cc)
@@ -34,7 +34,7 @@ if(BUILD_TESTING)
     NAME native_assembly
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
             "${Python_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/kernel/test_native_assembly.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/kernel/native_assembly_check.py"
             "$<TARGET_FILE:test_point_rank0>"
             "$<TARGET_FILE:test_point_rank1>"
             "$<TARGET_FILE:test_point_rank2>"
