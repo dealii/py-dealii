@@ -4,7 +4,7 @@ import dealii as d
 import pytest
 import ufl
 
-from dealii._native import PointwiseEvaluationError
+from dealii._native import KernelDomainError
 
 
 def test_pointwise_domain_failure(tmp_path):
@@ -15,5 +15,5 @@ def test_pointwise_domain_failure(tmp_path):
 
     assert d.assemble(density, **kwargs) == 0.0
     value.assign(-1.0)
-    with pytest.raises(PointwiseEvaluationError, match="quadrature point 0"):
+    with pytest.raises(KernelDomainError, match="quadrature point 0"):
         d.assemble(density, **kwargs)

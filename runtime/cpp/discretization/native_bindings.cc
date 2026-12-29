@@ -75,6 +75,6 @@ NB_MODULE(_native, module)
     .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
     .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
   nb::exception<py_dealii::assembly::PointwiseEvaluationError>(
-    module, "PointwiseEvaluationError", PyExc_RuntimeError);
+    module, "KernelDomainError", PyExc_RuntimeError);
   py_dealii::register_assembly(module);
 }
