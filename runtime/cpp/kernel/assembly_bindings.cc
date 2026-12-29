@@ -1,6 +1,7 @@
 #include "assembly_bindings.h"
 
 #include "assembly/scalar_assembly.h"
+#include "action/matrix_free_action.h"
 #include "discretization/native_types.h"
 #include "linear/serial_system.h"
 
@@ -23,6 +24,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -164,6 +166,9 @@ namespace py_dealii
     public:
       using Evaluate = int (*)(const double *, double *);
       using Count = unsigned int (*)();
+      using Batch = int (*)(int, const unsigned char *, const double *, double *);
+
+      Batch batch() const { return symbol<Batch>("dealii_ufl_batch_v1"); }
 
       KernelForm(const std::string &path,
                  const unsigned int rank,
@@ -642,6 +647,8 @@ namespace py_dealii
       return matrix;
     }
 
+    #include "action_adapter.inc"
+
     const char *
     termination_name(const linear::LinearTermination termination)
     {
@@ -732,6 +739,9 @@ namespace py_dealii
       .def("distribute", &apply_constraints, "values"_a)
       .def("homogeneous", &SystemConstraints::homogeneous);
     module.def("prepare_constraints", &make_constraints, "layout"_a, "mapping"_a, "bcs"_a);
+    module.def("apply_matrix_free", &apply_matrix_free, "layout"_a, "mapping"_a,
+               "quadrature_points_per_axis"_a, "form"_a, "constraints"_a,
+               "direction_index"_a, "direction"_a);
     module.def("apply_constraints", &apply_constraints, "constraints"_a, "values"_a);
     module.def("update_constraints", &update_constraints, "constraints"_a,
                "state"_a, "increment"_a, "step"_a = 1.0);

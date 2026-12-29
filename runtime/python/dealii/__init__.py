@@ -1,6 +1,7 @@
 """A Python interface to variational problems with deal.II and UFL."""
 
 from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
+from .action import apply
 from .linear import LinearSolveError, solve
 from .nonlinear import SolveReport
 from .model import Constant, Function, FunctionSpace, Mesh, UnitSquareMesh, VectorFunctionSpace
@@ -18,6 +19,7 @@ __all__ = [
     "UnitSquareMesh",
     "VectorFunctionSpace",
     "assemble",
+    "apply",
     "assemble_system",
     "solve",
 ]

@@ -6,3 +6,8 @@ add_executable(scalar_action_test scalar_action.cc)
 target_include_directories(scalar_action_test PRIVATE ../../runtime/cpp)
 deal_ii_setup_target(scalar_action_test)
 add_test(NAME action_scalar COMMAND scalar_action_test)
+
+add_executable(vector_action_test vector_action.cc)
+target_include_directories(vector_action_test PRIVATE ../../runtime/cpp)
+deal_ii_setup_target(vector_action_test)
+add_test(NAME action_vector COMMAND vector_action_test)
