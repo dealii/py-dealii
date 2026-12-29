@@ -4,11 +4,19 @@ Experiment with [deal.II](https://www.dealii.org/) 9.8.0 and UFL in Jupyter Note
 
 ## Start Jupyter locally
 
-With Docker running, use this command on Linux or macOS.
+From the repository root on Linux or macOS, build the image once. This works without access to the project's GitHub Container Registry (GHCR) package.
 
 ```sh
-docker run --rm -it -p 127.0.0.1:8888:8888 ghcr.io/dealii/py-dealii:9.8.0
+docker build -f docker/Dockerfile -t py-dealii:local .
 ```
+
+Start the server each time with the port published on the host's loopback interface.
+
+```sh
+docker run --rm -it -p 127.0.0.1:8888:8888 py-dealii:local
+```
+
+The `-p` option connects port 8888 on your computer to port 8888 in the container. If you omitted it, stop the container and run the command above. Each new server prints a fresh login link.
 
 Open the **127.0.0.1** link printed by Jupyter, including its generated token. Keep the token private. The [starter notebook](notebooks/Start.ipynb) opens by default. Choose **Run → Run All Cells**. Refine a unit square with the existing `PyDealII.Release` bindings, then use UFL and Basix to explore Poisson and both variations of a hyperelastic energy. The mesh and symbolic examples run independently. The proposed `dealii` module and solve calls below are future work.
 
@@ -17,15 +25,22 @@ Stop the server with Ctrl+C and confirm shutdown. The container is disposable. T
 ```sh
 mkdir -p work
 docker run --rm -it -p 127.0.0.1:8888:8888 \
-  -v "$PWD/work:/home/dealii/notebooks/work" ghcr.io/dealii/py-dealii:9.8.0
+  -v "$PWD/work:/home/dealii/notebooks/work" py-dealii:local
 ```
 
-The container runs as the base image's `dealii` user (UID 1001). On Linux, grant that user write access to the mounted directory if needed. Use `--pull=always` before the image name to pick up a newer build.
+The container runs as the base image's `dealii` user (UID 1001). On Linux, grant that user write access to the mounted directory if needed.
 
-### Build and test locally
+### CI images and local checks
+
+Once the multi-architecture build has completed, users with [package access](https://github.com/orgs/dealii/packages/container/package/py-dealii) can skip the local build. If the registry denies access, use the local instructions above.
 
 ```sh
-docker build -f docker/Dockerfile -t py-dealii:local .
+docker run --rm -it --pull=always -p 127.0.0.1:8888:8888 ghcr.io/dealii/py-dealii:9.8.0
+```
+
+To run the same checks as CI against a locally built image, use
+
+```sh
 bash docker/smoke-test.sh py-dealii:local
 ```
 
