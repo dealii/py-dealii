@@ -2,7 +2,7 @@
 set -euo pipefail
 
 image=${1:?Pass the locally built notebook image}
-docker run --rm -i --cpus=6 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+docker run --rm -i --cpus=2 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     "$image" bash -se <<'CHECK'
 python - <<'PY'
 from importlib.metadata import distribution
@@ -38,7 +38,7 @@ for notebook in ("Start", "Poisson"):
 PY
 CHECK
 
-container=$(docker run -d --rm --cpus=6 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+container=$(docker run -d --rm --cpus=2 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     -p 127.0.0.1::8888 "$image")
 trap 'docker stop -t 3 "$container" >/dev/null || true' EXIT
 port=$(docker port "$container" 8888/tcp | cut -d: -f2)
