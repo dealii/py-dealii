@@ -1,6 +1,7 @@
 *
 !notebooks/
 !notebooks/Start.ipynb
+!notebooks/Poisson.ipynb
 !compiler/
 !compiler/pyproject.toml
 !compiler/src/

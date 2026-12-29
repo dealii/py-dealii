@@ -19,19 +19,22 @@ assert Path(dealii._native.__file__).is_file()
 assert not Path("/home/dealii/source").exists()
 assert not Path("/home/dealii/build").exists()
 PY
-jupyter nbconvert --execute --to notebook --ExecutePreprocessor.timeout=180 \
-    --output=/tmp/checked.ipynb Start.ipynb
+for notebook in Start Poisson; do
+    jupyter nbconvert --execute --to notebook --ExecutePreprocessor.timeout=180 \
+        --output="/tmp/checked-$notebook.ipynb" "$notebook.ipynb"
+done
 python - <<'PY'
 import json
 from pathlib import Path
-nb = json.loads(Path("/tmp/checked.ipynb").read_text())
-for cell in nb["cells"]:
-    if cell["cell_type"] == "code":
-        assert cell["execution_count"] is not None
-        for output in cell["outputs"]:
-            assert output["output_type"] != "error"
-            if output["output_type"] == "stream":
-                print("".join(output["text"]), end="")
+for notebook in ("Start", "Poisson"):
+    nb = json.loads(Path(f"/tmp/checked-{notebook}.ipynb").read_text())
+    for cell in nb["cells"]:
+        if cell["cell_type"] == "code":
+            assert cell["execution_count"] is not None
+            for output in cell["outputs"]:
+                assert output["output_type"] != "error"
+                if output["output_type"] == "stream":
+                    print("".join(output["text"]), end="")
 PY
 CHECK
 

@@ -37,9 +37,10 @@ RUN --mount=type=bind,from=wheels,source=/home/dealii/wheels,target=/wheels \
     mkdir -p /home/dealii/notebooks && \
     uv venv --python /usr/bin/python3 "${VIRTUAL_ENV}" && \
     uv pip install --no-cache notebook==7.7.0 fenics-ufl==2026.3.0 fenics-basix==0.12.0 /wheels/*.whl && \
-    python -c "import dealii, dealii._native, dealii_ufl, ufl, basix.ufl"
+    python -c "import pathlib, site, sys; pathlib.Path(site.getsitepackages()[0], 'dealii.pth').write_text('/usr/local/lib/python%d.%d/site-packages\\n' % sys.version_info[:2])" && \
+    python -c "import dealii, dealii._native, dealii_ufl, PyDealII.Release, ufl, basix.ufl"
 
 WORKDIR /home/dealii/notebooks
-COPY --chown=dealii:dealii notebooks/Start.ipynb ./
+COPY --chown=dealii:dealii notebooks/Start.ipynb notebooks/Poisson.ipynb ./
 EXPOSE 8888
 CMD ["jupyter", "notebook", "--no-browser", "--ip=0.0.0.0", "--port=8888", "--ServerApp.port_retries=0", "--JupyterNotebookApp.default_url=/notebooks/Start.ipynb", "--ServerApp.custom_display_url=http://127.0.0.1:8888"]
