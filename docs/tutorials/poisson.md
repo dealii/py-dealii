@@ -2,7 +2,7 @@
 
 This tutorial uses the implemented scalar `dealii` API, the `dealii-ufl`
 compiler and real UFL forms. It solves a serial, assembled problem with
-UMFPACK on affine quadrilateral cells with Q1 geometry and scalar Q1/Q2
+UMFPACK by default on affine quadrilateral cells with Q1 geometry and scalar Q1/Q2
 fields. The runnable artifacts are
 [poisson.py](../../examples/poisson/poisson.py) and the self-contained
 [Poisson notebook](../../notebooks/Poisson.ipynb).
@@ -10,7 +10,8 @@ fields. The runnable artifacts are
 ## Install the two distributions
 
 Use Python 3.11 or newer, a C++17 compiler compatible with the selected
-deal.II build, and deal.II with UMFPACK enabled. The existing `PyDealII`
+deal.II build, and deal.II. Enable UMFPACK for the default direct solver,
+or explicitly select GMRES as described below. The existing `PyDealII`
 module is separate; it does not provide this variational API.
 
 From the repository root, select the Python and deal.II CMake package for
@@ -93,11 +94,25 @@ natural flux on top/bottom. That check distinguishes the left/right IDs
 and verifies nonzero lifting.
 
 `solve` updates the supplied `u` and reconstructs its boundary values.
-UMFPACK is the default backend; an unavailable backend raises
-`d.LinearSolveError` carrying `.report`. There is no silent solver fallback.
-For this direct solve, `iterations` is 1 and `termination_reason` is
-`"solved"`. The report's residual is the Euclidean norm of the constrained
-algebraic system, not an approximation error.
+UMFPACK is the default backend. To request the serial assembled GMRES solver,
+use `d.solve(a == L, u, bcs=bcs, backend="gmres")`. GMRES starts from zero,
+uses identity preconditioning and at most 1000 iterations, and requires the
+Euclidean algebraic residual to be at most `max(1e-14, 1e-12 * ||rhs||_2)`.
+The residual is recomputed before reconstructing boundary and hanging-node
+values. This unpreconditioned solver may fail on difficult systems.
+
+Missing UMFPACK raises `d.LinearSolveError` carrying `.report` and guidance
+to select `backend="gmres"` explicitly or rebuild deal.II with
+`DEAL_II_WITH_UMFPACK=ON`. There is no automatic fallback. A failed GMRES
+solve uses the same exception with termination reason `"solve_failed"`;
+non-finite results use `"non_finite_result"`. The supplied field and
+constraints remain unchanged on either failure. Unknown backend names
+raise `ValueError` listing the supported choices.
+
+A successful linear report has `iterations == 1` (one linear solve, not the
+number of GMRES inner iterations) and `termination_reason == "solved"`.
+The reported residual is the Euclidean norm of the constrained algebraic
+system, not an approximation error.
 
 `d.assemble(form)` returns a raw functional, vector or sparse operator.
 `system = d.assemble_system(a, L, bcs)` retains all DoFs; unpack it as

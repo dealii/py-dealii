@@ -7,6 +7,7 @@ on:
       - compiler/**
       - runtime/**
       - tests/**
+      - examples/**
   push:
     branches: [main]
     paths:
@@ -14,6 +15,7 @@ on:
       - compiler/**
       - runtime/**
       - tests/**
+      - examples/**
   workflow_dispatch:
 
 permissions:
@@ -47,15 +49,23 @@ jobs:
           docker run --rm -i --entrypoint bash -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
           workspace=$(mktemp -d)
-          cp -R /source/compiler /source/runtime /source/tests "$workspace/"
+          cp -R /source/compiler /source/runtime /source/tests /source/examples "$workspace/"
           cd "$workspace"
           uv venv --python /usr/bin/python3 .test-env
           source .test-env/bin/activate
           export CMAKE_BUILD_PARALLEL_LEVEL=2
           uv pip install ./compiler ./runtime pytest nanobind==2.13.0 fenics-basix==0.12.0
 
-          python -m pytest -q tests/fixtures tests/forms tests/jit tests/model \
-            tests/kernel/test_binding.py tests/integration tests/nonlinear
+          python -m pytest -q tests examples/hyperelastic/test_acceptance.py
+
+          python examples/hyperelastic/hyperelastic.py --cells 4 --degree 2 \
+            --cache-dir build/hyperelastic-cache
+          python examples/compiler/reaction_diffusion.py --output-dir build/compiler-example
+          cmake -S examples/compiler -B build/compiler-consumer -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DUSE_VECTORIZED_ARRAY=ON \
+            -DGENERATED_DIR="$PWD/build/compiler-example"
+          cmake --build build/compiler-consumer
+          ctest --test-dir build/compiler-consumer --output-on-failure --no-tests=error
 
           cmake -S runtime -B build/runtime -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DPython_EXECUTABLE="$VIRTUAL_ENV/bin/python" \
