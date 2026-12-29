@@ -9,7 +9,17 @@ container=$(docker run -d --rm -p 127.0.0.1::8888 "$image")
 trap 'docker stop -t 3 "$container" >/dev/null || true' EXIT
 port=$(docker port "$container" 8888/tcp | cut -d: -f2)
 url=http://127.0.0.1:$port
-curl -fsS --retry 20 --retry-delay 1 --retry-connrefused "$url/login" >/dev/null
+# Docker can accept and reset a connection before Jupyter binds its port.
+for attempt in {1..60}; do
+    if curl -fs --max-time 2 "$url/login" >/dev/null; then
+        break
+    fi
+    if [[ $attempt == 60 ]]; then
+        echo "Jupyter did not become ready" >&2
+        exit 1
+    fi
+    sleep 1
+done
 # Keep the server token out of CI logs.
 token=$(docker exec "$container" python -c \
     'from jupyter_server.serverapp import list_running_servers
