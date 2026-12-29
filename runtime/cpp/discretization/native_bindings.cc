@@ -1,4 +1,5 @@
 #include "native_types.h"
+#include "kernel/assembly_bindings.h"
 
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
@@ -72,4 +73,5 @@ NB_MODULE(_native, module)
     .def_prop_ro("layout_generation", &DofLayout::layout_generation)
     .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
     .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
+  py_dealii::register_assembly(module);
 }
