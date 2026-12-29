@@ -8,11 +8,15 @@ on:
       - .github/workflows/notebook.yml
       - docker/**
       - notebooks/**
+      - compiler/**
+      - runtime/**
   pull_request:
     paths:
       - .github/workflows/notebook.yml
       - docker/**
       - notebooks/**
+      - compiler/**
+      - runtime/**
 
 permissions:
   contents: read
