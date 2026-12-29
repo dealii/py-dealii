@@ -1,0 +1,57 @@
+"""Directional actions without a global matrix on serial scalar 2D Q1/Q2 spaces."""
+
+import numpy as np
+import ufl
+
+from .assembly import (
+    QGauss, _bind, _check_spaces, _native_kernel, _quadrature_size,
+    assemble_residual, prepare_constraints,
+)
+from .model import Function
+from .model.objects import _native
+
+
+def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
+          cache_dir=None):
+    """Return C^T A C direction, with zero constrained entries.
+
+    ``form`` is a UFL bilinear form and ``direction`` a Function on its trial
+    DoF handler. Boundary values define state constraints; their homogeneous
+    counterparts act on increments. Neither input is modified. Coefficients
+    and constants are captured afresh on every call. ``method='fe_values'``
+    explicitly assembles the directional residual, without a global matrix.
+    Vector spaces are currently unsupported by this public adapter.
+    """
+    if method not in ("matrix_free", "fe_values"):
+        raise ValueError("Expected method='matrix_free' or method='fe_values'")
+    if not isinstance(direction, Function):
+        raise TypeError("direction must be a dealii Function")
+    arguments = form.arguments()
+    if len(arguments) != 2:
+        raise ValueError("apply expects a bilinear UFL form")
+    space = arguments[0].ufl_function_space()
+    if space.ufl_element().reference_value_shape:
+        raise NotImplementedError("apply currently supports scalar Q1/Q2 spaces only")
+    if (arguments[1].ufl_function_space().dof_handler is not space.dof_handler or
+            direction.function_space.dof_handler is not space.dof_handler):
+        raise ValueError("form and direction must use the same DoF handler")
+    space.validate_layout()
+    constraints = prepare_constraints(space, bcs)
+    # Use a distinct coefficient: the original direction may also be a physical
+    # coefficient of the operator and must retain that independent role.
+    increment = Function(direction.function_space)
+    increment.assign(constraints.homogeneous().distribute(direction.snapshot()[1].tolist()))
+    bound = _bind(ufl.action(form, increment), cache_dir, "c++")
+    prepared = bound.prepare()
+    _check_spaces(prepared, space)
+    n = _quadrature_size((bound,), space, quadrature)
+    if method == "fe_values":
+        return assemble_residual(bound, constraints, quadrature=QGauss(n), cache_dir=cache_dir)
+    direction_index = next(i for i, c in enumerate(bound.lowered.coefficients)
+                           if c is increment)
+    kernel = _native_kernel(prepared)
+    prepared.validate_layout()
+    return np.asarray(_native().apply_matrix_free(
+        space.dof_handler, space.mesh.mapping, n, kernel, constraints,
+        direction_index, prepared.coefficients[direction_index].values.tolist(),
+    ))
