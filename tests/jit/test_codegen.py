@@ -36,6 +36,9 @@ class HeaderTest(unittest.TestCase):
             cached = compile_kernel(form, cache_dir=cache, compiler=compiler)
             self.assertEqual(cached.path, kernel.path)
             self.assertEqual(cached.path.stat().st_mtime_ns, stamp)
+            cached.manifest_path.write_text("{}")
+            with self.assertRaisesRegex(RuntimeError, "incompatible kernel cache entry"):
+                compile_kernel(form, cache_dir=cache, compiler=compiler)
 
     def test_invalid_operation(self):
         form = PointwiseForm(2, 0, (), (), (), (Expr("unknown"),))

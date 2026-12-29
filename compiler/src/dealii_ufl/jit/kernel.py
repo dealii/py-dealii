@@ -3,6 +3,8 @@
 import ctypes
 import fcntl
 import hashlib
+import json
+from dataclasses import asdict
 import os
 from pathlib import Path
 import platform
@@ -52,6 +54,7 @@ class Kernel:
 
     def __init__(self, path: Path, input_count: int, output_count: int):
         self.path = path
+        self.manifest_path = path.with_name("manifest.json")
         self.input_count = input_count
         self.output_count = output_count
         self._lib = ctypes.CDLL(str(path))
@@ -109,22 +112,42 @@ def compile_kernel(form: PointwiseForm, *, cache_dir: Path, compiler: str = "c++
     version = subprocess.run([executable, "--version"], check=True,
                              text=True, capture_output=True).stdout
     flags = ["-std=c++17", "-O2", "-fPIC", "-shared"]
+    manifest = json.dumps({
+        "version": 1,
+        "scalar": "float64",
+        "integral": "cell",
+        "dimension": form.dim,
+        "rank": form.rank,
+        "inputs": [asdict(slot) for slot in form.inputs],
+        "test_slots": [asdict(slot) for slot in form.test_slots],
+        "trial_slots": [asdict(slot) for slot in form.trial_slots],
+        "output_count": len(form.outputs),
+        "batch_layout": "sample-major",
+        "point_symbol": "dealii_ufl_pointwise_v1",
+        "batch_symbol": "dealii_ufl_batch_v1",
+    }, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(
-        repr((header, _WRAPPER, executable, version, flags, platform.platform())).encode()
+        repr((manifest, header, _WRAPPER, executable, version, flags, platform.platform())).encode()
     ).hexdigest()
 
     cache = Path(cache_dir).resolve()
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     artifact = cache / key
     library = artifact / "kernel.so"
+    manifest_path = artifact / "manifest.json"
     with (cache / f"{key}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not library.is_file():
+        if artifact.exists():
+            if (not library.is_file() or not manifest_path.is_file()
+                    or manifest_path.read_text() != manifest):
+                raise RuntimeError(f"Incomplete or incompatible kernel cache entry at {artifact}")
+        else:
             with TemporaryDirectory(prefix="build-", dir=cache) as directory:
                 build = Path(directory) / "artifact"
                 build.mkdir()
                 (build / "kernel.hpp").write_text(header)
                 (build / "wrapper.cc").write_text(_WRAPPER)
+                (build / "manifest.json").write_text(manifest)
                 process = subprocess.run([executable, *flags, "wrapper.cc", "-o", "kernel.so"],
                                          cwd=build, text=True, capture_output=True)
                 if process.returncode:
