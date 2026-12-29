@@ -1,6 +1,6 @@
 # py-dealii
 
-Experiment with [deal.II](https://www.dealii.org/) 9.8.0 and UFL in Jupyter Notebook. The new variational interface is still at the design stage.
+Assemble and solve variational problems written in UFL with [deal.II](https://www.dealii.org/). The Jupyter image includes deal.II 9.8.0 and the two Python packages built from this repository.
 
 ## Start Jupyter locally
 
@@ -18,7 +18,7 @@ docker run --rm -it -p 127.0.0.1:8888:8888 py-dealii:local
 
 The `-p` option connects port 8888 on your computer to port 8888 in the container. If you omitted it, stop the container and run the command above. Each new server prints a fresh login link.
 
-Open the **127.0.0.1** link printed by Jupyter, including its generated token. Keep the token private. The [starter notebook](notebooks/Start.ipynb) opens by default. Choose **Run → Run All Cells**. Refine a unit square with the existing `PyDealII.Release` bindings, then use UFL and Basix to explore Poisson and both variations of a hyperelastic energy. The mesh and symbolic examples run independently. The proposed `dealii` module and solve calls below are future work.
+Open the **127.0.0.1** link printed by Jupyter, including its generated token. Keep the token private. Choose **Run → Run All Cells** in [Start.ipynb](notebooks/Start.ipynb) to solve a small Poisson problem with a nonzero Dirichlet condition. Use [Poisson.ipynb](notebooks/Poisson.ipynb) to check Q1 and Q2 convergence and experiment with quadrature.
 
 Stop the server with Ctrl+C and confirm shutdown. The container is disposable. To keep your own notebooks, run the following command and save copies in the `work` folder. This leaves the bundled example visible.
 
@@ -44,11 +44,11 @@ To run the same checks as CI against a locally built image, use
 bash docker/smoke-test.sh py-dealii:local
 ```
 
-The [image workflow](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml) tests AMD64 and ARM64 on native runners. Changes to the image, notebook or workflow trigger a build. Pull requests only run checks. Successful builds on `main` publish `latest`, `9.8.0` and `sha-<full commit>` to GHCR. A manual run on `main` can rebuild the image.
+The [image workflow](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml) tests AMD64 and ARM64 on native runners. Changes to the library, notebook, image or workflow trigger a build. Pull requests only run checks. Successful builds on `main` publish `latest`, `9.8.0` and `sha-<full commit>` to GHCR. A manual run on `main` can rebuild the image.
 
-## Planned packages
+## Python packages
 
-The goal is to write a variational problem in [UFL](https://docs.fenicsproject.org/ufl/main/manual/form_language.html) and solve it with deal.II. The design has two separately installable packages in this repository. Their names are provisional.
+The goal is to write a variational problem in [UFL](https://docs.fenicsproject.org/ufl/main/manual/form_language.html) and solve it with deal.II. The repository contains two separately installable packages.
 
 | Package | What it provides |
 | --- | --- |
@@ -57,9 +57,7 @@ The goal is to write a variational problem in [UFL](https://docs.fenicsproject.o
 
 Generating source requires Python and UFL. Running the JIT also requires a C++ toolchain. A C++ application can include the generated header and instantiate the kernel with `double` or `dealii::VectorizedArray<double>`.
 
-## What should a user be able to write?
-
-This is a proposed Poisson example. It illustrates the intended API.
+## Solve Poisson from Python
 
 ```python
 import dealii as d
@@ -78,9 +76,9 @@ report = d.solve(a == L, u, bcs=[bc])
 print(report.iterations, report.residual_history)
 ```
 
-Users can also construct a `Triangulation`, `Mapping`, `FE_Q` and `DoFHandler` in Python and pass them to `FunctionSpace`. Both paths expose the same objects to UFL. Updating a field with `u.assign(u_new)` preserves existing forms.
+Users can also construct a `Triangulation`, `MappingQ1`, `FE_Q` and `DoFHandler` in Python and pass them to `FunctionSpace`. Both paths expose the same objects to UFL. Updating a field with `u.assign(u_new)` preserves existing forms.
 
-The [second example](docs/plan.md) starts with a hyperelastic energy. UFL takes its first and second variations. A matrix assembled with `FEValues` and an action evaluated with `FEEvaluation` should agree on every admissible increment.
+See the [Poisson tutorial](docs/tutorials/poisson.md) for wheel installation, numeric boundary IDs and an independent convergence check. The [compiler tutorial](docs/tutorials/compiler.md) runs the UFL compiler on its own and builds a C++ consumer for the generated header.
 
 ## Planning documents
 
@@ -91,4 +89,4 @@ The [second example](docs/plan.md) starts with a hyperelastic energy. UFL takes 
 | Assign independent work, choose dependencies and review handoffs | [Parallel work packages](docs/work-packages.md) |
 | Check the mathematics and decide when a milestone is complete | [Verification plan](docs/verification.md) |
 
-The [project plan](docs/plan.md) records decisions D1–D5. The next review covers native object lifetimes, form factorization, the generated C++ interface and invalidation after mesh changes. All implementation packages remain unassigned.
+The [project plan](docs/plan.md) records the first-release scope and future milestones.
