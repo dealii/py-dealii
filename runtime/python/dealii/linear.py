@@ -1,4 +1,4 @@
-"""Solve serial linear variational problems with deal.II."""
+"""Dispatch public linear and nonlinear variational solves to deal.II."""
 
 import ufl
 from ufl.equation import Equation
@@ -18,15 +18,27 @@ class LinearSolveError(RuntimeError):
 
 
 def solve(equation, u, bcs=(), *, quadrature=None, backend="umfpack",
-          cache_dir=None, compiler="c++"):
-    """Assemble and solve a scalar linear variational equation.
+          cache_dir=None, compiler="c++", J=None, **newton_options):
+    """Solve ``a == L`` or a nonlinear residual equation ``R == 0``.
 
-    Update the supplied function only after a successful solve. The residual
-    in the report is the Euclidean norm for the constrained algebraic system.
+    Nonlinear solves accept an optional UFL tangent ``J``; otherwise UFL
+    differentiates R with respect to u. Extra keywords control ``newton_solve``.
+    A numerical nonlinear failure leaves u at the last accepted iterate and
+    raises NewtonSolveError carrying that state and its report. Trial states
+    are evaluated in a private field. Norms exclude constrained reactions.
     """
     if not isinstance(equation, Equation) or not isinstance(u, Function):
         raise TypeError("Expected a UFL equation and a deal.II Function")
     a, L = equation.lhs, equation.rhs
+    if isinstance(a, ufl.Form) and isinstance(L, (int, float)) and L == 0:
+        from .nonlinear.variational import solve_nonlinear
+
+        return solve_nonlinear(
+            a, u, bcs, J=J, quadrature=quadrature, backend=backend,
+            cache_dir=cache_dir, compiler=compiler, **newton_options,
+        )
+    if J is not None or newton_options:
+        raise TypeError("J and Newton controls require a residual equation R == 0")
     if not isinstance(a, ufl.Form) or not isinstance(L, ufl.Form):
         raise ValueError("This solver expects a bilinear form equal to a linear form")
     if len(a.arguments()) != 2 or len(L.arguments()) != 1:

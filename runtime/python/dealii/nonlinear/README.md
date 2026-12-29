@@ -1,10 +1,66 @@
-# P09 global Newton subroutine
+# P09 public nonlinear solve
 
-This package supplies a NumPy iteration controller for global vectors. It does
-not assemble residuals or tangents, traverse cells or quadrature points, or
-implement a hyperelastic solve. Native nonlinear assembly and the public solve
-dispatcher are not connected. Import from `dealii.nonlinear`; no package-root
-export is required by this component.
+`d.solve(R == 0, u, bcs, J=J, ...)` connects the global Newton controller to
+native residual/tangent assembly and serial UMFPACK. Omitting `J` differentiates
+the residual with `ufl.derivative(R, u, ufl.TrialFunction(u.function_space))`.
+The existing `d.solve(a == L, u, ...)` linear path is preserved.
+
+The bridge replaces the unknown with a private `Function` in the residual and
+tangent using `ufl.replace`. It binds both forms once, chooses one quadrature
+rule from both forms, and refreshes coefficient snapshots for each evaluation.
+Value changes do not rebuild their bound kernels. Native assembly traverses
+cells and quadrature points; Python controls only the global iteration.
+
+State constraints enforce `u = C y + g` before evaluation. Residual assembly
+returns `C.T R` with constrained entries zero; tangent assembly forms `C.T K C`
+with deal.II constrained diagonals. UMFPACK receives homogeneous constraints
+for the correction, and state updates restore the prescribed data. The norm
+therefore excludes constrained reactions without applying an affine `K g`
+correction to the nonlinear residual.
+
+Success assigns the accepted solution to the caller's field. A numerical
+`NewtonSolveError` assigns its last accepted solution before propagating the
+exception. Rejected trials never enter the caller's field. Unexpected compiler,
+binding, layout and programming exceptions propagate unchanged and leave that
+field untouched. `J` and Newton controls are rejected on the linear path.
+
+## Native domain handoff and validation status
+
+The bridge requires the staged APIs documented in
+`docs/vector-constraints-interface.md` from the vectorbc worker, specifically
+`prepare_constraints`, `apply_constraints`, `assemble_residual`,
+`assemble_tangent` and `constraints.homogeneous()`.
+
+Hyperguard commit `6a8c2f0` checks mathematical domains in the scalar JIT entry
+point, returning nonzero status before invalid logarithms, divisions, square
+roots and real powers. Native assembly must expose a **dedicated**
+`dealii._native.KernelDomainError` for these checked kernel rejections. The
+bridge translates only this type into `InadmissibleStateError`. It never catches
+or inspects arbitrary `RuntimeError` messages. An older native runtime lacking
+the typed exception propagates its original errors and cannot backtrack on them.
+
+Coordinator change needed outside this worker's ownership: replace the generic
+kernel-status exception at `runtime/cpp/assembly/cell_assembly.h` (in
+`assemble_cell`) with a dedicated C++ type and register it as
+`KernelDomainError` in the native bindings, or throw that dedicated type when
+the native evaluator receives nonzero point status. Preserve point/cell context
+and distinguish loader/ABI failures. This must be combined with hyperguard's
+checked kernels before native domain rejection is verified. Mathematical
+domains follow the supplied expressions; a material law requiring positive
+determinants must retain a positive-domain expression such as `ln(det(F))`.
+
+The integration suite in `tests/integration/test_hyperelastic_solve.py` covers
+intrinsic 2D hyperelasticity with nonhomogeneous displacement data,
+supplied/derived tangents, accepted energy/residual decreases, quadrature
+refinement, and an exactly representable Q2 manufactured displacement. Its
+manufactured force uses the independently written first Piola stress
+`P = mu F + (lambda ln(det(F)) - mu) F^{-T}`. It also checks bound-kernel/rule
+reuse, domain rejection and public failure assignment. These tests require the
+staged native dependencies; a missing extension skips them, while a loaded
+incompatible extension fails the explicit interface checks. Standalone typed
+Newton rejection tests run without the extension. Native results must be
+recorded by the coordinator after integrating dependencies; syntax and standalone
+checks alone do not establish native hyperelastic equilibrium.
 
 ## Interface for the dispatcher owner
 
@@ -83,7 +139,8 @@ counts accepted updates, and `step_lengths` contains only their lengths.
 `residual_history` contains the initial norm and each accepted norm; if initial
 validation or residual evaluation fails, it is empty. Evaluation counters count
 attempts. `rejected_trials` includes both inadmissibility and insufficient
-decrease, while `inadmissible_trials` counts only failures of the state check.
+decrease, while `inadmissible_trials` counts failures of the state check and
+typed constitutive domain rejections during trial residual evaluation.
 P08/the coordinator can adapt this local report to a shared public report at
 the dispatcher boundary; this package has no dependency on the linear package.
 
@@ -114,10 +171,11 @@ Numerical termination reasons are:
 | Reason | Meaning |
 | --- | --- |
 | `converged` | Absolute or relative residual test passed. |
-| `initial_inadmissible` | Initial constrained state failed admissibility; exception retains the original finite input because no constrained state was accepted. |
+| `initial_inadmissible` | Initial constrained state failed admissibility or its residual raised `InadmissibleStateError`; exception retains the original finite input because no constrained state was accepted. |
 | `nonfinite_residual` | Initial residual or its norm was nonfinite; exception retains the admissible constrained initial state. |
 | `linear_solve_failure` | The linear solver raised `numpy.linalg.LinAlgError`, preserved as `__cause__`. Native adapters should translate a known numerical factorization failure to this exception type. |
 | `nonfinite_increment` | Linear solver or increment constraint returned a nonfinite correction. |
+| `inadmissible_tangent` | Tangent evaluation raised `InadmissibleStateError` at the last accepted state. |
 | `inadmissible_trials` | Every attempted trial in the failed line search was inadmissible. |
 | `backtracking_exhausted` | Trial budget or minimum step was exhausted and at least one trial failed the residual decrease test. |
 | `iteration_limit` | The accepted-update limit was reached before convergence. |
@@ -127,7 +185,10 @@ raise `ValueError`/`TypeError`. Unexpected callback exceptions propagate as
 their original types; compiler, binding and programming errors are not treated
 as retryable numerical failures. These errors also leave the input untouched,
 but do not carry a numerical report. Domain failures that should be backtracked
-must be expressed by `admissible=False` or a nonfinite trial residual/norm.
+must be expressed by `admissible=False`, a nonfinite trial residual/norm, or
+`InadmissibleStateError` from the residual callback. Typed residual rejections
+count as attempted residual evaluations. A typed domain failure at an accepted
+tangent terminates with a numerical report rather than retrying the tangent.
 
 ## Standalone example and verification
 
@@ -157,6 +218,10 @@ fixture and a logarithmic residual. They exercise residual backtracking,
 admissibility before residual evaluation, nonzero state data, homogeneous
 increments, free residual norms, immutable reports, last accepted solutions and
 failure paths. They do not establish native residual/tangent correctness or
-hyperelastic equilibrium. The dispatcher must still connect field assignment,
-native global assembly, native constraint adapters, and native admissibility
-before the M3 integration tests can be run.
+hyperelastic equilibrium. Run the separate native integration suite after
+integrating the dependencies described above:
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=runtime/python:compiler/src \
+  .venv/bin/python -m pytest -q tests/nonlinear tests/integration/test_hyperelastic_solve.py
+```

@@ -40,6 +40,14 @@ class NewtonSolveError(RuntimeError):
         self.report = report
 
 
+class InadmissibleStateError(ArithmeticError):
+    """A checked constitutive domain rejection eligible for backtracking.
+
+    Adapters may translate a typed native kernel-domain error to this type.
+    Unrelated runtime, compiler and binding errors must propagate unchanged.
+    """
+
+
 def _vector(value, shape, name, *, finite=True):
     raw = np.asarray(value)
     if np.iscomplexobj(raw):
@@ -160,8 +168,11 @@ def newton_solve(
     if not is_admissible(constrained):
         # There is no accepted constrained iterate yet: preserve the supplied input.
         fail("initial_inadmissible")
+    try:
+        r, norm = evaluate(constrained)
+    except InadmissibleStateError as error:
+        fail("initial_inadmissible", error)
     x = constrained
-    r, norm = evaluate(x)
     if not np.isfinite(norm):
         fail("nonfinite_residual")
     history.append(norm)
@@ -176,7 +187,10 @@ def newton_solve(
 
     for _ in range(max_iterations):
         tangent_evaluations += 1
-        matrix = tangent(_snapshot(x))
+        try:
+            matrix = tangent(_snapshot(x))
+        except InadmissibleStateError as error:
+            fail("inadmissible_tangent", error)
         linear_solves += 1
         try:
             delta = (np.linalg.solve(matrix, -r) if linear_solve is None
@@ -207,7 +221,14 @@ def newton_solve(
                 inadmissible_trials += 1
                 iteration_inadmissible += 1
             else:
-                trial_r, trial_norm = evaluate(trial)
+                try:
+                    trial_r, trial_norm = evaluate(trial)
+                except InadmissibleStateError:
+                    rejected_trials += 1
+                    inadmissible_trials += 1
+                    iteration_inadmissible += 1
+                    alpha *= reduction
+                    continue
                 if (np.isfinite(trial_norm)
                         and trial_norm <= (1 - sufficient_decrease * alpha) * norm):
                     # The only commit point for a trial and its residual.
