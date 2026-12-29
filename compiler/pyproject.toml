@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dealii-ufl"
+version = "0.0.1.dev0"
+description = "Pointwise C++ kernels for variational forms written in UFL"
+requires-python = ">=3.11"
+dependencies = ["fenics-ufl==2026.3.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,169 @@
+"""Compile generated headers and call them from Python on Linux and macOS."""
+
+import ctypes
+import fcntl
+import hashlib
+import json
+from dataclasses import asdict
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+
+from dealii_ufl.ir import PointwiseForm
+
+from .codegen import generate_header
+
+
+_WRAPPER = """
+#include "kernel.hpp"
+
+extern "C" unsigned dealii_ufl_input_count_v1()
+{
+  return dealii_ufl_kernel::input_count;
+}
+
+extern "C" unsigned dealii_ufl_output_count_v1()
+{
+  return dealii_ufl_kernel::output_count;
+}
+
+extern "C" int dealii_ufl_pointwise_v1(const double *in, double *out)
+{
+  dealii_ufl_kernel::evaluate(in, out);
+  for (unsigned j = 0; j < dealii_ufl_kernel::output_count; ++j)
+    if (!std::isfinite(out[j]))
+      return 1;
+  return 0;
+}
+
+extern "C" int dealii_ufl_batch_v1(int size, const unsigned char *active,
+                                  const double *in, double *out)
+{
+  for (int i = 0; i < size; ++i)
+    {
+      double *row = out + i * dealii_ufl_kernel::output_count;
+      if (active[i])
+        {
+          if (dealii_ufl_pointwise_v1(in + i * dealii_ufl_kernel::input_count, row))
+            return i + 1;
+        }
+      else
+        for (unsigned j = 0; j < dealii_ufl_kernel::output_count; ++j)
+          row[j] = 0.0;
+    }
+  return 0;
+}
+"""
+
+
+class Kernel:
+    """Hold the loaded library and its scalar and batched entry points."""
+
+    def __init__(self, path: Path, input_count: int, output_count: int):
+        self.path = path
+        self.manifest_path = path.with_name("manifest.json")
+        self.input_count = input_count
+        self.output_count = output_count
+        self._lib = ctypes.CDLL(str(path))
+        double_ptr = ctypes.POINTER(ctypes.c_double)
+        self._point = self._lib.dealii_ufl_pointwise_v1
+        self._point.argtypes = [double_ptr, double_ptr]
+        self._point.restype = ctypes.c_int
+        self._batch = self._lib.dealii_ufl_batch_v1
+        self._batch.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_ubyte),
+                                double_ptr, double_ptr]
+        self._batch.restype = ctypes.c_int
+
+    def __call__(self, values):
+        if len(values) != self.input_count:
+            raise ValueError(f"Expected {self.input_count} inputs")
+        inputs = (ctypes.c_double * self.input_count)(*values)
+        outputs = (ctypes.c_double * self.output_count)()
+        if self._point(inputs, outputs):
+            raise FloatingPointError("Non-finite pointwise kernel result")
+        return tuple(outputs)
+
+    def evaluate_batch(self, points, *, active=None):
+        """Evaluate sample-major rows. Inactive rows are skipped and return zeros."""
+        size = len(points)
+        if active is None:
+            active = (True,) * size
+        if len(active) != size or any(len(row) != self.input_count for row in points):
+            raise ValueError("Batch mask or row width does not match the input")
+        if not size:
+            return ()
+        inputs = (ctypes.c_double * (size * self.input_count))(
+            *(value for row in points for value in row)
+        )
+        outputs = (ctypes.c_double * (size * self.output_count))()
+        mask = (ctypes.c_ubyte * size)(*map(bool, active))
+        if failure := self._batch(size, mask, inputs, outputs):
+            raise FloatingPointError(f"Non-finite kernel result in batch lane {failure - 1}")
+        return tuple(
+            tuple(outputs[i:i + self.output_count])
+            for i in range(0, len(outputs), self.output_count)
+        )
+
+
+def compile_kernel(form: PointwiseForm, *, cache_dir: Path, compiler: str = "c++") -> Kernel:
+    """Compile and cache a generated header using a C++17 compiler.
+
+    Cache keys include the generated code, compiler path and version, flags,
+    and platform. Pass a cache directory owned by the calling user.
+    """
+    header = generate_header(form)
+    executable = shutil.which(compiler)
+    if executable is None:
+        raise FileNotFoundError(f"C++ compiler {compiler!r} was not found")
+    executable = str(Path(executable).absolute())
+    version = subprocess.run([executable, "--version"], check=True,
+                             text=True, capture_output=True).stdout
+    flags = ["-std=c++17", "-O2", "-fPIC", "-shared"]
+    manifest = json.dumps({
+        "version": 1,
+        "scalar": "float64",
+        "integral": "cell",
+        "dimension": form.dim,
+        "rank": form.rank,
+        "inputs": [asdict(slot) for slot in form.inputs],
+        "test_slots": [asdict(slot) for slot in form.test_slots],
+        "trial_slots": [asdict(slot) for slot in form.trial_slots],
+        "output_count": len(form.outputs),
+        "batch_layout": "sample-major",
+        "point_symbol": "dealii_ufl_pointwise_v1",
+        "input_count_symbol": "dealii_ufl_input_count_v1",
+        "output_count_symbol": "dealii_ufl_output_count_v1",
+        "batch_symbol": "dealii_ufl_batch_v1",
+    }, sort_keys=True, indent=2) + "\n"
+    key = hashlib.sha256(
+        repr((manifest, header, _WRAPPER, executable, version, flags, platform.platform())).encode()
+    ).hexdigest()
+
+    cache = Path(cache_dir).resolve()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    artifact = cache / key
+    library = artifact / "kernel.so"
+    manifest_path = artifact / "manifest.json"
+    with (cache / f"{key}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if artifact.exists():
+            if (not library.is_file() or not manifest_path.is_file()
+                    or manifest_path.read_text() != manifest):
+                raise RuntimeError(f"Incomplete or incompatible kernel cache entry at {artifact}")
+        else:
+            with TemporaryDirectory(prefix="build-", dir=cache) as directory:
+                build = Path(directory) / "artifact"
+                build.mkdir()
+                (build / "kernel.hpp").write_text(header)
+                (build / "wrapper.cc").write_text(_WRAPPER)
+                (build / "manifest.json").write_text(manifest)
+                process = subprocess.run([executable, *flags, "wrapper.cc", "-o", "kernel.so"],
+                                         cwd=build, text=True, capture_output=True)
+                if process.returncode:
+                    raise RuntimeError(f"C++ kernel compilation failed:\n{process.stderr}\n"
+                                       f"Generated header:\n{header}")
+                os.replace(build, artifact)
+        return Kernel(library, len(form.inputs), len(form.outputs))

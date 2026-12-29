@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "dim": 2,
+  "rank": 2,
+  "test_slots": [
+    {
+      "quantity": "value",
+      "component": [],
+      "axis": null
+    },
+    {
+      "quantity": "gradient",
+      "component": [],
+      "axis": 0
+    },
+    {
+      "quantity": "gradient",
+      "component": [],
+      "axis": 1
+    }
+  ],
+  "trial_slots": [
+    {
+      "quantity": "value",
+      "component": [],
+      "axis": null
+    },
+    {
+      "quantity": "gradient",
+      "component": [],
+      "axis": 0
+    },
+    {
+      "quantity": "gradient",
+      "component": [],
+      "axis": 1
+    }
+  ],
+  "inputs": [],
+  "outputs": [
+    {
+      "op": "literal",
+      "args": [],
+      "value": 2
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": 3
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": 0
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": 0
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": 0
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": 7
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": -5
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": 0
+    },
+    {
+      "op": "literal",
+      "args": [],
+      "value": 0
+    }
+  ],
+  "test_values": [
+    1,
+    2,
+    3
+  ],
+  "trial_values": [
+    4,
+    5,
+    6
+  ],
+  "action": [
+    23,
+    42,
+    -20
+  ],
+  "contraction": 47
+}
