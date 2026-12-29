@@ -2,6 +2,7 @@
 
 #include "assembly/scalar_system.h"
 #include "discretization/native_types.h"
+#include "linear/serial_system.h"
 
 #include <deal.II/base/function_lib.h>
 #include <deal.II/base/quadrature_lib.h>
@@ -384,6 +385,49 @@ namespace py_dealii
                              evaluate_matrix, evaluate_rhs, matrix->entries, rhs);
       return std::make_tuple(matrix, to_list(rhs), constraints);
     }
+    const char *
+    termination_name(const linear::LinearTermination termination)
+    {
+      switch (termination)
+        {
+          case linear::LinearTermination::solved:
+            return "solved";
+          case linear::LinearTermination::backend_unavailable:
+            return "backend_unavailable";
+          case linear::LinearTermination::factorization_failed:
+            return "factorization_failed";
+          case linear::LinearTermination::solve_failed:
+            return "solve_failed";
+          case linear::LinearTermination::non_finite_result:
+            return "non_finite_result";
+        }
+      throw std::logic_error("unknown linear termination status");
+    }
+
+    std::tuple<std::string, std::vector<double>, std::optional<double>, std::string>
+    solve_assembled(const SparseOperator &matrix,
+                    const std::vector<double> &rhs,
+                    const SystemConstraints &constraints,
+                    const std::string &backend)
+    {
+      if (constraints.size != matrix.entries.m())
+        throw std::invalid_argument("the constraints and matrix sizes differ");
+      Vector solution;
+      const auto native_rhs = to_native(rhs, matrix.entries.m());
+      try
+        {
+          const auto report = linear::solve_serial(matrix.entries, native_rhs,
+                                                   constraints.constraints,
+                                                   backend, solution);
+          return {termination_name(report.termination), to_list(solution),
+                  report.residual_norm, ""};
+        }
+      catch (const linear::LinearSolveError &error)
+        {
+          return {termination_name(error.report.termination), {},
+                  error.report.residual_norm, error.what()};
+        }
+    }
   } // namespace
 
   void
@@ -431,6 +475,8 @@ namespace py_dealii
                "quadrature_points_per_axis"_a, "form"_a);
     module.def("assemble_system", &assemble_system, "layout"_a, "mapping"_a,
                "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a);
+    module.def("solve_serial", &solve_assembled, "matrix"_a, "rhs"_a,
+               "constraints"_a, "backend"_a);
   }
 namespace nb = nanobind;
 

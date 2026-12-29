@@ -21,11 +21,17 @@ class TestNativeAssembly(unittest.TestCase):
         return native.assemble_form(self.layout, self.mapping, 3, form)
 
     def test_functional_with_all_input_sources(self):
+        mesh = native.Triangulation()
+        mesh.generate_unit_square()
+        layout = native.DoFHandler(mesh)
+        layout.distribute_dofs(native.FE_Q(1))
+        # One Q1 cell uses deal.II vertex order. These nodal values give 2 + 2*x.
         form = native.KernelForm(
             RANK0, 0, [], [],
             [("constant", 0), ("coordinate", 0), ("value", 0), ("dx", 0)],
-            [4], [[2] * 9])
-        self.assertAlmostEqual(self.assemble(form), 6.5)
+            [4], [[2, 4, 2, 4]])
+        result = native.assemble_form(layout, self.mapping, 3, form)
+        self.assertAlmostEqual(result, 9.5)
 
     def test_vector_and_matrix(self):
         linear = native.KernelForm(RANK1, 1, [0], [], [("constant", 0)], [2])
@@ -50,6 +56,25 @@ class TestNativeAssembly(unittest.TestCase):
                 self.assertAlmostEqual(computed[i], rhs[i])
             else:
                 self.assertAlmostEqual(constraints.inhomogeneity(i), 2.0)
+
+    def test_linear_solver(self):
+        zero = native.KernelForm(RANK1, 1, [0], [], [("constant", 0)], [0])
+        bilinear = native.KernelForm(RANK2, 2, [1, 2], [1, 2], [])
+        matrix, rhs, constraints = native.assemble_system(
+            self.layout, self.mapping, 3, bilinear, zero, [(None, 2.0)])
+        with self.assertRaisesRegex(ValueError, "Unsupported serial linear solver"):
+            native.solve_serial(matrix, rhs, constraints, "missing")
+        status, values, residual, message = native.solve_serial(
+            matrix, rhs, constraints, "umfpack")
+        if status == "backend_unavailable":
+            self.assertEqual(values, [])
+            self.assertIsNone(residual)
+            self.assertIn("UMFPACK", message)
+        else:
+            self.assertEqual(status, "solved", message)
+            self.assertEqual(len(values), 9)
+            self.assertTrue(all(abs(value - 2.0) < 1e-14 for value in values))
+            self.assertLess(residual, 1e-14)
 
     def test_abi_validation(self):
         with self.assertRaisesRegex(ValueError, "buffer sizes"):
