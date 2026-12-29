@@ -6,9 +6,11 @@
 
 ## Before parallel development
 
-The first review should resolve D1–D5 in the [project plan](plan.md). Walk through the Poisson and hyperelastic examples, then trace one quadrature point of the asymmetric fixture across all components. Confirm argument numbering, layout, weights, sign of the residual, identity of discrete fields and the meaning of raw assembly.
+Use the accepted D1–D5 decisions in the [project plan](plan.md) as the baseline. Resolve the remaining design questions before assigning implementation. Walk through the Poisson and hyperelastic examples, then trace one quadrature point of the asymmetric fixture across all components. Confirm argument numbering, layout, weights, sign of the residual, identity of discrete fields and the meaning of raw assembly.
 
-The coordinator records the decisions, a baseline revision and the package assignments. After implementation is authorized, **P00** creates the shared build and test skeleton, extension registration points and a versioned fixture specification. It must include one reference manifest, one malformed manifest, expected results for the asymmetric fixture and a minimal test double for the point function. Require clean installation of the skeleton and a checked fixture round trip before splitting work.
+The coordinator records the decisions, a baseline revision and the package assignments. After implementation is authorized, **P00** creates separate compiler and runtime packaging, shared test discovery, extension registration points and a versioned fixture specification. It must include one reference manifest, one malformed manifest, expected results for the asymmetric fixture and a minimal test double for the point function. Require a checked fixture round trip and independent installation of each skeleton. The compiler tests must run without importing the runtime or locating deal.II.
+
+The paths below are proposed. Use `compiler/` for the standalone Python distribution and `runtime/` for the native distribution. P00 owns both packaging entry points. P02 owns the UFL adapter and fixture element descriptors that can run without deal.II. P01 owns public objects backed by native handles and consumes P02's descriptor contract. Avoid dependencies from the compiler back into the runtime.
 
 ## Ownership and dependencies
 
@@ -17,17 +19,17 @@ Dependencies refer to accepted interfaces on the shared baseline. A package may 
 | ID | Owner role and exclusive paths | Prerequisites | Deliverable and exit test |
 | --- | --- | --- | --- |
 | P00 | Coordinator · root build files, `cmake/`, `.github/`, `spec/`, `tests/fixtures/`, package exports, extension registration | M0 | Build skeleton, test discovery, fixture schema and forward declarations. Two minimal readers validate the same fixture in Python and C++. |
-| P01 | Python frontend · `python/dealii/model/`, `tests/model/` | P00 | Domains, element descriptors, spaces, functions and constants. Both example forms support UFL analysis and differentiation using placeholder native handles. Test identity and lifetime. |
-| P02 | Form analysis · `python/dealii/forms/`, `tests/forms/` | P00 | UFL normalization, terminal metadata and rank-aware factorization. Compare coefficient arrays with independent substitution, including rectangular blocks. |
-| P03 | JIT · `python/dealii/jit/`, `tests/jit/` | P00 | Generate C++ from fixture graphs, compile, cache and load. Demonstrate invalidation, recovery after failure and race-free first use. |
-| P04 | Native discretization · `cpp/discretization/`, `tests/discretization/` | P00 | Mesh, mapping, spaces, DoFs, markers, constraints and native bindings. Check Q1/Q2 counts, component ordering and nonzero data. |
+| P01 | Python frontend · `runtime/python/dealii/model/`, `tests/model/` | P00 | Build spaces both ways, use UFL directly and test identity across assignment and controlled edits. Start with fixture handles. Verify native lifetimes with P04. |
+| P02 | Form analysis · `compiler/src/dealii_ufl/forms/`, `tests/forms/` | P00 | Normalize and factor UFL forms independently of deal.II. Supply scalar, vector and rectangular fixtures. Compare against direct substitution. |
+| P03 | JIT · `compiler/src/dealii_ufl/jit/`, `tests/jit/` | P00 | Emit one templated header, a manifest and scalar and batched JIT wrappers. Test direct C++ inclusion, cache invalidation, recovery and simultaneous first use. |
+| P04 | Native discretization · `runtime/cpp/discretization/`, `tests/discretization/` | P00 | Compare pybind11 and nanobind on Triangulation, Mapping, FE_Q and DoFHandler. Review the results before extending the selected bindings to native spaces, numeric boundary IDs and constraints. |
 | P05 | Independent references · `tests/reference/` | P00 | Closed-form point values, independent C++ cell integrals and manufactured solutions. Confirm that a transposed fixture fails. Avoid production form lowering and contraction helpers. |
-| P06 | Kernel integration · `cpp/kernel/`, `python/dealii/binding/`, `tests/kernel/` | P01–P03 and P04 handles | Bind actual operands to ordered native inputs. Validate versions, sizes and object lifetimes. Compile a real UFL form and compare the loaded kernel with P05. |
-| P07 | Assembled runtime · `cpp/assembly/`, `tests/assembly/` | P04 and P00 fixture, then P06 | Rank 0–2 FEValues assembly and joint constrained system. Compare local tensors, raw outputs and free systems with P05. |
-| P08 | Linear solve · `cpp/linear/`, `python/dealii/linear/`, `tests/linear/` | P04, P06, P07 | Connect the user-facing variational solve to serial algebra. Validate nonzero lifting, residual diagnostics and convergence. |
-| P09 | Nonlinear solve · `cpp/nonlinear/`, `python/dealii/nonlinear/`, `tests/nonlinear/` | P08 and vector support in P01–P07 | Hyperelastic equilibrium, automatic or explicit tangent, consistent constraints and step control. Pass variation, patch and invalid-state tests. |
-| P10 | Operator action · `cpp/action/`, `tests/action/` | P06, P07 for scalar action, P09 for final nonlinear comparison | First integrate the directional form via FEValues. Then use MatrixFree. Verify equality on free DoFs and handle partial SIMD batches. |
-| P11 | Examples and distribution · `examples/`, `docs/tutorials/`, `tests/installation/` | P08 for Poisson, P09 for elasticity, P10 for action | Run examples from an installed package outside the checkout. Publish a tested support table and reproducible benchmark protocol for review. |
+| P06 | Kernel integration · `runtime/cpp/kernel/`, `runtime/python/dealii/binding/`, `tests/kernel/` | P01–P03 and P04 handles | Bind actual operands and validate lifetime, layout and version checks. Compare scalar and batched calls with P05. Check the header with VectorizedArray in a separate native consumer. |
+| P07 | Assembled runtime · `runtime/cpp/assembly/`, `tests/assembly/` | P04 and P00 fixture, then P06 | Implement automatic and explicit quadrature, raw assembly and full-size constrained assembly. Compare lifting and reconstructed solutions with P05. |
+| P08 | Linear solve · `runtime/cpp/linear/`, `runtime/python/dealii/linear/`, `tests/linear/` | P04, P06, P07 | Integrate UMFPACK and SolveReport. Exercise missing-backend diagnostics and explicit solver selection. Verify Poisson convergence. |
+| P09 | Nonlinear solve · `runtime/cpp/nonlinear/`, `runtime/python/dealii/nonlinear/`, `tests/nonlinear/` | P08 and vector support in P01–P07 | Solve the intrinsic 2D model with supplied and derived tangents. Test residual backtracking, invalid trial states, last accepted values and exceptions carrying a report. |
+| P10 | Operator action · `runtime/cpp/action/`, `tests/action/` | P06, P07 for scalar action, P09 for final nonlinear comparison | Apply the directional form via FEValues and MatrixFree. Compare with the assembled tangent on free DoFs. Measure scalar and batched calls and packing costs, including partial batches. |
+| P11 | Examples and distribution · `examples/`, `docs/tutorials/`, `tests/installation/` | P08 for Poisson, P09 for elasticity, P10 for action | Install each distribution from its own directory. Run examples outside the checkout. Record results for deal.II 9.8.x and development, including failed or skipped configurations. |
 
 The coordinator owns the thin public dispatcher, package-level exports, build registration and shared fixtures. Component owners supply isolated registration functions, tests and a short integration note. The owner of P05 reviews numerical comparisons independently of the producer. A package that requires changes to another owner's files first proposes the change and its failing example to that owner.
 
@@ -36,13 +38,13 @@ The coordinator owns the thin public dispatcher, package-level exports, build re
 | Wave | Concurrent assignments | Integration checkpoint |
 | --- | --- | --- |
 | 0 | Coordinator leads M0 review, then P00 after authorization | Publish a common revision and freeze the first fixture version |
-| 1 | P01, P02, P03, P04, P05 independently | Review a scalar form, an asymmetric contraction, a compiled fixture and native DoF counts |
-| 2 | P06 combines frontend, native handles and compiler. P07 starts with a point-function double. P05 prepares distorted cells. | Replace the double with the compiled kernel and close M1 |
+| 1 | P01 and P02 use the shared descriptor fixture. P03, the P04 binding comparison and P05 run independently. | Review the standalone header, both kernel paths, the asymmetric contraction and binding comparison. Select one binding library. |
+| 2 | P04 completes the selected bindings. P06 combines frontend, native handles and compiler. P07 starts with a point-function double. P05 prepares distorted cells. | Close M1 on the standalone compiler tests. Replace the test double before integrating Poisson. |
 | 3 | P08 solves Poisson. P01–P04 and P06–P07 extend their own paths for vector fields and nonlinear forms. P10 starts scalar action. | Close M2 independently of vector work |
 | 4 | P09 integrates Newton. P05 checks variations. P10 exercises vector action. P11 packages Poisson. | Close M3 with the installed nonlinear example |
 | 5 | P10 compares all actions. P11 validates installation and performance. Coordinator checks dependencies and release questions. | Close M4, then review M5 separately |
 
-With three implementation slots, begin with P01, P03 and P04. After P01 provides a sample form, move that slot to P02. Schedule P05 before accepting the first integrated numerical result. Keep the coordinator responsible for integration and review throughout.
+With three implementation slots, begin with P01, P03 and P04. Move the P01 slot to P02 once the public objects work with the shared fixture. Schedule P05 before accepting the first integrated numerical result. Keep the coordinator responsible for integration and review throughout.
 
 ## Working agreement
 

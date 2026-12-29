@@ -12,21 +12,36 @@ A scientist should be able to start with the [Poisson example](../README.md), re
 - Start with serial deal.II linear algebra. Keep solver and storage choices outside the form compiler.
 - Deliver scalar Poisson first. The next scientific target is hyperelasticity with both variations computed by UFL.
 
-## Proposed first configuration
+## Design decisions
+
+These decisions define the target behavior. The [verification plan](verification.md) describes the evidence needed to claim support.
+
+| ID | Accepted direction | Work packages |
+| --- | --- | --- |
+| D1 — Python objects | Pass mesh, space and field objects directly to UFL. Support construction from native deal.II objects as well as convenience factories. Preserve symbolic identity across `u.assign(...)` and control writable vector access. | P01, P04, P06 |
+| D2 — Build and distribution | Ship a pure Python compiler and a separately installable runtime. Compare pybind11 and nanobind on the same four native objects before selecting one. | P00, P03, P04, P11 |
+| D3 — Kernel generation | Emit a reusable header templated on the numeric type. Provide scalar and batched evaluation from the outset. Generate the full pointwise tangent or its directional action on request. | P02, P03, P06, P10 |
+| D4 — Integration and constraints | Choose quadrature automatically for polynomial integrands on affine cells. Document the fallback and always allow an explicit rule. Use numeric boundary IDs and `"on_boundary"`. Retain the full system size with accessible constraints. | P04, P07, P08 |
+| D5 — Solution | Start with UMFPACK and use Newton with residual backtracking for intrinsic 2D hyperelasticity. Update the supplied field and return a `SolveReport`. Raise an exception carrying the report on failure by default. | P08, P09, P11 |
+
+## First configuration
 
 Use real double precision, a two-dimensional unit square, quadrilateral cells, a Q1 geometry mapping and continuous H¹ fields. Start with scalar `FE_Q(k)` for k = 1, 2 and its two-component `FESystem` counterpart. Represent the geometry and the field with separate element descriptors. Accept a single mesh, volume integrals over the whole domain, numeric constants, discrete coefficients, physical coordinates and strong Dirichlet conditions. Expose a quadrature override in points per coordinate direction.
 
-The working names are `py-dealii` for the distribution and `dealii` for the module. The examples specify behavior under discussion. They carry no package availability or compatibility guarantee.
+Target Linux with GCC 12.3, Python ≥ 3.11 and an initial pin of `fenics-ufl==2026.3.0`. Exercise both deal.II 9.8.x and a recorded development revision. Treat these as test targets until the corresponding jobs pass.
+
+The working distributions are `dealii-ufl` for the standalone compiler and `py-dealii` for the runtime imported as `dealii`. Each should support `pip install .` from its own package directory. The runtime build locates an existing deal.II installation. Neither source generation nor standalone JIT compilation should require that installation.
 
 ## Second example — finite strain from a potential
 
-Consider a compressible neo-Hookean material in a reference domain. Start with a two-dimensional model and prescribed displacements. The top and bottom have zero traction. This choice exercises nonzero essential data without requiring boundary integrals. The material parameters are illustrative.
+Consider a compressible neo-Hookean material in a reference domain. Use an intrinsic two-dimensional model with directly specified material constants and prescribed displacements. Test the three-dimensional law separately afterwards. The top and bottom have zero traction. This choice exercises nonzero essential data without requiring boundary integrals. The material parameters are illustrative.
 
 ```python
 import dealii as d
 import ufl
 
-mesh = d.UnitSquareMesh(16, 16)
+# Proposed generator option. Boundary IDs 0 and 1 mark x = 0 and x = 1.
+mesh = d.UnitSquareMesh(16, 16, colorize=True)
 V = d.VectorFunctionSpace(mesh, "Q", 2)
 u = d.Function(V)
 v, du = ufl.TestFunction(V), ufl.TrialFunction(V)
@@ -40,9 +55,10 @@ Pi = psi * ufl.dx
 R = ufl.derivative(Pi, u, v)
 K = ufl.derivative(R, u, du)
 
-bcs = [d.DirichletBC(V, (0.0, 0.0), "left"),
-       d.DirichletBC(V, (0.05, 0.0), "right")]
-d.solve(R == 0, u, bcs=bcs, J=K)
+bcs = [d.DirichletBC(V, (0.0, 0.0), 0),
+       d.DirichletBC(V, (0.05, 0.0), 1)]
+report = d.solve(R == 0, u, bcs=bcs, J=K)
+print(report.converged, report.iterations, report.residual_history)
 ```
 
 At the same state, users should be able to assemble the energy, residual or tangent separately. Omitting `J` should request the UFL derivative of the residual with respect to the supplied unknown. A trial direction is distinct from the current state. The solver must report convergence, the residual norm and failures including inadmissible trial states.
@@ -51,8 +67,8 @@ At the same state, users should be able to assemble the energy, residual or tang
 
 | Gate | Reviewable result | Evidence required to proceed |
 | --- | --- | --- |
-| M0 — Design | Agreed API examples, field ordering, kernel boundary and reference fixtures | Decisions D1–D5 below recorded with examples and named owners |
-| M1 — Pointwise compiler | Compile forms without a mesh traversal | Mass, diffusion and nonsymmetric contractions pass independent tests. Rebinding a constant reuses code |
+| M0 — Design | Agreed API examples, field ordering, kernel boundary and reference fixtures | Review remaining interface choices below, freeze fixture inputs and assign owners |
+| M1 — Pointwise compiler | Compile forms without a mesh traversal | Scalar and batched kernels pass mass, diffusion and asymmetric tests. A standalone C++ consumer can use the header |
 | M2 — Poisson | Execute the README example on a serial deal.II installation | Independent local and global comparisons, boundary lifting, manufactured convergence and installation smoke test |
 | M3 — Energy to equilibrium | Execute the finite-strain example | Both variations verified, admissible Newton steps, affine patch and nonuniform solution tests |
 | M4 — Operator equivalence | Apply a linearized form without assembling a matrix | Agreement between assembled product, ordinary quadrature action and MatrixFree, with consistent constraints |
@@ -60,15 +76,14 @@ At the same state, users should be able to assemble the energy, residual or tang
 
 These gates describe integration order. The [work packages](work-packages.md) identify tasks that can proceed independently before each gate.
 
-## Decisions for the next planning session
+## Next design review
 
-| ID | Question and suggested starting point | Evidence or decision needed |
-| --- | --- | --- |
-| D1 | How should Python objects participate in UFL? Try a UFL-compatible object with a strongly owned native handle. | Demonstrate direct calls to `SpatialCoordinate`, `TrialFunction`, `derivative` and `action`. Check lifetimes and identity after reassignment. Decide how much native access to expose. |
-| D2 | How should the extension be built? Compare pybind11 and nanobind with a CMake-based Python build. | Select the binding library, minimum Python and deal.II versions, tested UFL pin and initial Linux compiler. Record installation requirements. |
-| D3 | What crosses the kernel boundary? Start with contiguous scalar buffers and a versioned C interface. | Agree on a concrete manifest and a small asymmetric fixture. Compare scalar calls with batched points before committing to a SIMD layout. |
-| D4 | How should integration and constraints be exposed? Start with explicit quadrature control and separate raw and constrained assembly. | Confirm boundary marker conventions, quadrature defaults and the observable representation of constrained rows. |
-| D5 | Which solver behavior belongs in the first public example? Start with a serial robust reference solve and damped Newton. | Select an available linear solver, convergence criteria, failure behavior and return type. Confirm the constitutive law and 2D interpretation. |
+1. **Native API.** How should Python express dimensions and template parameters? Agree on constructors for existing native objects, identity checks and how to keep referenced objects alive. Define the pybind11 versus nanobind experiment before running it.
+2. **Form factorization.** Trace the asymmetric fixture and a vector-valued derivative through the UFL graph. Freeze the slot order, tensor layout and rules for unsupported expressions.
+3. **Generated C++.** Review a minimal header used from a handwritten cell loop. Agree on the calling convention, active lanes, domain errors and manifest versioning. Keep the concrete batched layout provisional until measured.
+4. **Changes to the mesh and data.** Define the writable vector interface, invalidation of sampled coefficients and policy for stale spaces. Separate the initial rejection of stale objects from future solution transfer after refinement.
+
+Before implementation, record a proposed default quadrature rule for the nonpolynomial example and the Newton stopping and backtracking parameters. Both examples need reproducible defaults.
 
 ## Subsequent directions
 
