@@ -14,7 +14,11 @@ def generate_header(form: PointwiseForm) -> str:
     """Return a header containing `dealii_ufl_kernel::evaluate`.
 
     The caller provides one array of inputs and one array of outputs.
-    Inputs must satisfy the domain of every mathematical operation.
+    Inputs to ``evaluate`` must satisfy every mathematical domain. The shared
+    ``evaluate_checked`` scalar path returns false before a domain violation
+    (log, sqrt, division or real power), or on a non-finite value. Outputs are
+    written only on success. Unchecked evaluation remains usable with SIMD
+    types; the checked path requires scalar comparisons and std math overloads.
     """
     if form.rank == 0:
         expected = 1 if not form.test_slots and not form.trial_slots else 0
@@ -62,7 +66,26 @@ def generate_header(form: PointwiseForm) -> str:
 
         variable = f"t{len(temporaries)}"
         temporaries[expr] = variable
+        guard = None
+        if expr.op == "log":
+            guard = f"!({args[0]} > Number(0))"
+        elif expr.op == "sqrt":
+            guard = f"!({args[0]} >= Number(0))"
+        elif expr.op == "div":
+            guard = f"{args[1]} == Number(0)"
+        elif expr.op == "pow":
+            guard = (f"({args[0]} < Number(0) && std::trunc({args[1]}) != {args[1]})"
+                     f" || ({args[0]} == Number(0) && {args[1]} < Number(0))")
+        if guard:
+            statements.extend([
+                "  if constexpr (Checked)",
+                f"    if ({guard}) return false;",
+            ])
         statements.append(f"  const Number {variable} = {code};")
+        statements.extend([
+            "  if constexpr (Checked)",
+            f"    if (!std::isfinite({variable})) return false;",
+        ])
         return variable
 
     outputs = [emit(expr) for expr in form.outputs]
@@ -75,12 +98,31 @@ def generate_header(form: PointwiseForm) -> str:
         f"inline constexpr unsigned input_count = {len(form.inputs)};",
         f"inline constexpr unsigned output_count = {len(outputs)};",
         "",
+        "namespace detail",
+        "{",
+        "template <bool Checked, typename Number>",
+        "inline bool evaluate_impl(const Number *inputs, Number *outputs)",
+        "{",
+        *[f"  using std::{name};" for name in sorted(math_functions)],
+        "  if constexpr (Checked)",
+        "    for (unsigned i = 0; i < input_count; ++i)",
+        "      if (!std::isfinite(inputs[i])) return false;",
+        *statements,
+        *[f"  outputs[{index}] = {code};" for index, code in enumerate(outputs)],
+        "  return true;",
+        "}",
+        "}",
+        "",
         "template <typename Number>",
         "inline void evaluate(const Number *inputs, Number *outputs)",
         "{",
-        *[f"  using std::{name};" for name in sorted(math_functions)],
-        *statements,
-        *[f"  outputs[{index}] = {code};" for index, code in enumerate(outputs)],
+        "  detail::evaluate_impl<false>(inputs, outputs);",
+        "}",
+        "",
+        "template <typename Number>",
+        "inline bool evaluate_checked(const Number *inputs, Number *outputs)",
+        "{",
+        "  return detail::evaluate_impl<true>(inputs, outputs);",
         "}",
         "}",
     ]
