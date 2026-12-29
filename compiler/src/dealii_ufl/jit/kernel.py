@@ -20,6 +20,16 @@ from .codegen import generate_header
 _WRAPPER = """
 #include "kernel.hpp"
 
+extern "C" unsigned dealii_ufl_input_count_v1()
+{
+  return dealii_ufl_kernel::input_count;
+}
+
+extern "C" unsigned dealii_ufl_output_count_v1()
+{
+  return dealii_ufl_kernel::output_count;
+}
+
 extern "C" int dealii_ufl_pointwise_v1(const double *in, double *out)
 {
   dealii_ufl_kernel::evaluate(in, out);
@@ -124,6 +134,8 @@ def compile_kernel(form: PointwiseForm, *, cache_dir: Path, compiler: str = "c++
         "output_count": len(form.outputs),
         "batch_layout": "sample-major",
         "point_symbol": "dealii_ufl_pointwise_v1",
+        "input_count_symbol": "dealii_ufl_input_count_v1",
+        "output_count_symbol": "dealii_ufl_output_count_v1",
         "batch_symbol": "dealii_ufl_batch_v1",
     }, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(
