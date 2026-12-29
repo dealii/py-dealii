@@ -29,5 +29,6 @@ test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/contents/Start.ipynb")"
 curl -fsS -H "Authorization: token $token" "$url/api/contents/Start.ipynb" |
     python3 -c 'import json, sys
 assert json.load(sys.stdin)["type"] == "notebook"'
-curl -fsSL -H "Authorization: token $token" -o /dev/null "$url/notebooks/Start.ipynb"
+landing=$(curl -fsSL -H "Authorization: token $token" -o /dev/null -w '%{url_effective}' "$url/")
+test "$landing" = "$url/notebooks/Start.ipynb"
 echo "Notebook execution, authentication and HTTP checks passed."

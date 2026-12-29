@@ -16,4 +16,4 @@ RUN mkdir -p /home/dealii/notebooks && \
 WORKDIR /home/dealii/notebooks
 COPY --chown=dealii:dealii notebooks/Start.ipynb ./
 EXPOSE 8888
-CMD ["jupyter", "notebook", "--no-browser", "--ip=0.0.0.0", "--port=8888", "--ServerApp.port_retries=0", "--ServerApp.default_url=/notebooks/Start.ipynb", "--ServerApp.custom_display_url=http://127.0.0.1:8888"]
+CMD ["jupyter", "notebook", "--no-browser", "--ip=0.0.0.0", "--port=8888", "--ServerApp.port_retries=0", "--JupyterNotebookApp.default_url=/notebooks/Start.ipynb", "--ServerApp.custom_display_url=http://127.0.0.1:8888"]
