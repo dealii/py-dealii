@@ -145,9 +145,18 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
   const auto &mesh = *layout.triangulation();
   const auto cell = mesh.native_reference_cell();
   const auto components = layout.native().get_fe().n_components();
-  if (cell == dealii::ReferenceCells::Triangle && components != 1)
-    throw std::invalid_argument("Triangle MatrixFree action requires a scalar P1/P2 space");
-  if (!cell.is_hyper_cube() && cell != dealii::ReferenceCells::Triangle)
+  if (cell == dealii::ReferenceCells::Triangle)
+    {
+      if (components != 1)
+        throw std::invalid_argument("Triangle MatrixFree action requires a scalar P1/P2 space");
+      // MatrixFree mapping setup also looks up a face rule for cell-only
+      // actions. deal.II recognizes QGaussSimplex orders 1 through 4 there.
+      if (n > 4)
+        throw std::invalid_argument(
+          "Triangle MatrixFree action supports QGauss orders 1 through 4. "
+          "Use method='fe_values' for higher orders.");
+    }
+  else if (!cell.is_hyper_cube())
     throw std::invalid_argument("MatrixFree action requires triangles or quadrilaterals");
   mesh.validate_mapping(mapping);
   switch (components)

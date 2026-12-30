@@ -23,7 +23,7 @@ def test_triangle_action_matches_assembled(tmp_path, method, degree, subdivision
     x = ufl.SpatialCoordinate(mesh)
     state, direction = d.Function(space), d.Function(space)
     scale = d.Constant(mesh, 1.3)
-    form = ((scale + state**2 + x[0])*v*p + 3*v*p.dx(0)
+    form = ((scale + state + x[0])*v*p + 3*v*p.dx(0)
             - 5*v.dx(1)*p + (7 + state.dx(0))*v.dx(0)*p.dx(1))*ufl.dx
     rng = np.random.default_rng(815)
     direction_values = rng.normal(size=space.n_dofs)
@@ -51,6 +51,27 @@ def test_triangle_action_matches_assembled(tmp_path, method, degree, subdivision
         if previous is not None:
             assert np.linalg.norm(actual - previous) > 1e-5
         previous = actual
+
+
+@pytest.mark.parametrize("quadrature", [None, d.QGauss(5)], ids=["automatic", "explicit"])
+def test_triangle_action_high_order_quadrature(tmp_path, quadrature):
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle_with_simplices(
+        mesh, [1, 1], (0., 0.), (2.3, 0.8)
+    )
+    space = d.FunctionSpace(mesh, "P", 2)
+    v, p = ufl.TestFunction(space), ufl.TrialFunction(space)
+    state, direction = d.Function(space), d.Function(space)
+    source = np.linspace(0.1, 1., space.n_dofs)
+    state.assign(source[::-1])
+    direction.assign(source)
+    form = (1 + state**2)*v*p*ufl.dx  # Degree eight requires order five.
+    options = dict(cache_dir=tmp_path, quadrature=quadrature)
+    expected = d.assemble(form, cache_dir=tmp_path, quadrature=d.QGauss(5)).vmult(source.tolist())
+    np.testing.assert_allclose(d.apply(form, direction, method="fe_values", **options),
+                               expected, rtol=1e-11, atol=1e-11)
+    with pytest.raises(ValueError, match="Triangle MatrixFree.*orders 1 through 4"):
+        d.apply(form, direction, method="matrix_free", **options)
 
 
 @pytest.mark.parametrize("degree", [1, 2])

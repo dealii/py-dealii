@@ -42,7 +42,7 @@ void check(unsigned int degree, unsigned int subdivisions, unsigned int order) {
   constraints.close();
 
   // Exercise deal.II directly. Full-dimensional quadrature selects the
-  // simplex shape tables rather than a tensor product of a line rule.
+  // simplex shape tables.
   MatrixFree<2, double> data;
   MatrixFree<2, double>::AdditionalData options;
   options.tasks_parallel_scheme = MatrixFree<2, double>::AdditionalData::none;
