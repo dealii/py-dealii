@@ -179,13 +179,12 @@ npm run test:preview --prefix site
 - [Coral's documentation site](https://github.com/2listic/coral/tree/5dd8ef7583b4fcc3ee2c0ccaf80c8e862fae2ff6/site)
   is the layout reference. The site code, copy and convergence figure are
   written for py-dealii.
-- [The deal.II website configuration](https://github.com/dealii/website/blob/4581d8302075775f97dcaf6bee190305d4f62ea8/mkdocs.yml)
-  uses the official [clover](https://github.com/dealii/website/blob/4581d8302075775f97dcaf6bee190305d4f62ea8/docs/assets/clover57.png)
-  and [favicon](https://github.com/dealii/website/blob/4581d8302075775f97dcaf6bee190305d4f62ea8/docs/assets/favicon.png).
-  They contain the same 57 × 57 pixels and are vendored once in
-  [`public/clover.png`](public/clover.png), with Git blob ID
-  `aaceac0e90d5020e5ccf5170ac2bc7a7e4029174`. The clover identifies the
-  deal.II project in the header and browser tab.
+- The [official deal.II artwork](https://dealii.org/about/logo/) is distributed
+  under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  The header uses the [standalone symbol](public/logo-mark-header.svg) beside
+  the project name. The browser tab uses the [favicon](public/favicon.svg).
+  Both SVGs are unmodified local copies from the
+  [deal.II website assets](https://github.com/dealii/website/tree/cd30db5319b2544fc1e962f0e2d87ac5dd57e8aa/docs/assets).
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk/blob/master/OFL.txt)
   is distributed under the SIL Open Font License 1.1. The build obtains
   local font assets from the pinned Fontsource package. The published

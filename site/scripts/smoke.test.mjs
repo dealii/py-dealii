@@ -54,8 +54,13 @@ test('build emits the splash, notebook instructions, Poisson equations and searc
   assert.ok(poisson.some((node) => attributes(node)['data-language'] === 'python'))
   assert.ok(poisson.some((node) => attributes(node).id === 'verification-record'))
   assert.match(textOf(pageTitle(missing)), /404/)
-  const icon = home.find((node) => attributes(node).rel?.split(' ').includes('icon'))
-  assert.equal(attributes(icon).href, base + 'clover.png')
+  for (const nodes of [home, notebook, poisson]) {
+    const icon = nodes.find((node) => attributes(node).rel?.split(' ').includes('icon'))
+    assert.equal(attributes(icon).href, base + 'favicon.svg')
+    const brand = nodes.find((node) => attributes(node).class?.split(' ').includes('brand'))
+    const mark = [...elements(brand)].find((node) => node.tagName === 'img')
+    assert.equal(attributes(mark).src, base + 'logo-mark-header.svg')
+  }
   assert.ok(existsSync(path.join(dist, 'pagefind/pagefind.js')))
   const plot = home.find((node) => attributes(node).src?.includes('poisson-convergence'))
   assert.equal(attributes(plot).loading, 'eager')
@@ -149,7 +154,12 @@ test('Astro preview serves the project prefix, deep links, assets, search and 40
     assert.ok(download.equals(readFileSync(poissonNotebook)), 'expected the canonical notebook bytes over HTTP')
     const plot = page('index.html').map(attributes).find(({ src }) => src?.includes('poisson-convergence'))
     assert.match((await get(plot.src.slice(base.length))).headers.get('content-type'), /^image\//)
-    assert.match((await get('clover.png')).headers.get('content-type'), /^image\//)
+    for (const asset of ['logo-mark-header.svg', 'favicon.svg']) {
+      const response = await get(asset)
+      assert.match(response.headers.get('content-type'), /^image\/svg\+xml/)
+      assert.ok(Buffer.from(await response.arrayBuffer()).equals(
+        readFileSync(new URL('../public/' + asset, import.meta.url))))
+    }
     const fonts = readdirSync(path.join(dist, '_astro'))
     const displayFont = fonts.find((font) => font.startsWith('space-grotesk-latin-') && font.endsWith('.woff2'))
     assert.ok(displayFont, 'expected the locally bundled Space Grotesk font')
