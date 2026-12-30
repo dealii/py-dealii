@@ -1,0 +1,51 @@
+name: Dependency image checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check release inputs and resolve the upstream image
+        id: base
+        env:
+          DEALII_VERSION: "9.8.0"
+          IMAGE_TAG: "9.8.0"
+        run: |
+          bash .github/dependencies/test-release.sh
+          base=$(bash .github/dependencies/release.sh resolve)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/dependencies
+        with:
+          base: ${{ needs.resolve.outputs.base }}
+          version: "9.8.0"
+          arch: ${{ matrix.arch }}

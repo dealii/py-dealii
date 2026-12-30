@@ -1,0 +1,31 @@
+name: Build and verify the dependency image
+description: Build the standalone recipe and exercise it offline on the native runner.
+inputs:
+  base:
+    required: true
+    description: Upstream deal.II image pinned to its multi-architecture digest.
+  version:
+    required: true
+    description: Expected deal.II release from the installed CMake package.
+  arch:
+    required: true
+    description: Native Linux image architecture.
+runs:
+  using: composite
+  steps:
+    - name: Build the dependencies
+      shell: bash
+      env:
+        BASE_IMAGE: ${{ inputs.base }}
+        BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+      run: |
+        time docker build --pull --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+          --label "org.opencontainers.image.base.digest=${BASE_IMAGE##*@}" \
+          --file .github/dependencies/Dockerfile --tag py-dealii-dependencies:ci .github/dependencies
+    - name: Build and install both checkout wheels offline and run smoke tests
+      shell: bash
+      env:
+        DEALII_VERSION: ${{ inputs.version }}
+        ARCH: ${{ inputs.arch }}
+      run: bash .github/dependencies/smoke-test.sh py-dealii-dependencies:ci "$DEALII_VERSION" "$ARCH"

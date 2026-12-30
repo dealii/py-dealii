@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(DependencyImageProbe LANGUAGES NONE)
+find_package(deal.II ${EXPECTED_DEAL_II_VERSION} EXACT REQUIRED)
+message(STATUS "Dependency image provides deal.II ${DEAL_II_PACKAGE_VERSION}")
+if(NOT DEAL_II_WITH_UMFPACK)
+  message(FATAL_ERROR "The deal.II installation lacks UMFPACK")
+endif()

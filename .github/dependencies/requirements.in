@@ -1,0 +1,17 @@
+# Build backends and binding probes
+setuptools==80.9.0
+scikit-build-core==0.11.6
+nanobind==2.13.0
+pybind11==3.0.4
+
+# Compiler, runtime and tests
+numpy==2.4.1
+fenics-ufl==2026.3.0
+fenics-basix==0.12.0
+pytest==9.0.2
+
+# Notebook execution and headless rendering
+notebook==7.7.0
+nbconvert==7.16.6
+pyvista==0.46.4
+vtk==9.5.2

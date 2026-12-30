@@ -6,10 +6,19 @@ import sys
 def select(paths):
     all_suites = {".github/pr_checks.py", ".github/workflows/pr.yml"}
     if all_suites.intersection(paths):
-        return {"compiler", "runtime", "notebook", "docs"}
+        return {"compiler", "runtime", "notebook", "docs", "dependencies"}
 
     suites = set()
     for path in paths:
+        if path in {
+            ".github/workflows/dependencies.yml",
+            ".github/workflows/dependencies-check.yml",
+            "compiler/pyproject.toml",
+            "runtime/pyproject.toml",
+            "tests/integration/test_solve.py",
+            "tests/jit/test_ufl_kernel.py",
+        } or path.startswith(".github/dependencies/"):
+            suites.add("dependencies")
         if path in {
             ".github/workflows/compiler.yml",
             "docs/reference/ufl.md",
@@ -41,5 +50,5 @@ def select(paths):
 
 if __name__ == "__main__":
     selected = select(sys.stdin.buffer.read().decode(errors="surrogateescape").split("\0"))
-    for name in ("compiler", "runtime", "notebook", "docs"):
+    for name in ("compiler", "runtime", "notebook", "docs", "dependencies"):
         print(f"{name}={str(name in selected).lower()}")

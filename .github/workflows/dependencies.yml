@@ -1,0 +1,161 @@
+name: Publish dependency image
+
+on:
+  workflow_dispatch:
+    inputs:
+      dealii_version:
+        description: Upstream deal.II release
+        required: true
+        type: string
+        default: "9.8.0"
+      image_tag:
+        description: Tag on ghcr.io/dealii/py-dealii-dependencies
+        required: true
+        type: string
+        default: "9.8.0"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: dependency-image-${{ github.ref }}-${{ inputs.image_tag }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/dealii/py-dealii-dependencies
+  DEALII_VERSION: ${{ inputs.dealii_version }}
+  IMAGE_TAG: ${{ inputs.image_tag }}
+  STAGING_TAG: ci-${{ github.run_id }}
+
+jobs:
+  resolve:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate inputs and resolve the upstream release index
+        id: base
+        run: |
+          base=$(bash .github/dependencies/release.sh resolve)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          {
+            echo "Upstream image: `$base`"
+            echo "Output image: `$IMAGE:$IMAGE_TAG`"
+            echo "Python package lock: `$(sha256sum .github/dependencies/requirements.lock | cut -d ' ' -f1)`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  stage:
+    needs: resolve
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/dependencies
+        with:
+          base: ${{ needs.resolve.outputs.base }}
+          version: ${{ inputs.dealii_version }}
+          arch: ${{ matrix.arch }}
+      - name: Push the tested platform under the workflow run's staging tag
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          staged="$IMAGE:$STAGING_TAG-$ARCH"
+          docker tag py-dealii-dependencies:ci "$staged"
+          docker push "$staged"
+
+  publish:
+    needs: stage
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
+    steps:
+      - name: Publish the tested digests in one index update
+        id: index
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for arch in amd64 arm64; do
+            digest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' \
+              "$IMAGE:$STAGING_TAG-$arch" | jq -er .digest)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            layers=$(docker buildx imagetools inspect --raw "$IMAGE@$digest" | jq -er '[.layers[].size] | add')
+            echo "`linux/$arch` `$digest` ($layers compressed layer bytes)" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$arch" == amd64 ]]; then
+              amd64=$digest
+            else
+              arm64=$digest
+            fi
+          done
+
+          sources=("$IMAGE@$amd64" "$IMAGE@$arm64")
+          annotations=(--annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+                       --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA")
+          docker buildx imagetools create --dry-run "${annotations[@]}" "${sources[@]}" |
+            jq -e --arg amd64 "$amd64" --arg arm64 "$arm64" '
+              [.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort ==
+              [["linux", "amd64", $amd64], ["linux", "arm64", $arm64]]
+            '
+          docker buildx imagetools create "${annotations[@]}" -t "$IMAGE:$IMAGE_TAG" "${sources[@]}"
+          digest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$IMAGE_TAG" | jq -er .digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published index: `$IMAGE:$IMAGE_TAG@$digest`" >> "$GITHUB_STEP_SUMMARY"
+
+  public:
+    name: Verify anonymous pull (${{ matrix.arch }})
+    needs: publish
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Pull from GHCR with an empty Docker configuration
+        env:
+          ARCH: ${{ matrix.arch }}
+          INDEX_DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          reference="$IMAGE:$IMAGE_TAG@$INDEX_DIGEST"
+          printf '{}\n' > "$DOCKER_CONFIG/config.json"
+          if ! docker pull "$reference"; then
+            echo "::error::Anonymous pull of $reference failed. Check the registry error above. If access is denied, the package admin must set visibility to Public and rerun these checks before any consumer uses this digest."
+            exit 1
+          fi
+          actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$IMAGE_TAG" | jq -er .digest)
+          test "$actual" = "$INDEX_DIGEST"
+          test "$(docker image inspect "$reference" --format '{{.Os}}/{{.Architecture}}')" = "linux/$ARCH"
+          echo "Anonymous pull verified for `linux/$ARCH` from `$reference`." >> "$GITHUB_STEP_SUMMARY"
