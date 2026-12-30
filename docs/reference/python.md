@@ -727,7 +727,7 @@ import pyvista as pv
 # constraints.distribute(u)
 eta = d.CellData(tria, np.arange(tria.n_active_cells(), dtype=float))
 path = Path("solution-0.vtu")
-d.write_vtu(path, solution=u, error=eta)
+write_vtu(path, solution=u, error=eta)
 
 grid = pv.read(path)
 for row, cell in enumerate(tria.active_cells()):
