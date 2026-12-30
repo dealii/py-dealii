@@ -12,6 +12,9 @@ deal_ii_setup_target(cell_reference)
 add_executable(step1_reference step1/step1_reference.cc)
 deal_ii_setup_target(step1_reference)
 
+add_executable(step2_reference step2/step2_reference.cc)
+deal_ii_setup_target(step2_reference)
+
 add_executable(step6_reference step6/step6_reference.cc)
 deal_ii_setup_target(step6_reference)
 add_test(NAME reference_step6_compact COMMAND step6_reference --compact)
@@ -26,7 +29,7 @@ deal_ii_setup_target(triangle_amr_reference)
 add_test(NAME reference_triangle_amr COMMAND triangle_amr_reference)
 
 option(PY_DEALII_REFERENCE_PYTHON_TESTS "Enable Python reference checks" ON)
-option(PY_DEALII_REFERENCE_RUNTIME_TESTS "Compare step-6 against the installed Python runtime" OFF)
+option(PY_DEALII_REFERENCE_RUNTIME_TESTS "Compare tutorials against the installed Python runtime" OFF)
 if(PY_DEALII_REFERENCE_PYTHON_TESTS OR PY_DEALII_REFERENCE_RUNTIME_TESTS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
@@ -48,6 +51,9 @@ if(PY_DEALII_REFERENCE_PYTHON_TESTS)
             $<TARGET_FILE:step6_reference>)
 endif()
 if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
+  add_test(NAME reference_step2_runtime
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step2/check_tutorial.py"
+            $<TARGET_FILE:step2_reference>)
   add_test(NAME reference_step6_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../integration/step6_acceptance.py"
             --oracle $<TARGET_FILE:step6_reference>)
