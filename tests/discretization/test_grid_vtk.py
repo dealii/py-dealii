@@ -1,5 +1,6 @@
 """Check the public legacy VTK and serialized VTU grid-file paths."""
 
+import locale
 import os
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -90,16 +91,21 @@ def test_legacy_import_geometry_and_affine_solve(fixture, cell_type, n_dofs, tmp
 
 @pytest.fixture
 def vtk_readers():
-    if os.environ.get("PY_DEALII_REQUIRE_PYVISTA") == "1":
-        import vtkmodules.vtkIOLegacy
-        import vtkmodules.vtkIOXML
-    else:
-        pytest.importorskip("vtkmodules.vtkIOLegacy")
-        pytest.importorskip("vtkmodules.vtkIOXML")
-    from vtkmodules.vtkIOLegacy import vtkUnstructuredGridReader
-    from vtkmodules.vtkIOXML import vtkXMLUnstructuredGridReader
+    # The legacy VTK reader changes the process locale during Update().
+    previous_locale = locale.setlocale(locale.LC_ALL)
+    try:
+        if os.environ.get("PY_DEALII_REQUIRE_PYVISTA") == "1":
+            import vtkmodules.vtkIOLegacy
+            import vtkmodules.vtkIOXML
+        else:
+            pytest.importorskip("vtkmodules.vtkIOLegacy")
+            pytest.importorskip("vtkmodules.vtkIOXML")
+        from vtkmodules.vtkIOLegacy import vtkUnstructuredGridReader
+        from vtkmodules.vtkIOXML import vtkXMLUnstructuredGridReader
 
-    return vtkUnstructuredGridReader, vtkXMLUnstructuredGridReader
+        yield vtkUnstructuredGridReader, vtkXMLUnstructuredGridReader
+    finally:
+        locale.setlocale(locale.LC_ALL, previous_locale)
 
 
 @pytest.mark.parametrize(("fixture", "vtk_type"), [(TRIANGLES, 5), (QUADRILATERALS, 9)])
