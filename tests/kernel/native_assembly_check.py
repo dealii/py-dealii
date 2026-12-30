@@ -1,8 +1,11 @@
 """Check the native ABI bridge with independent pointwise fixtures."""
 
-import sys
+import gc
 import subprocess
+import sys
 import unittest
+
+import numpy as np
 
 import _native as native
 
@@ -162,6 +165,38 @@ class TestNativeAssembly(unittest.TestCase):
                     self.assertAlmostEqual(result, exact, delta=2e-13)
                 with self.assertRaisesRegex(ValueError, "quadrature order"):
                     native.assemble_form(layout, mapping, 0, form)
+
+    def test_cuthill_mckee_matches_cell_indices_from_cpp(self):
+        mesh = native.Triangulation()
+        mesh.subdivided_hyper_rectangle([2, 3], (1., 2.), (3., 5.), colorize=True)
+        layout = native.DoFHandler(mesh)
+        layout.distribute_dofs(native.FE_Q(2))
+        generation = layout.layout_generation
+        size = layout.n_dofs()
+        width, *rows = subprocess.check_output(
+            [REFERENCE, "--cuthill-mckee"], text=True
+        ).splitlines()
+        snapshots = np.array([list(map(int, row.split())) for row in rows]).reshape(
+            3, mesh.n_active_cells(), -1
+        )
+
+        permutations = []
+        for step, (before, after) in enumerate(zip(snapshots, snapshots[1:]), 1):
+            permutation = layout._cuthill_mckee()
+            self.assertEqual(permutation.shape, (size,))
+            self.assertEqual(permutation.dtype.kind, "u")
+            self.assertEqual(permutation.dtype.itemsize, int(width))
+            self.assertEqual(layout.layout_generation, generation + step)
+            self.assertEqual(layout.n_dofs(), size)
+            np.testing.assert_array_equal(np.sort(permutation), np.arange(size))
+            np.testing.assert_array_equal(permutation[before], after)
+            permutations.append(permutation)
+        self.assertFalse(np.array_equal(permutations[0], np.arange(size)))
+
+        del layout, mesh
+        gc.collect()
+        for permutation, before, after in zip(permutations, snapshots, snapshots[1:]):
+            np.testing.assert_array_equal(permutation[before], after)
 
     def test_simplex_constraints_and_reference_cell_mismatches(self):
         mesh = native.Triangulation()

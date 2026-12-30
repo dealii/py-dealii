@@ -128,6 +128,9 @@ namespace py_dealii
     void
     distribute_dofs(std::shared_ptr<Element> element);
 
+    std::vector<dealii::types::global_dof_index>
+    cuthill_mckee();
+
     const Native &
     native() const;
 
@@ -145,7 +148,7 @@ namespace py_dealii
     std::shared_ptr<Mesh> mesh;
     std::shared_ptr<Element> element;
     Native handler;
-    std::uint64_t distribution_count = 0;
+    std::uint64_t layout_revision = 0;
     std::optional<std::uint64_t> distributed_mesh_generation;
   };
 

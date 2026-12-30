@@ -51,7 +51,7 @@ namespace py_dealii::detail
     using Constraints = dealii::AffineConstraints<double>;
     using BoundaryValues = assembly::BoundaryConditions<Dofs::space_dimension>;
 
-    using SparseOperator = assembly::SparseOperator<dim, spacedim>;
+    using SparseOperator = assembly::SparseOperator<DofLayout>;
     using SystemConstraints = assembly::LayoutConstraints<DofLayout, dim, spacedim>;
 
     static std::vector<double>
@@ -376,13 +376,13 @@ namespace py_dealii::detail
                                     std::shared_ptr<SparseOperator>>;
 
     static FormResult
-    assemble_form(const DofLayout &layout,
+    assemble_form(const std::shared_ptr<DofLayout> &layout,
                   const Mapping &mapping,
                   const unsigned int quadrature_order,
                   const KernelForm &form)
     {
-      const auto &dofs = layout.native();
-      const auto &mesh = *layout.triangulation();
+      const auto &dofs = layout->native();
+      const auto &mesh = *layout->triangulation();
       mesh.validate_mapping(mapping);
       const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
       const auto rank = form.layout.rank;
@@ -396,7 +396,7 @@ namespace py_dealii::detail
         {
           Constraints empty;
           empty.close();
-          matrix = std::make_shared<SparseOperator>(dofs, empty);
+          matrix = std::make_shared<SparseOperator>(layout, empty);
         }
 
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
@@ -450,7 +450,7 @@ namespace py_dealii::detail
       const auto quadrature =
         checked_rule(layout->triangulation()->native_reference_cell(), quadrature_order);
       const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
-      auto matrix = std::make_shared<SparseOperator>(dofs, constraints->constraints);
+      auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints);
       Vector rhs(dofs.n_dofs());
       KernelEvaluation evaluate_matrix(bilinear, dofs, quadrature.size());
       KernelEvaluation evaluate_rhs(linear, dofs, quadrature.size());
@@ -508,18 +508,18 @@ namespace py_dealii::detail
     }
 
     static FormResult
-    assemble_constrained(const DofLayout &layout,
+    assemble_constrained(const std::shared_ptr<DofLayout> &layout,
                          const Mapping &mapping,
                          const unsigned int quadrature_order,
                          const KernelForm &form,
                          const SystemConstraints &constraints,
                          const unsigned int rank)
     {
-      check_constraints(layout, constraints);
+      check_constraints(*layout, constraints);
       if (form.layout.rank != rank)
         throw std::invalid_argument("unexpected constrained form rank");
-      const auto &dofs = layout.native();
-      const auto &mesh = *layout.triangulation();
+      const auto &dofs = layout->native();
+      const auto &mesh = *layout->triangulation();
       mesh.validate_mapping(mapping);
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
         throw std::invalid_argument("vector assembly requires component-aware kernels");
@@ -530,7 +530,7 @@ namespace py_dealii::detail
       Vector residual(rank == 1 ? dofs.n_dofs() : 0);
       std::shared_ptr<SparseOperator> matrix;
       if (rank == 2)
-        matrix = std::make_shared<SparseOperator>(dofs, increments);
+        matrix = std::make_shared<SparseOperator>(layout, increments);
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
                                 basis_update_flags(form.layout) | form.flags);
       KernelEvaluation evaluate(form, dofs, quadrature.size());
@@ -582,6 +582,7 @@ namespace py_dealii::detail
                     const SystemConstraints &constraints,
                     const std::string &backend)
     {
+      matrix.validate();
       constraints.validate();
       if (constraints.size != matrix.entries.m())
         throw std::invalid_argument("the constraints and matrix sizes differ");
@@ -624,14 +625,17 @@ namespace py_dealii::detail
         .def_prop_ro("dim", [](const SparseOperator &) { return dim; })
         .def_prop_ro("spacedim", [](const SparseOperator &) { return spacedim; })
         .def_prop_ro("shape", [](const SparseOperator &matrix) {
+          matrix.validate();
           return std::make_tuple(matrix.entries.m(), matrix.entries.n());
         })
         .def("el", [](const SparseOperator &matrix, DofIndex i, DofIndex j) {
+          matrix.validate();
           check_index(i, matrix.entries.m());
           check_index(j, matrix.entries.n());
           return matrix.entries.el(i, j);
         })
         .def("vmult", [](const SparseOperator &matrix, const std::vector<double> &src) {
+          matrix.validate();
           const auto values = to_native(src, matrix.entries.n());
           Vector result(matrix.entries.m());
           matrix.entries.vmult(result, values);
@@ -663,11 +667,13 @@ namespace py_dealii::detail
                  "state"_a, "increment"_a, "step"_a = 1.0);
       if constexpr (dim == 2 && spacedim == 2)
         {
-          module.def("assemble_residual", [](const DofLayout &layout, const Mapping &mapping,
+          module.def("assemble_residual", [](const std::shared_ptr<DofLayout> &layout,
+                     const Mapping &mapping,
                      unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
             return assemble_constrained(layout, mapping, n, form, constraints, 1);
           }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
-          module.def("assemble_tangent", [](const DofLayout &layout, const Mapping &mapping,
+          module.def("assemble_tangent", [](const std::shared_ptr<DofLayout> &layout,
+                     const Mapping &mapping,
                      unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
             return assemble_constrained(layout, mapping, n, form, constraints, 2);
           }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);

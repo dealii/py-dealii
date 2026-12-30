@@ -109,16 +109,36 @@ example, see the [adaptive contract](../adaptive-contract.md#public-surface).
 
 Use `V.active_cells()` to traverse the current DoF layout. A `DoFCell` has the
 geometric interface of a `TriangulationCell`. `cell.triangulation_cell()`
-converts it to a geometric handle, which stays usable after a DoF
-redistribution if the mesh generation is unchanged. Geometric traversal
+converts it to a geometric handle, which stays usable after redistribution
+or renumbering if the mesh generation is unchanged. Geometric traversal
 through neighbors, children or faces returns geometric handles.
 
 `cell.dof_indices` is an owned NumPy array in deal.II's local DoF order,
 including the element's component interleaving. `cell.get_dof_values(u)`
 returns an owned vector in the same order and accesses only the cell's DoFs.
 The field must use this handler and the current layout. Both accesses
-require an active cell. DoF redistribution invalidates the old DoF cells
-even if they still refer to the same geometric cells.
+require an active cell. DoF redistribution and renumbering invalidate old
+DoF cells and traversals.
+
+## DoF renumbering
+
+```text wrap
+d.DoFRenumbering.Cuthill_McKee(dh)
+```
+
+Apply deal.II's default Cuthill–McKee ordering to the distributed handler
+in place. The result is an independent, one-dimensional NumPy array
+with the native global DoF index type. `p[old_index]` is the new index,
+so transfer an old field snapshot with `new_values[p] = old_values`.
+For support-point coordinates in global DoF order, the same correspondence
+gives `x_after[p] == x_before`. Each call maps the numbering at the start
+of that call to its result. The handler keeps the same element, DoF count
+and triangulation.
+
+The operation is also available as
+`d.Dimensions(2).DoFRenumbering.Cuthill_McKee`. An undistributed handler or
+one made stale by a mesh change raises `ValueError` without changing the
+layout. Passing an object other than a DoFHandler raises `TypeError`.
 
 ## DoF support points
 
@@ -315,11 +335,13 @@ Changing coefficients or constants preserves compiled artifacts while
 refreshing sampled values. `c.value` and `c.snapshot()` return copies, and
 `c.assign(value)` preserves the symbolic shape.
 
-A space retains its triangulation generation and handler layout generation. After a
-mesh change or DoF redistribution, old fields and runtime operands reject
-operations that access the stale layout with `ValueError`. Build a fresh
-space, reconstruct the boundary conditions and UFL forms, and initialize
-its fields against the current DoF layout.
+A space retains its triangulation generation and handler layout generation.
+After a mesh change, DoF redistribution or DoF renumbering, old fields and
+runtime operands reject operations that access the stale layout with
+`ValueError`. Build a fresh space, reconstruct the boundary conditions
+and UFL forms, and initialize its fields against the current DoF layout.
+Spaces on other handlers stay valid after renumbering a handler on their
+shared triangulation.
 
 ## Quadrature, constraints and assembly
 
@@ -357,7 +379,9 @@ An `AssembledSystem` exposes its sparse `matrix`, NumPy `rhs` and native
 `constraints`. It can be unpacked as `A, b = system`. Use
 `A.vmult(values)` for the sparse matrix product. The equations retain the
 global DoF numbering, with constrained rows handled according to deal.II's
-`AffineConstraints` convention.
+`AffineConstraints` convention. The matrix and constraints reject use after
+their handler's layout changes. The NumPy right-hand side is a snapshot in
+the numbering used for assembly.
 
 Use `SystemAssembler` to assemble cell tensors computed in Python. Its
 constructor prepares the same hanging-node and Dirichlet constraints as
@@ -387,8 +411,8 @@ sample the expression when building constraints, at the mapped nodal support
 points of the selected boundary faces. Undefined, complex or non-finite
 values there raise `ValueError`. Conditions that meet at a DoF must prescribe
 the same value. Hanging-node relations take precedence over direct values at
-dependent DoFs. After a mesh change or DoF redistribution, rebuild the space
-and its conditions before preparing constraints again.
+dependent DoFs. After a mesh change, DoF redistribution or DoF renumbering,
+rebuild the space and its conditions before preparing constraints again.
 
 ## Solves and reports
 

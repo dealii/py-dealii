@@ -52,6 +52,7 @@ _PLANNED_OPERATIONS = {
 }
 
 _NAMESPACES = {
+    "DoFRenumbering": {"Cuthill_McKee"},
     "DoFTools": {"map_dofs_to_support_points"},
     "VectorTools": {"interpolate_boundary_values"},
     "GridGenerator": {

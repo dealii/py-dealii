@@ -1,5 +1,6 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/dofs/dof_renumbering.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
@@ -14,9 +15,37 @@
 #include <iomanip>
 #include <iostream>
 #include <string_view>
+#include <vector>
 
 namespace
 {
+  void
+  print_cuthill_mckee_cells()
+  {
+    dealii::Triangulation<2> tria;
+    dealii::GridGenerator::subdivided_hyper_rectangle(
+      tria, {2, 3}, dealii::Point<2>(1, 2), dealii::Point<2>(3, 5), true);
+    dealii::FE_Q<2> element(2);
+    dealii::DoFHandler<2> dofs(tria);
+    dofs.distribute_dofs(element);
+
+    using Index = dealii::types::global_dof_index;
+    std::cout << sizeof(Index) << '\n';
+    std::vector<Index> indices(element.n_dofs_per_cell());
+    for (unsigned int pass = 0; pass <= 2; ++pass)
+      {
+        if (pass > 0)
+          dealii::DoFRenumbering::Cuthill_McKee(dofs);
+        for (const auto &cell : dofs.active_cell_iterators())
+          {
+            cell->get_dof_indices(indices);
+            for (const auto i : indices)
+              std::cout << i << ' ';
+            std::cout << '\n';
+          }
+      }
+  }
+
   class RadiusSquared : public dealii::Function<2>
   {
   public:
@@ -140,6 +169,11 @@ namespace
 int
 main(int argc, char **argv)
 {
+  if (argc == 2 && std::string_view(argv[1]) == "--cuthill-mckee")
+    {
+      print_cuthill_mckee_cells();
+      return 0;
+    }
   if (argc == 3)
     {
       std::cout << std::setprecision(17);

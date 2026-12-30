@@ -3,6 +3,7 @@
 from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
 from .action import apply
 from .dimensions import Dimensions, _NATIVE_EXPORTS
+from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
 from .fe_values import FEValues, _UPDATE_FLAGS
 from .grid_out import GridOut
@@ -21,6 +22,7 @@ __all__ = [
     "Dimensions",
     "DirichletBC",
     "DoFHandler",
+    "DoFRenumbering",
     "DoFTools",
     "FEValues",
     "Function",

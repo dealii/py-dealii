@@ -9,6 +9,7 @@
 #include <deal.II/fe/mapping_q1.h>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -119,6 +120,16 @@ namespace py_dealii
       .def_prop_ro("finite_element", &DofLayout::finite_element)
       .def_prop_ro("layout_generation", &DofLayout::layout_generation)
       .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
+      .def("_cuthill_mckee", [](DofLayout &layout) {
+        using Index = dealii::types::global_dof_index;
+        using Indices = std::vector<Index>;
+        auto indices = std::make_unique<Indices>(layout.cuthill_mckee());
+        auto *storage = indices.get();
+        nb::capsule owner(storage, [](void *p) noexcept { delete static_cast<Indices *>(p); });
+        indices.release();
+        return nb::ndarray<nb::numpy, Index, nb::ndim<1>>(
+          storage->data(), {storage->size()}, owner);
+      })
       .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
     return std::pair{triangulation, handler};
   }
