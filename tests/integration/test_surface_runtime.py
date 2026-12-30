@@ -242,6 +242,8 @@ def test_surface_generator_validation_and_unsupported_operations(tmp_path):
     tria = surface.Triangulation()
     with pytest.raises(ValueError, match="linearly independent"):
         surface.GridGenerator.parallelogram(tria, origin, tangents[0], tangents[0])
+    with pytest.raises(ValueError, match="linearly independent"):
+        surface.GridGenerator.parallelogram(tria, origin, (1., 0., 0.), (1., 1e-16, 0.))
     with pytest.raises(ValueError, match="finite vertices"):
         surface.GridGenerator.parallelogram(tria, origin, tangents[0], [1., 0., np.inf])
     with pytest.raises(ValueError, match="positive finite radius"):

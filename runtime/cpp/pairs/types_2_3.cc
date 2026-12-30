@@ -1,5 +1,7 @@
 #include "discretization/native_types.templates.h"
 
+#include <limits>
+
 namespace py_dealii
 {
   template <>
@@ -22,8 +24,12 @@ namespace py_dealii
         if (!std::isfinite(point[axis]))
           throw std::invalid_argument("the parallelogram needs finite vertices");
 
-    const double area = dealii::cross_product_3d(second - first, third - first).norm();
-    if (!std::isfinite(area) || area <= 0)
+    const auto u = second - first;
+    const auto v = third - first;
+    const double area = dealii::cross_product_3d(u, v).norm();
+    // Fused products can leave a roundoff residual for collinear edges.
+    const double roundoff = 8 * std::numeric_limits<double>::epsilon() * u.norm() * v.norm();
+    if (!std::isfinite(area) || !(area > roundoff))
       throw std::invalid_argument("the parallelogram needs linearly independent edges");
 
     ++mesh_generation;

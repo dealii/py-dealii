@@ -69,7 +69,7 @@ and counts before population.
 
 For `s = d.Dimensions(2, 3)`, use
 `s.GridGenerator.parallelogram(tria, origin, edge_u, edge_v)` to create one
-flat surface cell from three-dimensional points and edge vectors.
+flat surface cell from a three-dimensional origin and two independent edge vectors.
 `s.GridGenerator.hyper_sphere(tria, center=(0.0, 0.0, 0.0), radius=1.0)`
 creates a closed quadrilateral surface. Both take an empty triangulation.
 The sphere generator attaches a spherical manifold so global refinement
