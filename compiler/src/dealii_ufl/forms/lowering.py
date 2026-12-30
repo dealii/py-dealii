@@ -1,4 +1,4 @@
-"""Pointwise analysis for real H¹ cell forms on quadrilaterals and hexahedra."""
+"""Pointwise analysis for real H¹ forms on triangles, quadrilaterals and hexahedra."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -199,7 +199,7 @@ class _Factorization:
             raise FormLoweringError(f"{type(node).__name__} requires argument-independent operands")
         return polynomial.get((), _ZERO)
 
-    def pointwise(self, polynomial):
+    def pointwise(self, polynomial, reference_cell):
         rank = len(self.arguments)
         for monomial, factor in polynomial.items():
             if factor != _ZERO and tuple(n for n, _ in monomial) != tuple(range(rank)):
@@ -215,7 +215,10 @@ class _Factorization:
             outputs = tuple(
                 polynomial.get(((0, i), (1, j)), _ZERO) for i in test_slots for j in trial_slots
             )
-        return PointwiseForm(self.dim, rank, tuple(self.inputs), test_slots, trial_slots, outputs)
+        return PointwiseForm(
+            self.dim, rank, tuple(self.inputs), test_slots, trial_slots, outputs,
+            reference_cell=reference_cell,
+        )
 
     def _field_slots(self, number):
         if number not in self.argument_slots:
@@ -249,12 +252,16 @@ def _check_domain(form):
         raise FormLoweringError("Expected exactly one UFL mesh domain")
     domain = domains[0]
     dim = domain.geometric_dimension
-    if dim != domain.topological_dimension or domain.ufl_cell() not in (
+    cell = domain.ufl_cell()
+    if dim != domain.topological_dimension or cell not in (
+        ufl.triangle,
         ufl.quadrilateral,
         ufl.hexahedron,
     ):
-        raise FormLoweringError("Only full-dimensional quadrilaterals and hexahedra are supported")
-    return domain, dim
+        raise FormLoweringError(
+            "Only full-dimensional triangles, quadrilaterals and hexahedra are supported"
+        )
+    return domain, dim, cell.cellname
 
 
 def _check_fields(fields):
@@ -281,7 +288,7 @@ def lower_form(form):
     """
     if not isinstance(form, ufl.Form):
         raise FormLoweringError("Expected a UFL Form")
-    domain, dim = _check_domain(form)
+    domain, dim, reference_cell = _check_domain(form)
     arguments = form.arguments()
     if len(arguments) > 2 or any(
         arg.number() != i or arg.part() is not None for i, arg in enumerate(arguments)
@@ -338,6 +345,6 @@ def lower_form(form):
         elif all(isinstance(d, tuple) and len(d) == dim for d in estimated_degrees):
             estimated = tuple(map(max, zip(*estimated_degrees)))
     return LoweredForm(
-        factorization.pointwise(polynomial), domain, coefficients, constants,
+        factorization.pointwise(polynomial, reference_cell), domain, coefficients, constants,
         explicit_degrees.pop(), estimated,
     )

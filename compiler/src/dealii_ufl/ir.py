@@ -40,6 +40,7 @@ class PointwiseForm:
 
     Outputs have one entry for rank zero and one per test slot for rank one.
     Rank two uses a dense row-major array with test rows and trial columns.
+    UFL lowering sets the reference cell; manually constructed forms may omit it.
     """
 
     dim: int
@@ -48,3 +49,4 @@ class PointwiseForm:
     test_slots: tuple[Slot, ...]
     trial_slots: tuple[Slot, ...]
     outputs: tuple[Expr, ...]
+    reference_cell: str | None = None

@@ -64,6 +64,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     (output / "kernel.hpp").write_text(generate_header(form))
     (output / "layout.json").write_text(json.dumps({
+        "reference_cell": form.reference_cell,
         "inputs": [asdict(slot) for slot in form.inputs],
         "test_slots": [asdict(slot) for slot in form.test_slots],
         "rank": form.rank,
