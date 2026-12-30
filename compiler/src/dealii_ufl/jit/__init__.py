@@ -1,4 +1,4 @@
-"""Generate and execute C++ pointwise form kernels."""
+"""Generate and execute C++ pointwise kernels."""
 
 from .codegen import generate_header
 

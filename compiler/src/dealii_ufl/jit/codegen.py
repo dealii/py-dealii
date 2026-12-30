@@ -1,9 +1,9 @@
-"""Translate a pointwise form to a C++17 header."""
+"""Translate a pointwise form or expression to a C++17 header."""
 
 from itertools import count
 import math
 
-from dealii_ufl.ir import Expr, PointwiseForm
+from dealii_ufl.ir import Expr, PointwiseExpression, PointwiseForm
 
 
 # Keep generated source independent of the Python and deal.II runtimes.
@@ -12,7 +12,7 @@ _MATH = {"log": 1, "sqrt": 1, "sin": 1, "cos": 1, "exp": 1, "pow": 2}
 _COMPARISONS = {"lt": "<", "le": "<=", "gt": ">", "ge": ">="}
 
 
-def generate_header(form: PointwiseForm) -> str:
+def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
     """Return a header containing `dealii_ufl_kernel::evaluate`.
 
     The caller provides one array of inputs and one array of outputs.
@@ -23,16 +23,16 @@ def generate_header(form: PointwiseForm) -> str:
     types; conditional kernels evaluate each SIMD lane separately. The checked
     path requires scalar comparisons and std math overloads.
     """
-    if form.rank == 0:
-        expected = 1 if not form.test_slots and not form.trial_slots else 0
-    elif form.rank == 1:
-        expected = len(form.test_slots) if not form.trial_slots else 0
-    elif form.rank == 2:
-        expected = len(form.test_slots) * len(form.trial_slots)
+    if isinstance(form, PointwiseExpression):
+        shape = form.output_shape
+        if type(shape) is not tuple or len(shape) > 1 or any(
+            type(extent) is not int or extent <= 0 for extent in shape
+        ):
+            raise ValueError(f"Unsupported pointwise expression output shape {shape}")
+        if len(form.outputs) != math.prod(shape):
+            raise ValueError("Output count does not match the expression shape")
     else:
-        raise ValueError(f"Unsupported form rank {form.rank}")
-    if not expected or len(form.outputs) != expected:
-        raise ValueError("Output count does not match the argument slots")
+        _check_form_outputs(form)
 
     statements: list[str] = []
     math_functions: set[str] = set()
@@ -177,3 +177,16 @@ def generate_header(form: PointwiseForm) -> str:
         "}",
     ]
     return "\n".join(lines) + "\n"
+
+
+def _check_form_outputs(form):
+    if form.rank == 0:
+        expected = 1 if not form.test_slots and not form.trial_slots else 0
+    elif form.rank == 1:
+        expected = len(form.test_slots) if not form.trial_slots else 0
+    elif form.rank == 2:
+        expected = len(form.test_slots) * len(form.trial_slots)
+    else:
+        raise ValueError(f"Unsupported form rank {form.rank}")
+    if not expected or len(form.outputs) != expected:
+        raise ValueError("Output count does not match the argument slots")

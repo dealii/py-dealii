@@ -62,3 +62,19 @@ class PointwiseForm:
     def geometric_dimension(self) -> int:
         """The number of physical coordinate axes and scalar gradient slots."""
         return self.dim
+
+
+@dataclass(frozen=True)
+class PointwiseExpression:
+    """A physical expression with one scalar instruction per output component.
+
+    Scalars have shape () and one output. Vectors have shape (n,) and n
+    outputs in UFL component order, including structural zeros.
+    """
+
+    topological_dimension: int
+    geometric_dimension: int
+    reference_cell: str
+    inputs: tuple[Input, ...]
+    output_shape: tuple[int, ...]
+    outputs: tuple[Expr, ...]
