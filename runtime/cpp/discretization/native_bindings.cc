@@ -2,6 +2,7 @@
 #include "native_types.h"
 #include "triangulation_cell_bindings.h"
 #include "assembly/evaluation_error.h"
+#include "grid_out.h"
 #include "kernel/assembly_bindings.h"
 
 #include <deal.II/fe/fe_q.h>
@@ -113,4 +114,5 @@ NB_MODULE(_native, module)
   nb::exception<py_dealii::assembly::PointwiseEvaluationError>(
     module, "KernelDomainError", PyExc_RuntimeError);
   py_dealii::register_assembly(module);
+  py_dealii::register_grid_out(module);
 }
