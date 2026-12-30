@@ -14,12 +14,18 @@ class DoFTools:
         _add_hanging_nodes(dh, constraints)
 
     @staticmethod
-    def make_sparsity_pattern(dh, dsp=None):
-        """Return the raw coupling pattern or replace a supplied dynamic pattern."""
+    def make_sparsity_pattern(dh, dsp=None, constraints=None, *, keep_constrained_dofs=True):
+        """Return a compressed pattern or replace a supplied dynamic pattern.
+
+        Closed constraints expand couplings to the hanging-node masters.
+        With keep_constrained_dofs=False, retain only the constrained diagonals.
+        """
         if not isinstance(dh, DoFHandler):
             raise TypeError("Expected a dealii DoFHandler")
-        _check_dimensions("DoFTools.make_sparsity_pattern", dh)
-        return _native()._make_sparsity_pattern(dh._handle, dsp)
+        _check_dimensions("DoFTools.make_sparsity_pattern", dh, constraints)
+        return _native()._make_sparsity_pattern(
+            dh._handle, dsp, constraints, keep_constrained_dofs,
+        )
 
     @staticmethod
     def map_dofs_to_support_points(dh, *, mapping=None):

@@ -1,4 +1,6 @@
 #include "sparsity_patterns.h"
+
+#include "assembly/system_constraints.h"
 #include "native_types.h"
 
 #include <deal.II/dofs/dof_tools.h>
@@ -136,7 +138,10 @@ namespace py_dealii
     }
 
     std::unique_ptr<CompressedPattern>
-    make_sparsity_pattern(const std::shared_ptr<DofLayout> &layout, DynamicPattern *output)
+    make_sparsity_pattern(const std::shared_ptr<DofLayout> &layout,
+                          DynamicPattern *output,
+                          const assembly::LayoutConstraints<DofLayout, 2> *constraints,
+                          const bool keep_constrained_dofs)
     {
       const auto &dofs = layout->native();
       const auto size = dofs.n_dofs();
@@ -146,8 +151,15 @@ namespace py_dealii
           (output->entries->n_rows() != size || output->entries->n_cols() != size))
         throw std::invalid_argument("dynamic sparsity pattern shape must match the DoF count");
 
+      if (constraints != nullptr)
+        constraints->validate_for(*layout);
+
       DynamicPattern candidate(size, size);
-      dealii::DoFTools::make_sparsity_pattern(dofs, *candidate.entries);
+      if (constraints != nullptr)
+        dealii::DoFTools::make_sparsity_pattern(
+          dofs, *candidate.entries, constraints->constraints, keep_constrained_dofs);
+      else
+        dealii::DoFTools::make_sparsity_pattern(dofs, *candidate.entries);
       candidate.layout = layout;
       candidate.generation = layout->layout_generation();
       if (output != nullptr)
@@ -184,6 +196,8 @@ namespace py_dealii
                    "Draw the stored sparsity and return its Matplotlib axes.");
 
     module.def("_make_sparsity_pattern", &make_sparsity_pattern,
-               nb::arg("layout"), nb::arg("output").none());
+               nb::arg("layout"), nb::arg("output").none(),
+               nb::arg("constraints").none() = nb::none(),
+               nb::arg("keep_constrained_dofs").noconvert() = true);
   }
 }
