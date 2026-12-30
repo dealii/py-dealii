@@ -19,8 +19,11 @@ deal_ii_setup_target(poisson_reference)
 add_test(NAME reference_poisson_mixed COMMAND poisson_reference mixed)
 
 option(PY_DEALII_REFERENCE_PYTHON_TESTS "Enable Python reference checks" ON)
-if(PY_DEALII_REFERENCE_PYTHON_TESTS)
+option(PY_DEALII_REFERENCE_RUNTIME_TESTS "Compare step-6 against the installed Python runtime" OFF)
+if(PY_DEALII_REFERENCE_PYTHON_TESTS OR PY_DEALII_REFERENCE_RUNTIME_TESTS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
+if(PY_DEALII_REFERENCE_PYTHON_TESTS)
   add_test(NAME reference_oracles
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_oracles.py")
   add_test(NAME reference_fevalues
@@ -32,4 +35,9 @@ if(PY_DEALII_REFERENCE_PYTHON_TESTS)
   add_test(NAME reference_step6_trace
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step6/check_trace.py"
             $<TARGET_FILE:step6_reference>)
+endif()
+if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
+  add_test(NAME reference_step6_runtime
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../integration/step6_acceptance.py"
+            --oracle $<TARGET_FILE:step6_reference>)
 endif()

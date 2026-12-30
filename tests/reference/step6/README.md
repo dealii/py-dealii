@@ -22,6 +22,10 @@ The native CTest cases run the two-cycle `--compact` disk and a seven-cell nonco
 
 Read one JSON document from the executable's standard output. In pytest, use `json.loads(subprocess.check_output([exe, "--compact"]))` to create the reference on the installed deal.II. The document records its `schema_version`, `dealii_version`, `case` and numerical `settings`.
 
+Use `--full-system` to retain the free-system COO entries and RHS and the
+reconstructed solution on every cycle. The default output stays compact on
+large systems. The flag changes only the emitted data.
+
 - `cycles` is ordered by zero-based cycle. Each cycle includes `n_dofs`, physical `support_points` in global DoF order and `cells` with a deal.II `CellId` string, `level`, `dofs` in deal.II local order, Q1 `vertices` in `(00, 10, 01, 11)` order and the `kelly` indicator for that cell.
 - `system` records the sorted `free_dofs` and `constraints` as `[index, offset, [[master, weight], ...]]`, plus the RHS two-norm, free-matrix Frobenius norm and numerical nonzero count. `samples` gives the first cell visited and the first cell sampling both coefficients when present, with its `id`, physical Gauss `points` and `coefficients`, local `rhs` and `matrix` in test-row, trial-column order. Compare samples by `id`.
 - `solve` reports `iterations`, `tolerance`, `residual_l2` of the algebraic system before distributing constraints, and `solution_l2` of the reconstructed DoF vector. Cycles with at most 256 DoFs also emit `tight_solve` at relative tolerance `1e-12`, full reconstructed `solution` vectors, the free-system `rhs` in `free_dofs` order, and COO `entries` as `[global_row, global_column, value]`. The large cycles retain scalar diagnostics and per-cell data. The square additionally emits `asymmetric_system` with the same system schema.
@@ -30,3 +34,8 @@ Read one JSON document from the executable's standard output. In pytest, use `js
 Use IDs and floating-point tolerances when comparing builds. Numbering and visitation order can differ, and indicator ties can make two correct adaptive runs choose different cells. Generate the mesh once with `--write-plan` and use `--replay` to apply the recorded flags before recomputing the next cycle. The text format starts with `step6-refinement-plan 1 N`, where `N` is the number of mesh changes. Each change starts with `cycle C A M`, where `C` is the zero-based cycle, `A` is the active cell count and `M` is the number of following `r CellId` or `c CellId` lines. Replay determines the number of cycles from the plan and verifies the active cell count and each marked ID. A Python test can read the marks from the JSON instead and directly apply them in its own mesh driver. Compare actual post-adaptation topology before comparing assembly. Keep generated traces and plans in the build directory.
 
 On deal.II 9.8.0 and development 9.9.0-pre (`5d7a2dad39`), GCC 12.3 Release, both free-running full traces and the stable plan replayed on development had identical CellIds on every cycle, with no observed differences in RHS and matrix norms. The final cycle had 2,507 cells, 11,916 DoFs and 199 CG iterations. The regression comparisons use absolute and relative tolerances of `2e-12` for the local tensors and square scatter.
+
+Configure with `-DPY_DEALII_REFERENCE_RUNTIME_TESTS=ON` to also run the
+compact [Python acceptance test](../../integration/step6_acceptance.py)
+against the installed runtime. The native reference checks still run with
+the runtime test disabled.

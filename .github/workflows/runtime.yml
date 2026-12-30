@@ -94,6 +94,7 @@ jobs:
 
           if [[ -d tests/reference ]]; then
             cmake -S tests/reference -B build/reference -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DPY_DEALII_REFERENCE_RUNTIME_TESTS=ON \
               -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python"
             cmake --build build/reference
             ctest --test-dir build/reference --output-on-failure --no-tests=error
