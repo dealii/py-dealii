@@ -89,3 +89,13 @@ The point function reads field samples, constants and requested coordinates. It 
 **Matrix-free.** Evaluate state and direction separately. Feed pointwise outputs to `submit_value` and `submit_gradient` before integration and scatter. Let `FEEvaluation` handle weights and mappings. Compare on the same free space. Invalidate cached state samples after mutation. No global sparse matrix may be needed for the action itself.
 
 Useful native starting points include deal.II [step-4](https://github.com/dealii/dealii/blob/master/examples/step-4/step-4.cc), [step-15](https://github.com/dealii/dealii/blob/master/examples/step-15/step-15.cc), [step-22](https://github.com/dealii/dealii/blob/master/examples/step-22/step-22.cc) and [step-66](https://github.com/dealii/dealii/blob/master/examples/step-66/step-66.cc). Check names against the selected installed release.
+
+## 5. Dimension contexts
+
+The [proposed dimension context API](dimensions-contract.md) specifies how
+serial operations select a `(dim, spacedim)` specialization. It defines
+the module-level 2D compatibility contract after the
+[triangulation migration](https://github.com/dealii/py-dealii/issues/48),
+reference and physical array axes, registration boundaries and acceptance
+tests. The adaptive step-6 path continues independently with the
+`(2, 2)` module API and quadrilateral reference problem.
