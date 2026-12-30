@@ -6,6 +6,7 @@ pybind11==3.0.4
 
 # Compiler, runtime and tests
 numpy==2.4.1
+scipy==1.17.1
 fenics-ufl==2026.3.0
 fenics-basix==0.12.0
 pytest==9.0.2
