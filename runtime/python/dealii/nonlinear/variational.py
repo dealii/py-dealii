@@ -20,6 +20,8 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=Non
     layout or compiler errors. With an older runtime lacking this typed
     exception, native errors propagate unchanged.
     """
+    if backend == "cg" or {"preconditioner", "omega"}.intersection(newton_options):
+        raise TypeError("CG and its preconditioner controls require a linear system")
     bcs = tuple(bcs)
     _check_dimensions("solve_nonlinear", residual, u, bcs, J, mapping)
     space = u.function_space

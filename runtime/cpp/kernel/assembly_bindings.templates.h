@@ -455,15 +455,21 @@ namespace py_dealii::detail
             return "solve_failed";
           case linear::LinearTermination::non_finite_result:
             return "non_finite_result";
+          case linear::LinearTermination::incompatible_matrix:
+            return "incompatible_matrix";
+          case linear::LinearTermination::iteration_limit:
+            return "iteration_limit";
+          case linear::LinearTermination::residual_tolerance_not_met:
+            return "residual_tolerance_not_met";
         }
       throw std::logic_error("unknown linear termination status");
     }
 
-    static std::tuple<std::string, std::vector<double>, std::optional<double>, std::string>
-    solve_assembled(const SparseOperator &matrix,
-                    const std::vector<double> &rhs,
-                    const SystemConstraints &constraints,
-                    const std::string &backend)
+    static std::tuple<linear::LinearSolveReport, std::vector<double>, std::string>
+    run_serial(const SparseOperator &matrix,
+               const std::vector<double> &rhs,
+               const SystemConstraints &constraints,
+               const linear::SerialSolveOptions &options)
     {
       matrix.validate();
       constraints.validate();
@@ -475,15 +481,49 @@ namespace py_dealii::detail
         {
           const auto report = linear::solve_serial(matrix.entries, native_rhs,
                                                    constraints.constraints,
-                                                   backend, solution);
-          return {termination_name(report.termination), to_list(solution),
-                  report.residual_norm, ""};
+                                                   options, solution);
+          return {report, to_list(solution), ""};
         }
       catch (const linear::LinearSolveError &error)
         {
-          return {termination_name(error.report.termination), {},
-                  error.report.residual_norm, error.what()};
+          return {error.report, {}, error.what()};
         }
+    }
+
+    static auto
+    solve_assembled(const SparseOperator &matrix,
+                    const std::vector<double> &rhs,
+                    const SystemConstraints &constraints,
+                    const std::string &backend)
+    {
+      auto [report, values, message] = run_serial(matrix, rhs, constraints, {backend});
+      return std::make_tuple(termination_name(report.termination), std::move(values),
+                             report.residual_norm, std::move(message));
+    }
+
+    static auto
+    solve_assembled_report(const SparseOperator &matrix,
+                           const std::vector<double> &rhs,
+                           const SystemConstraints &constraints,
+                           const std::string &backend,
+                           const std::string &preconditioner,
+                           const std::optional<double> omega,
+                           const double rtol,
+                           const double atol,
+                           const unsigned int max_iterations)
+    {
+      linear::SerialSolveOptions options{backend};
+      if (backend == "cg")
+        options.cg = linear::CGOptions{preconditioner, omega, rtol, atol, max_iterations};
+      auto [report, values, message] = run_serial(matrix, rhs, constraints, options);
+      nb::dict diagnostics;
+      diagnostics["iterations"] = report.iterations;
+      diagnostics["algebraic_residual_norm"] = nb::cast(report.residual_norm);
+      diagnostics["monitored_residual_norm"] = nb::cast(report.monitored_residual_norm);
+      diagnostics["free_residual_norm"] = nb::cast(report.free_residual_norm);
+      diagnostics["residual_tolerance"] = nb::cast(report.residual_tolerance);
+      return std::make_tuple(termination_name(report.termination), std::move(values),
+                             std::move(diagnostics), std::move(message));
     }
 
   public:
@@ -567,6 +607,10 @@ namespace py_dealii::detail
                  "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a);
       module.def("solve_serial", &solve_assembled, "matrix"_a, "rhs"_a,
                  "constraints"_a, "backend"_a);
+      module.def("_solve_serial_report", &solve_assembled_report, "matrix"_a, "rhs"_a,
+                 "constraints"_a, "backend"_a, "preconditioner"_a = "ssor",
+                 "omega"_a.none() = nb::none(), "rtol"_a = 1e-6, "atol"_a = 0.0,
+                 "max_iterations"_a = 1000);
       if constexpr (dim == 2 && spacedim == 2)
         {
           using LocalCellAssembly = LocalCellEvaluator<KernelForm>;

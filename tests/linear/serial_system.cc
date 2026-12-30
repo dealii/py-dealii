@@ -11,9 +11,11 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_values.h>
 #include <deal.II/fe/mapping_q1.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
+#include <deal.II/numerics/matrix_tools.h>
 #include <deal.II/numerics/vector_tools_boundary.h>
 
 #include <cmath>
@@ -116,12 +118,70 @@ namespace
   }
 
   void
-  check_poisson(const unsigned int degree)
+  compare_cg(const SparseMatrix<double> &matrix,
+             const Vector<double> &rhs,
+             const AffineConstraints<double> &constraints,
+             const Vector<double> &direct)
+  {
+    for (const auto method : {"identity", "ssor"})
+      for (const double rtol : {1e-6, 1e-12})
+        {
+          const double target = rtol * rhs.l2_norm();
+          SolverControl control(1000, target, false, false);
+          SolverCG<Vector<double>> solver(control);
+          Vector<double> native(rhs.size()), candidate, residual(rhs.size());
+          if (std::string_view(method) == "ssor")
+            {
+              PreconditionSSOR<SparseMatrix<double>> ssor;
+              ssor.initialize(matrix, 1.2);
+              solver.solve(matrix, native, rhs, ssor);
+            }
+          else
+            solver.solve(matrix, native, rhs, PreconditionIdentity());
+          const double algebraic = matrix.residual(residual, native, rhs);
+          constraints.distribute(native);
+
+          const SerialSolveOptions options{"cg", CGOptions{method, std::nullopt, rtol}};
+          const auto report = solve_serial(matrix, rhs, constraints, options, candidate);
+          require(report.termination == LinearTermination::solved,
+                  "Configured CG must converge");
+          require(report.iterations == control.last_step() &&
+                    report.residual_tolerance == target && report.monitored_residual_norm &&
+                    std::abs(*report.monitored_residual_norm - control.last_value()) < 2e-13,
+                  "CG must report the native SolverControl count, target and final monitor value");
+          require(report.residual_norm && std::abs(*report.residual_norm - algebraic) < 2e-13 &&
+                    *report.residual_norm <= target,
+                  "CG must report the recomputed residual before constraint distribution");
+
+          matrix.residual(residual, candidate, rhs);
+          constraints.set_zero(residual);
+          require(report.free_residual_norm &&
+                    std::abs(*report.free_residual_norm - residual.l2_norm()) < 2e-13 &&
+                    *report.free_residual_norm <= target,
+                  "CG must report the residual restricted to reconstructed free rows");
+          candidate -= native;
+          require(candidate.linfty_norm() < 2e-12,
+                  "The CG solution must agree with the direct native solver call");
+          native -= direct;
+          const double solution_tolerance = rtol == 1e-6 ? 1e-4 : 2e-10;
+          require(native.linfty_norm() < solution_tolerance,
+                  "CG must agree with the accurate reference field");
+          std::cout << method << " rtol=" << rtol << " steps=" << report.iterations
+                    << " algebraic=" << *report.residual_norm
+                    << " free=" << *report.free_residual_norm << '\n';
+        }
+  }
+
+  void
+  check_poisson(const unsigned int degree, const bool adaptive)
   {
     Triangulation<2> mesh;
     GridGenerator::subdivided_hyper_cube(mesh, 2);
-    mesh.begin_active()->set_refine_flag();
-    mesh.execute_coarsening_and_refinement();
+    if (adaptive)
+      {
+        mesh.begin_active()->set_refine_flag();
+        mesh.execute_coarsening_and_refinement();
+      }
 
     const FE_Q<2>      element(degree);
     const MappingQ1<2> mapping;
@@ -136,8 +196,8 @@ namespace
     VectorTools::interpolate_boundary_values(mapping, dofs, 0, expected,
                                              constraints);
     constraints.close();
-    require(hanging > 0 && constraints.n_constraints() < dofs.n_dofs(),
-            "The fixture must exercise hanging and free degrees of freedom");
+    require((hanging > 0) == adaptive && constraints.n_constraints() < dofs.n_dofs(),
+            "The mesh must have free DoFs and hanging nodes only after local refinement");
 
     DynamicSparsityPattern dynamic_pattern(dofs.n_dofs());
     DoFTools::make_sparsity_pattern(dofs, dynamic_pattern, constraints, false);
@@ -256,6 +316,96 @@ namespace
         std::cout << "Q" << degree << " " << backend
                   << ": affine patch, residual, singular failure and reuse passed\n";
       }
+
+    std::cout << "Q" << degree << (adaptive ? " adaptive" : " uniform") << '\n';
+    compare_cg(matrix, rhs, constraints, solution);
+  }
+
+  template <int dim>
+  class TutorialBoundary : public Function<dim>
+  {
+  public:
+    double
+    value(const Point<dim> &point, const unsigned int = 0) const override
+    {
+      return dim == 2 ? 0. : point.square();
+    }
+  };
+
+  template <int dim>
+  void
+  check_tutorial_identity()
+  {
+    Triangulation<dim> mesh;
+    GridGenerator::hyper_cube(mesh, -1, 1);
+    mesh.refine_global(dim == 2 ? 5 : 4);
+    FE_Q<dim> element(1);
+    DoFHandler<dim> dofs(mesh);
+    dofs.distribute_dofs(element);
+    const QGauss<dim> quadrature(2);
+    FEValues<dim> values(element, quadrature,
+                         update_values | update_gradients | update_quadrature_points | update_JxW_values);
+    DynamicSparsityPattern dynamic_pattern(dofs.n_dofs());
+    DoFTools::make_sparsity_pattern(dofs, dynamic_pattern);
+    SparsityPattern pattern;
+    pattern.copy_from(dynamic_pattern);
+    SparseMatrix<double> matrix(pattern);
+    Vector<double> rhs(dofs.n_dofs()), seed(dofs.n_dofs());
+    const unsigned int n = element.n_dofs_per_cell();
+    FullMatrix<double> local_matrix(n, n);
+    Vector<double> local_rhs(n);
+    std::vector<types::global_dof_index> indices(n);
+    for (const auto &cell : dofs.active_cell_iterators())
+      {
+        values.reinit(cell);
+        local_matrix = 0;
+        local_rhs = 0;
+        for (const auto q : values.quadrature_point_indices())
+          {
+            double forcing = 1.;
+            if constexpr (dim == 3)
+              {
+                forcing = 0.;
+                for (unsigned int axis = 0; axis < dim; ++axis)
+                  forcing += 4 * std::pow(values.quadrature_point(q)[axis], 4);
+              }
+            for (const auto i : values.dof_indices())
+              {
+                local_rhs[i] += forcing * values.shape_value(i, q) * values.JxW(q);
+                for (const auto j : values.dof_indices())
+                  local_matrix(i, j) += (values.shape_grad(i, q) * values.shape_grad(j, q)) *
+                                        values.JxW(q);
+              }
+          }
+        cell->get_dof_indices(indices);
+        matrix.add(indices, local_matrix);
+        rhs.add(indices, local_rhs);
+      }
+    std::map<types::global_dof_index, double> prescribed;
+    VectorTools::interpolate_boundary_values(dofs, 0, TutorialBoundary<dim>(), prescribed);
+    MatrixTools::apply_boundary_values(prescribed, matrix, seed, rhs);
+    AffineConstraints<double> constraints;
+    for (const auto &[index, value] : prescribed)
+      {
+        constraints.add_line(index);
+        constraints.set_inhomogeneity(index, value);
+      }
+    constraints.close();
+
+    // Step-3 has homogeneous data. Use the same zero initial guess for both
+    // calls in the lifted step-4 variant.
+    Vector<double> direct(seed);
+#ifdef DEAL_II_WITH_UMFPACK
+    SparseDirectUMFPACK inverse;
+    inverse.initialize(matrix);
+    inverse.vmult(direct, rhs);
+#else
+    SolverControl control(1000, 1e-12 * rhs.l2_norm(), false, false);
+    SolverCG<Vector<double>> solver(control);
+    solver.solve(matrix, direct, rhs, PreconditionIdentity());
+#endif
+    std::cout << (dim == 2 ? "step-3" : "step-4") << " DoFs=" << dofs.n_dofs() << '\n';
+    compare_cg(matrix, rhs, constraints, direct);
   }
 } // namespace
 
@@ -265,8 +415,11 @@ main()
   try
     {
       check_gmres_tolerance();
-      check_poisson(1);
-      check_poisson(2);
+      for (const auto degree : {1, 2})
+        for (const bool adaptive : {false, true})
+          check_poisson(degree, adaptive);
+      check_tutorial_identity<2>();
+      check_tutorial_identity<3>();
     }
   catch (const std::exception &error)
     {

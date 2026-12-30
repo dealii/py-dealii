@@ -112,10 +112,24 @@ non-finite results use `"non_finite_result"`. The supplied field and
 constraints remain unchanged on either failure. Unknown backend names
 raise `ValueError` listing the supported choices.
 
-A successful linear report has `iterations == 1` (one linear solve, not the
-number of GMRES inner iterations) and `termination_reason == "solved"`.
-The reported residual is the Euclidean norm of the constrained algebraic
-system, not an approximation error.
+For a symmetric positive definite Poisson system, use `backend="cg"`.
+The options below match step-6. To use the step-3 or step-4 identity
+preconditioner, set `preconditioner="identity"` and omit `omega`.
+
+```python
+options = dict(backend="cg", preconditioner="ssor", omega=1.2,
+               rtol=1e-6, atol=0.0, max_iterations=1000)
+system = d.assemble_system(a, L, bcs)
+report = d.solve(system, u, **options)
+report = d.solve(a == L, u, bcs, **options)
+```
+
+The CG stopping target is `max(atol, rtol * ||rhs||₂)` on the lifted
+algebraic system. The iteration count and monitored residual come from
+deal.II's solver control. Compare `report.algebraic_residual_norm` before
+reconstruction with `report.free_residual_norm` on the reconstructed
+free equations. See the [solver reference](../reference/python.md#solves-and-reports)
+for failures and report fields.
 
 `d.assemble(form)` returns a raw functional, vector or sparse operator.
 `system = d.assemble_system(a, L, bcs)` retains all DoFs; unpack it as

@@ -9,10 +9,12 @@ import numpy as np
 
 @dataclass(frozen=True, slots=True)
 class SolveReport:
-    """Numerical diagnostics containing accepted iterates only.
+    """Numerical diagnostics for a linear or nonlinear solve.
 
-    ``iterations`` counts accepted updates, not attempted linear solves.
-    Rejected trials appear only in the two rejection counters.
+    For Newton, ``iterations`` counts accepted updates and ``residual_history``
+    contains the initial and accepted residual norms. Rejected trials appear
+    in the rejection counters. The optional residual diagnostics describe
+    a standalone linear solve.
     """
 
     converged: bool
@@ -25,6 +27,10 @@ class SolveReport:
     linear_solves: int
     rejected_trials: int
     inadmissible_trials: int
+    algebraic_residual_norm: float | None = None
+    monitored_residual_norm: float | None = None
+    free_residual_norm: float | None = None
+    residual_tolerance: float | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "residual_history", tuple(float(v) for v in self.residual_history))

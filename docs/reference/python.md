@@ -491,8 +491,8 @@ for cell in V.active_cells():
 ## Solves and reports
 
 ```text wrap
-d.solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, **newton_options)
-d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials)
+d.solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, **solver_options)
+d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials, algebraic_residual_norm=None, monitored_residual_norm=None, free_residual_norm=None, residual_tolerance=None)
 d.LinearSolveError(message, report)
 ```
 
@@ -510,18 +510,51 @@ checks both Jacobian choices and tests the residual independently.
 The serial default `backend="umfpack"` requires deal.II with UMFPACK.
 `backend="gmres"` explicitly selects GMRES with identity preconditioning,
 a zero starting vector, a 1000-iteration limit and a residual target of
-`max(1e-14, 1e-12 * ||rhs||₂)`. A missing backend or numerical linear
-failure raises `LinearSolveError` with its `.report`, preserving the input
-field. Numerical Newton failure raises `dealii.nonlinear.NewtonSolveError`
-with its `.report` and last accepted `.solution`.
+`max(1e-14, 1e-12 * ||rhs||₂)`.
 
-Successful calls return a `SolveReport`. A linear success reports one solve
-and the recomputed norm on the constrained algebraic system. Its
-`iterations` field counts that solve. Newton reports accepted updates and
-the free residual history, with trial and backtracking counts separate.
-The report gives diagnostic information, so use the independent tests in
-the [verification chapter](../development-status.md) for approximation error
-and equilibrium.
+Select `backend="cg"` for a symmetric positive definite assembled matrix.
+CG starts from zero and accepts `max_iterations=1000`, `rtol=1e-6` and
+`atol=0.0`. The absolute stopping target is `max(atol, rtol * ||rhs||₂)`
+using the lifted, assembled right-hand side. With zero assembled RHS,
+CG converges at iteration zero and still distributes the constraints.
+Use `preconditioner="ssor"` with `omega=1.2` (the CG defaults), or
+`preconditioner="identity"`. SSOR requires `0 < omega < 2` and identity
+rejects `omega`. Tolerances must be finite and nonnegative. UMFPACK and
+GMRES reject these linear controls. In `R == 0`, `rtol`, `atol` and
+`max_iterations` retain their Newton meanings. CG is available for linear
+systems only.
+
+```python
+options = dict(backend="cg", preconditioner="ssor", omega=1.2,
+               rtol=1e-6, atol=0.0, max_iterations=1000)
+system = d.assemble_system(a, L, bcs)
+from_system = d.solve(system, u, **options)
+from_equation = d.solve(a == L, u, bcs, **options)
+```
+
+CG checks for finite symmetric entries (allowing assembly roundoff),
+positive diagonal entries and positive curvature along the search directions.
+The caller is responsible for positive definiteness on the whole space.
+Missing UMFPACK or a numerical linear failure raises `LinearSolveError`
+with its `.report` and preserves the input field. Check
+`termination_reason` for `"backend_unavailable"`, `"incompatible_matrix"`,
+`"iteration_limit"`, `"residual_tolerance_not_met"` or another solver
+failure. Invalid options raise an argument error. Numerical Newton failure
+raises `dealii.nonlinear.NewtonSolveError` with its `.report` and last
+accepted `.solution`.
+
+A successful standalone linear call reports one `linear_solves` and
+`termination_reason="solved"`. For CG and GMRES, `iterations` is the
+final step recorded by deal.II's `SolverControl`, and
+`monitored_residual_norm` is the final norm used by that controller.
+UMFPACK reports one direct solve and leaves the monitored norm and target
+unset. `algebraic_residual_norm` is the recomputed norm of `b - A x`
+before constraint reconstruction. It is also the single entry in the
+linear `residual_history`. `free_residual_norm` is the norm on the free
+rows after reconstructing the field. CG checks both recomputed norms
+against `residual_tolerance`. A failure report leaves unavailable norms as
+`None`. Newton reports accepted updates and the free residual history, with
+trial and backtracking counts separate.
 
 ## MatrixFree and FEValues operator actions
 
