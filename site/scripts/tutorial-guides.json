@@ -3,9 +3,10 @@
     "group": "Tutorials",
     "slug": "tutorials/poisson",
     "source": "docs/tutorials/poisson.md",
-    "description": "Solve scalar Poisson with UFL and verify Q1 and Q2 convergence.",
+    "description": "Solve scalar Poisson with UFL and compare triangles and quadrilaterals.",
     "inputs": [
       "docs/tutorials/assets/poisson-convergence.png",
+      "docs/tutorials/assets/poisson-solution.png",
       "examples/poisson/poisson.py",
       "notebooks/Poisson.ipynb"
     ],

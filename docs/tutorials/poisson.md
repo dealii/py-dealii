@@ -1,11 +1,11 @@
-# Scalar Poisson: reproduce and verify
+# Scalar Poisson on triangles and quadrilaterals
 
-This tutorial uses the implemented scalar `dealii` API, the `dealii-ufl`
-compiler and real UFL forms. It solves a serial, assembled problem with
-UMFPACK by default on affine quadrilateral cells with Q1 geometry and scalar Q1/Q2
-fields. The runnable artifacts are
-[poisson.py](../../examples/poisson/poisson.py) and the self-contained
+Solve a scalar problem on the unit square using the same UFL forms for
+P1/P2 triangles and Q1/Q2 quadrilaterals. Use the
+[runnable Python example](../../examples/poisson/poisson.py) or open the
 [Poisson notebook](../../notebooks/Poisson.ipynb).
+The [original C++ step-4 tutorial](https://dealii.org/9.8.0/doxygen/deal.II/step_4.html)
+introduces the underlying Poisson assembly.
 
 ## Install the two distributions
 
@@ -53,256 +53,144 @@ deal.II build used for this verification; it is not an API requirement.
 The runtime wheel depends on the selected deal.II libraries remaining
 available. It does not bundle a portable deal.II installation.
 
-## The equation and the actual solve API
+## Migrate a Poisson solve to Triangulation
 
-On the unit square choose
+Create an empty `Triangulation` and populate it with `GridGenerator`.
+Use `V.triangulation` to access the grid from a function space.
+The triangulation supplies the UFL domain, the default mapping, and the
+geometric cells. Iterate over `V.active_cells()` to access cell DoF indices.
+For 2D, the module-level API is sufficient.
 
-\[
-u_\mathrm{exact}=1+\sin(\pi x)\sin(\pi y),\qquad
-f=2\pi^2\sin(\pi x)\sin(\pi y).
-\]
-
-Then $-\Delta u=f$ with the constant boundary value $u=1$. The smooth
-solution lies outside both spaces, so it tests convergence rather than
-exact polynomial reproduction.
+For the manufactured solution $u=x(1-x)y(1-y)$, the right-hand side is
+$f=2[x(1-x)+y(1-y)]$ and $u=0$ on the boundary. Change the generator to
+switch the cell type. `FunctionSpace(tria, "Lagrange", k)` chooses the
+appropriate scalar element.
 
 ```python
-import math
+import numpy as np
 import ufl
 import dealii as d
 
-mesh = d.Triangulation()
-d.GridGenerator.subdivided_hyper_rectangle(mesh, [8, 8], (0., 0.), (1., 1.), colorize=True)
-V = d.FunctionSpace(mesh, "Q", 2)
-p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
-x, y = ufl.SpatialCoordinate(mesh)
-wave = ufl.sin(math.pi * x) * ufl.sin(math.pi * y)
-a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
-L = (2 * math.pi**2 * wave) * v * ufl.dx
-u = d.Function(V)
-bcs = [d.DirichletBC(V, 1.0, boundary) for boundary in range(4)]
-report = d.solve(a == L, u, bcs=bcs)
-print(report.converged, report.iterations, report.residual_history,
-      report.termination_reason)
+generators = (
+    d.GridGenerator.subdivided_hyper_rectangle_with_simplices,
+    d.GridGenerator.subdivided_hyper_rectangle,
+)
+for generate in generators:
+    tria = d.Triangulation()
+    generate(tria, [4, 4], (0., 0.), (1., 1.), colorize=True)
+    V = d.FunctionSpace(tria, "Lagrange", 2)
+    p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    x, y = ufl.SpatialCoordinate(tria)
+    dx = ufl.dx(domain=tria)
+    a = ufl.inner(ufl.grad(p), ufl.grad(v)) * dx
+    L = 2 * (x * (1 - x) + y * (1 - y)) * v * dx
+    bc = d.DirichletBC(V, 0., "on_boundary")
+    uh = d.Function(V)
+    rule = d.QGauss(4)
+    report = d.solve(a == L, uh, bcs=[bc], quadrature=rule)
+    assert report.converged
+    assert uh.snapshot()[1].max() > 0
+
+    # Compare the same unconstrained operator on the same DoF layout.
+    implicit = d.assemble(a, quadrature=rule)
+    explicit = d.assemble(a, mapping=tria.get_default_mapping(), quadrature=rule)
+    direction = np.linspace(-1, 1, V.n_dofs)
+    np.testing.assert_allclose(implicit.vmult(direction), explicit.vmult(direction), atol=2e-13)
 ```
 
-With `colorize=True`, the numeric IDs are left=0, right=1, bottom=2 and
-top=3. The four conditions above are equivalent to
-`[d.DirichletBC(V, 1.0, "on_boundary")]`. To prescribe a quadratic trace on
-the same space, use `g = ufl.SpatialCoordinate(mesh)` and
-`d.DirichletBC(V, ufl.dot(g, g), "on_boundary")`. deal.II evaluates it at the
-mapped boundary nodes when it builds the constraints. The example also
-solves the independent affine patch $u=1+x$ using only IDs 0 and 1, with
-values 1 and 2, and zero natural flux on top/bottom. That check distinguishes the left/right IDs
-and verifies nonzero lifting.
+With `colorize=True`, left, right, bottom and top have IDs 0, 1, 2 and 3.
+The example also solves an affine patch with values 1 and 2 on IDs 0
+and 1 and zero natural flux on top and bottom. It checks the nodal
+solution against $1+x$. For lower-level assembly, distribute
+`d.FE_SimplexP(k)` or `d.FE_Q(k)` on a `d.DoFHandler(tria)` and pass
+the element and handler to `d.FunctionSpace(tria, element, handler)`.
 
-`solve` updates the supplied `u` and reconstructs its boundary values.
-UMFPACK is the default backend. To request the serial assembled GMRES solver,
-use `d.solve(a == L, u, bcs=bcs, backend="gmres")`. GMRES starts from zero,
-uses identity preconditioning and at most 1000 iterations, and requires the
-Euclidean algebraic residual to be at most `max(1e-14, 1e-12 * ||rhs||_2)`.
-The residual is recomputed before reconstructing boundary and hanging-node
-values. This unpreconditioned solver may fail on difficult systems.
+## Assembly and verification
 
-Missing UMFPACK raises `d.LinearSolveError` carrying `.report` and guidance
-to select `backend="gmres"` explicitly or rebuild deal.II with
-`DEAL_II_WITH_UMFPACK=ON`. There is no automatic fallback. A failed GMRES
-solve uses the same exception with termination reason `"solve_failed"`;
-non-finite results use `"non_finite_result"`. The supplied field and
-constraints remain unchanged on either failure. Unknown backend names
-raise `ValueError` listing the supported choices.
+Omitting `mapping` selects the native linear triangle mapping or the
+bilinear quadrilateral mapping. A `QGauss(n)` request resolves to a
+Gauss-type rule on the integration cell. For quadrilaterals, `n` is the
+point count per coordinate direction. Triangle rules have their own
+point counts. In the comparison, each assembly path uses the same
+quadrature, mapping and DoF ordering.
 
-For a symmetric positive definite Poisson system, use `backend="cg"`.
-The options below match step-6. To use the step-3 or step-4 identity
-preconditioner, set `preconditioner="identity"` and omit `omega`.
+`d.assemble` returns the unconstrained matrix or load. To apply boundary
+constraints, use `system = d.assemble_system(a, L, [bc])`. You can solve
+that system with `d.solve(system, uh)`, or pass the equation as above.
+The solution is reconstructed at the boundary. The report's residual
+history measures the algebraic system. Use `d.FEValues` with a higher
+quadrature rule to integrate the L² error and H¹ seminorm error against
+the known solution and its gradient.
+
+On independently generated meshes, the expected rates are $k+1$ in L²
+and $k$ in the H¹ seminorm. The comparison allows 0.2 around those rates
+for the coarse grids. The manufactured polynomial belongs to Q2, which
+has degree two in each coordinate. Its Q2 errors are checked against
+absolute tolerances of $2\times10^{-13}$ in L² and $2\times10^{-12}$ in
+the H¹ seminorm. The supplementary sine solution
+$u=\sin(\pi x)\sin(\pi y)$ gives measurable Q2 convergence with the same
+zero Dirichlet condition.
+
+## Run with the installed packages
+
+The command works from any directory. Use an absolute path for the
+script when running outside the repository. The default run adds a
+64-subdivision grid and selects the quadrature automatically.
+
+```bash
+.venv/bin/python examples/poisson/poisson.py --cells 8 16 32 --quadrature 4
+```
+
+Use `--json` to record the full-precision values and package versions.
+Specify `--compiler` to use a C++ compiler wrapper and `--cache-dir` to
+retain the generated kernels. The example uses UMFPACK. The runtime
+also supports selecting `backend="gmres"` in the solve API. For a
+symmetric positive definite Poisson system, use `backend="cg"`. These
+options match step-6. To use the step-3 or step-4 identity preconditioner,
+set `preconditioner="identity"` and omit `omega`.
 
 ```python
 options = dict(backend="cg", preconditioner="ssor", omega=1.2,
                rtol=1e-6, atol=0.0, max_iterations=1000)
-system = d.assemble_system(a, L, bcs)
-report = d.solve(system, u, **options)
-report = d.solve(a == L, u, bcs, **options)
+system = d.assemble_system(a, L, [bc])
+report = d.solve(system, uh, **options)
 ```
 
 The CG stopping target is `max(atol, rtol * ||rhs||₂)` on the lifted
-algebraic system. The iteration count and monitored residual come from
-deal.II's solver control. Compare `report.algebraic_residual_norm` before
+algebraic system. Deal.II's solver control provides the iteration count
+and monitored residual. Compare `report.algebraic_residual_norm` before
 reconstruction with `report.free_residual_norm` on the reconstructed
 free equations. See the [solver reference](../reference/python.md#solves-and-reports)
 for failures and report fields.
 
-`d.assemble(form)` returns a raw functional, vector or sparse operator.
-`system = d.assemble_system(a, L, bcs)` retains all DoFs; unpack it as
-`A, b = system` and inspect `system.constraints`. Use `A.vmult(values)`
-to apply the assembled sparse operator. Obtain a copy of the solution with
-`generation, values = u.snapshot()`.
+The notebook image includes PyVista and an off-screen renderer for the
+field plot. Run every cell in a fresh kernel to reproduce the measurements.
+The example uses homogeneous 2D grids and serial assembled systems.
 
-## Assignment and quadrature
+## Measured convergence and solution
 
-Updating a coefficient preserves its symbolic identity and existing forms:
+The table and image below come from the same Poisson notebook run with
+deal.II 9.8.0 and explicit `QGauss(4)`. Subdivisions are counted along
+each axis before a square is split into two triangles.
 
-```python
-import numpy as np
+| Mesh | Space | Solution | Subdivisions per axis | DoFs | L² error | Rate | H¹ seminorm error | Rate | Residual | Boundary error |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| triangle | P1 | polynomial | 8 | 81 | 1.4414e-03 | — | 3.0161e-02 | — | 1.23e-16 | 0.00e+00 |
+| triangle | P1 | polynomial | 16 | 289 | 3.6557e-04 | 1.98 | 1.5181e-02 | 0.99 | 1.78e-16 | 0.00e+00 |
+| triangle | P1 | polynomial | 32 | 1089 | 9.1723e-05 | 1.99 | 7.6030e-03 | 1.00 | 3.15e-16 | 0.00e+00 |
+| triangle | P2 | polynomial | 8 | 289 | 3.1953e-05 | — | 2.1106e-03 | — | 4.81e-16 | 0.00e+00 |
+| triangle | P2 | polynomial | 16 | 1089 | 3.9764e-06 | 3.01 | 5.3056e-04 | 1.99 | 6.05e-16 | 0.00e+00 |
+| triangle | P2 | polynomial | 32 | 4225 | 4.9653e-07 | 3.00 | 1.3283e-04 | 2.00 | 1.28e-15 | 0.00e+00 |
+| quadrilateral | Q1 | polynomial | 8 | 81 | 5.9342e-04 | — | 1.8677e-02 | — | 1.17e-16 | 0.00e+00 |
+| quadrilateral | Q1 | polynomial | 16 | 289 | 1.4810e-04 | 2.00 | 9.3224e-03 | 1.00 | 1.65e-16 | 0.00e+00 |
+| quadrilateral | Q1 | polynomial | 32 | 1089 | 3.7008e-05 | 2.00 | 4.6592e-03 | 1.00 | 3.37e-16 | 0.00e+00 |
+| quadrilateral | Q2 | polynomial | 8 | 289 | 5.1104e-17 | — | 2.7802e-16 | — | 3.51e-16 | 0.00e+00 |
+| quadrilateral | Q2 | polynomial | 16 | 1089 | 2.7899e-16 | — | 1.2872e-15 | — | 7.08e-16 | 0.00e+00 |
+| quadrilateral | Q2 | polynomial | 32 | 4225 | 1.1894e-15 | — | 5.3402e-15 | — | 1.38e-15 | 0.00e+00 |
+| quadrilateral | Q2 | sine | 8 | 289 | 2.4511e-04 | — | 1.2762e-02 | — | 5.45e-15 | 0.00e+00 |
+| quadrilateral | Q2 | sine | 16 | 1089 | 3.0746e-05 | 2.99 | 3.1914e-03 | 2.00 | 1.03e-14 | 0.00e+00 |
+| quadrilateral | Q2 | sine | 32 | 4225 | 3.8465e-06 | 3.00 | 7.9792e-04 | 2.00 | 2.16e-14 | 0.00e+00 |
 
-field = d.Function(V)
-c = d.Constant(mesh, 2.0)
-integral = (c * field + x) * ufl.dx
-field.assign(np.ones(V.n_dofs))
-print(d.assemble(integral))                         # 2.5
-field.assign(np.full(V.n_dofs, 3.0))
-print(d.assemble(integral, quadrature=d.QGauss(4)))  # 6.5
-c.assign(4.0)
-print(d.assemble(integral))                         # 12.5
-copy = d.Function(V)
-copy.assign(u)
-```
+![Computed scalar Poisson solution on a 2 by 2 quadrilateral Q1 mesh](assets/poisson-solution.png)
 
-`Function.assign` accepts a real array of length `V.n_dofs` or another
-function in the **same space object**. It does not interpolate a symbolic
-expression, transfer between meshes, or assume tensor-grid DoF ordering.
-Changing a `snapshot()` array does not change the function.
-
-Omitting `quadrature` requests automatic integration. For polynomial forms
-on affine cells the runtime uses a conservative degree bound. When the
-degree estimate is inconclusive, as for this sine source, the fallback is
-the largest field/argument degree plus two points per direction. It is not
-an adaptive accuracy guarantee. Override it with
-`d.solve(a == L, u, bcs=bcs, quadrature=d.QGauss(5))`; the same keyword is
-available on `assemble` and `assemble_system`. `QGauss(n)` means **n points
-per coordinate direction**, not polynomial exactness degree n.
-
-## Run outside the checkout
-
-Use one thread per library for these serial reproducibility checks. The
-small compiler wrapper also routes JIT compilation through ccache; keep
-`CXX` exported when using it.
-
-```bash
-repo="$PWD"
-mkdir -p build/poisson-results
-export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 DEAL_II_NUM_THREADS=1
-cat > build/poisson-cxx <<'SH'
-#!/bin/sh
-exec ccache "$CXX" "-ffile-prefix-map=$PWD=/py-dealii/jit" \
-  "-fdebug-prefix-map=$PWD=/py-dealii/jit" "-fmacro-prefix-map=$PWD=/py-dealii/jit" "$@"
-SH
-chmod +x build/poisson-cxx
-cd /tmp
-"$repo/.venv/bin/python" "$repo/examples/poisson/poisson.py" \
-  --compiler "$repo/build/poisson-cxx" --cache-dir "$repo/build/poisson-cache" \
-  --json "$repo/build/poisson-results/automatic.json"
-"$repo/.venv/bin/python" "$repo/examples/poisson/poisson.py" \
-  --compiler "$repo/build/poisson-cxx" --quadrature 5 --cache-dir "$repo/build/poisson-cache" \
-  --json "$repo/build/poisson-results/explicit.json"
-cd "$repo"
-```
-
-Each run solves Q1 and Q2 on 8, 16, 32 and 64 cells per direction. It
-prints DoFs, L² errors, H¹ seminorm errors, successive log₂ ratios and
-algebraic residuals. The JSON includes package versions, quadrature choice
-and numerical checks. The final `PASS` is emitted only after these checks:
-
-- Left/right affine patch L² error below 1e-12; assignment integrals
-  2.5, 6.5 and 12.5 within 1e-12.
-- Error norms measured independently with QGauss(k+4) and QGauss(k+6),
-  stable to relative 1e-6 plus absolute 1e-12.
-- Reassembled and reported residuals below 1e-9, with the reassembled
-  residual also below 1e-3 times the L² error; boundary mismatch below 1e-12.
-- Both final refinement ratios at least k+1−0.2 in L² and k−0.2 in the
-  H¹ seminorm, as specified by the [verification plan](../verification.md).
-
-Use `--cells 8 16 32` for a shorter check. At least three successive mesh
-doublings are required. A failed numerical check exits with an exception.
-No plotting, network service, or external reference solution is needed.
-
-## Run the notebook headlessly
-
-The notebook contains its own code and imports only installed packages.
-It uses the shorter three-mesh study plus an explicit QGauss(5) solve
-compared with the automatic rule. Its last cell shows computed values and
-element edges on a four-cell Q1 grid. The notebook image supplies PyVista,
-VTK and Mesa for rendering on the kernel side. The static inline image uses
-the existing authenticated Jupyter connection.
-
-For a separate Linux kernel, install the host Mesa OSMesa library
-(`libosmesa6` on Ubuntu) and the notebook dependencies below. Keep the
-tracked notebook outputs empty and write executed copies under `build/`.
-
-```bash
-.venv/bin/python -m pip install nbclient nbformat ipykernel pyvista==0.46.4 vtk==9.5.2
-export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
-export PYVISTA_OFF_SCREEN=true
-.venv/bin/python -m ipykernel install --prefix "$PWD/.venv" --name py-dealii-poisson
-export JUPYTER_PATH="$PWD/.venv/share/jupyter"
-export JUPYTER_RUNTIME_DIR="$PWD/build/jupyter-runtime"
-export IPYTHONDIR="$PWD/build/ipython"
-export POISSON_CXX="$PWD/build/poisson-cxx"
-.venv/bin/python - <<'PY'
-from pathlib import Path
-import nbformat
-from nbclient import NotebookClient
-
-root = Path.cwd()
-notebook = nbformat.read(root / "notebooks/Poisson.ipynb", as_version=4)
-nbformat.validate(notebook)
-NotebookClient(notebook, timeout=600, kernel_name="py-dealii-poisson",
-               resources={"metadata": {"path": "/tmp"}}).execute()
-output = root / "build/poisson-results/Poisson.executed.ipynb"
-output.parent.mkdir(parents=True, exist_ok=True)
-nbformat.write(notebook, output)
-for cell in notebook.cells:
-    for item in cell.get("outputs", []):
-        if item.output_type == "stream":
-            print(item.text, end="")
-PY
-```
-
-For a VTU result produced by an adaptive run, load the mesh and its arrays
-together with `pv.read(path)`. Inspect `grid.point_data.keys()` for nodal
-fields and `grid.cell_data.keys()` for per-cell indicators. Select the named
-array in `add_mesh` with `show_edges=True` to see the refined cells. Use
-`preference="cell"` when an indicator shares a name with point data.
-
-## Verification record
-
-Local verification results and exact commands accompany the review handoff.
-The tracked support record below distinguishes a tested configuration from
-an untested target; it does not imply a release compatibility matrix.
-
-| Configuration | Status |
-| --- | --- |
-| deal.II 9.9.0-pre, revision `5d7a2dad39c1a3b6afcf1d02d95af1e15dc9d657`, build-tree package; GCC 12.3, Python 3.11.6, UFL 2026.3.0 | Passed: installed packages, both four-mesh script runs, six notebook code cells, four existing scalar integration tests |
-| Official 9.8.0-derived notebook image | Not run in this work item |
-
-Verified on 2026-12-29 with `py-dealii==0.0.1.dev0`,
-`dealii-ufl==0.0.1.dev0`, NumPy 2.4.6 and nanobind 2.13.0. The installed
-native extension resolved the selected build-tree `libdeal_II.so.9.9.0-pre`.
-Script and notebook execution used a working directory outside the checkout.
-
-Automatic-rule results (explicit QGauss(5) gives the same displayed errors):
-
-| Space | Cells per direction | DoFs | L² error | H¹ seminorm error |
-| --- | ---: | ---: | ---: | ---: |
-| Q1 | 8 | 81 | 7.6010e-3 | 2.5151e-1 |
-| Q1 | 16 | 289 | 1.9006e-3 | 1.2587e-1 |
-| Q1 | 32 | 1089 | 4.7517e-4 | 6.2952e-2 |
-| Q1 | 64 | 4225 | 1.1879e-4 | 3.1478e-2 |
-| Q2 | 8 | 289 | 2.4511e-4 | 1.2762e-2 |
-| Q2 | 16 | 1089 | 3.0746e-5 | 3.1914e-3 |
-| Q2 | 32 | 4225 | 3.8465e-6 | 7.9792e-4 |
-| Q2 | 64 | 16641 | 4.8092e-7 | 1.9948e-4 |
-
-![Measured L² error under mesh refinement for Q1 and Q2](assets/poisson-convergence.png)
-
-The final two L² ratios were 1.99993, 1.99998 for Q1 and 2.99876,
-2.99969 for Q2. The corresponding H¹ seminorm ratios were 0.99966,
-0.99991 and 1.99990, 1.99998. Across both script runs the largest
-reassembled residual was 1.17e-13 and the boundary mismatch was zero.
-The affine patch L² error was 2.23e-16 or less. Error quadrature stability
-and all assignment checks passed. The existing scalar regression command
-was `python -m pytest -q tests/integration/test_poisson.py tests/integration/test_solve.py`:
-`4 passed in 5.10s`.
-
-The original starter notebook remains separate. These checks cover scalar
-assembly and linear solution on uniform affine meshes; they do not close
-all assembly, installation or release gates in the project plan.
+![Measured L² error under mesh refinement for P1, P2, Q1 and Q2](assets/poisson-convergence.png)
