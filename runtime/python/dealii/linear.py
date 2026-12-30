@@ -23,7 +23,8 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
     """Solve an assembled system, a linear equation, or a nonlinear residual.
 
     Pass geometry, quadrature and boundary conditions when assembling the
-    equation. An assembled system uses its existing constraints and layout.
+    equation or creating a SystemAssembler. Both assembled system paths use
+    their existing constraints and layout.
 
     Nonlinear solves accept an optional UFL tangent J. By default UFL
     differentiates R with respect to u. Extra keywords control newton_solve.

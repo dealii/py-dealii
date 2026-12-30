@@ -4,15 +4,13 @@
 #include <nanobind/nanobind.h>
 
 #include "action/matrix_free_action.h"
-#include "assembly/boundary_constraints.h"
 #include "assembly/scalar_assembly.h"
+#include "assembly/system_constraints.h"
 #include "discretization/native_types.h"
 #include "linear/serial_system.h"
 
 #include <deal.II/base/quadrature.h>
-#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/mapping.h>
-#include <deal.II/lac/dynamic_sparsity_pattern.h>
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/function.h>
@@ -53,53 +51,8 @@ namespace py_dealii::detail
     using Constraints = dealii::AffineConstraints<double>;
     using BoundaryValues = assembly::BoundaryConditions<Dofs::space_dimension>;
 
-    struct SparseOperator
-    {
-      dealii::SparsityPattern       sparsity;
-      dealii::SparseMatrix<double> entries;
-
-      SparseOperator(const Dofs &dofs, const Constraints &constraints)
-      {
-        const auto n = dofs.n_dofs();
-        dealii::DynamicSparsityPattern pattern(n, n);
-        dealii::DoFTools::make_sparsity_pattern(dofs, pattern, constraints, false);
-        sparsity.copy_from(pattern);
-        entries.reinit(sparsity);
-      }
-    };
-
-    struct SystemConstraints
-    {
-      DofIndex    size;
-      Constraints constraints;
-      std::shared_ptr<DofLayout> layout;
-      std::shared_ptr<const Mapping> mapping;
-      std::uint64_t generation;
-
-      void
-      validate() const
-      {
-        layout->native();
-        if (layout->layout_generation() != generation)
-          throw std::invalid_argument("constraints refer to a stale DoF layout");
-      }
-
-      std::shared_ptr<SystemConstraints>
-      homogeneous() const
-      {
-        validate();
-        auto result = std::make_shared<SystemConstraints>();
-        result->size = size;
-        result->layout = layout;
-        result->mapping = mapping;
-        result->generation = generation;
-        result->constraints.copy_from(constraints);
-        for (const auto &line : constraints.get_lines())
-          result->constraints.set_inhomogeneity(line.index, 0.0);
-        result->constraints.close();
-        return result;
-      }
-    };
+    using SparseOperator = assembly::SparseOperator<dim, spacedim>;
+    using SystemConstraints = assembly::LayoutConstraints<DofLayout, dim, spacedim>;
 
     static std::vector<double>
     to_list(const Vector &vector)
@@ -478,24 +431,6 @@ namespace py_dealii::detail
       return matrix;
     }
 
-    static std::shared_ptr<SystemConstraints>
-    make_constraints(const std::shared_ptr<DofLayout> &layout,
-                     const std::shared_ptr<const Mapping> &mapping,
-                     const BoundaryValues &conditions)
-    {
-      if (!mapping)
-        throw std::invalid_argument("a mapping is required to prepare constraints");
-      const auto &dofs = layout->native();
-      layout->triangulation()->validate_mapping(*mapping);
-      auto result = std::make_shared<SystemConstraints>();
-      result->size = dofs.n_dofs();
-      result->layout = layout;
-      result->mapping = mapping;
-      result->generation = layout->layout_generation();
-      result->constraints = make_boundary_constraints(dofs, *mapping, conditions);
-      return result;
-    }
-
     static auto
     assemble_system(const std::shared_ptr<DofLayout> &layout,
                     const std::shared_ptr<const Mapping> &mapping,
@@ -514,7 +449,7 @@ namespace py_dealii::detail
       assembly::detail::validate_components(linear.layout, dofs.get_fe().n_components());
       const auto quadrature =
         checked_rule(layout->triangulation()->native_reference_cell(), quadrature_order);
-      const auto constraints = make_constraints(layout, mapping, conditions);
+      const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
       auto matrix = std::make_shared<SparseOperator>(dofs, constraints->constraints);
       Vector rhs(dofs.n_dofs());
       KernelEvaluation evaluate_matrix(bilinear, dofs, quadrature.size());
@@ -532,8 +467,8 @@ namespace py_dealii::detail
           assemble_cell(values, bilinear.layout, evaluate_matrix, local_matrix);
           assemble_cell(values, linear.layout, evaluate_rhs, local_rhs);
           cell->get_dof_indices(indices);
-          constraints->constraints.distribute_local_to_global(
-            local_matrix.matrix, local_rhs.vector, indices, matrix->entries, rhs, true);
+          scatter_constrained(constraints->constraints, local_matrix.matrix, local_rhs.vector,
+                              indices, matrix->entries, rhs);
         }
       return std::make_tuple(matrix, to_list(rhs), constraints);
     }
@@ -718,7 +653,7 @@ namespace py_dealii::detail
         })
         .def("distribute", &apply_constraints, "values"_a)
         .def("homogeneous", &SystemConstraints::homogeneous);
-      module.def("prepare_constraints", &make_constraints, "layout"_a, "mapping"_a, "bcs"_a);
+      module.def("prepare_constraints", &SystemConstraints::prepare, "layout"_a, "mapping"_a, "bcs"_a);
       if constexpr (dim == 2 && spacedim == 2)
         module.def("apply_matrix_free", &apply_matrix_free, "layout"_a, "mapping"_a,
                    "quadrature_points_per_axis"_a, "form"_a, "constraints"_a,
