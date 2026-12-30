@@ -108,10 +108,24 @@ def _bind(form, cache_dir, compiler):
     return bind_form(form, cache_dir=cache_dir, compiler=compiler)
 
 
+def _has_exterior_integrals(form):
+    return any(group.pointwise.integral_type == "exterior_facet"
+               for group in form.lowered.groups)
+
+
+def _require_cell_integrals(operation, *forms):
+    if any(_has_exterior_integrals(form) for form in forms):
+        raise NotImplementedError(f"{operation} does not support exterior integrals (ds)")
+
+
+def _check_gauss(quadrature):
+    if quadrature is not None and not isinstance(quadrature, QGauss):
+        raise TypeError("Expected a QGauss rule")
+
+
 def _quadrature_size(forms, reference_space, quadrature):
+    _check_gauss(quadrature)
     if quadrature is not None:
-        if not isinstance(quadrature, QGauss):
-            raise TypeError("Expected a QGauss rule")
         return quadrature.n
 
     affine = reference_space.triangulation._handle.has_affine_cells()
@@ -316,48 +330,75 @@ def _native_integral_batches(prepared, rules_by_form, space):
 def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
     """Assemble a raw functional, vector or matrix with the selected mapping.
 
-    Automatic rules use polynomial degree bounds on affine cells. For
-    nonpolynomial forms the fallback is the highest element degree plus two.
-    Nonaffine polynomial forms use at least that many points and one order
-    beyond the affine rule. Pass QGauss(n) for explicit integration control.
+    Serial 2D scalar forms can include ds and ds(id). QGauss(n) applies to
+    both cells and faces. Automatic exterior rules are chosen per group,
+    using metadata, polynomial bounds or the highest element degree plus two.
     """
     _check_dimensions("assemble", form, mapping)
     mapping = _mapping_for_forms(form, mapping=mapping)
     bound = _bind(form, cache_dir, compiler)
-    prepared = bound.prepare()
     space = _reference_space(bound)
-    _check_spaces(prepared, space, allow_vector=True)
-    n = _quadrature_size((bound,), space, quadrature)
-    vector_space = bool(space.ufl_element().reference_value_shape)
-    kernel = _native_kernel(prepared, component_aware=vector_space)
-    prepared.validate_layout()
-    result = _native().assemble_form(space.dof_handler._handle, mapping, n, kernel)
-    return np.asarray(result) if prepared.pointwise.rank == 1 else result
+    rank = bound.lowered.rank
+    native = _native()
+    if hasattr(native, "_assemble_grouped_form"):
+        _check_gauss(quadrature)
+        prepared = (bound.prepare_groups(),)
+        rules = _integration_rules((bound,), space, quadrature)
+        volume, exterior = _native_integral_batches(prepared, rules, space)
+        result = native._assemble_grouped_form(
+            space.dof_handler._handle, mapping, rank, volume, exterior,
+        )
+    else:
+        _require_cell_integrals("assemble for this dimension pair", bound)
+        prepared = bound.prepare()
+        _check_spaces(prepared, space, allow_vector=True)
+        n = _quadrature_size((bound,), space, quadrature)
+        kernel = _native_kernel(
+            prepared, component_aware=bool(space.ufl_element().reference_value_shape),
+        )
+        prepared.validate_layout()
+        result = native.assemble_form(space.dof_handler._handle, mapping, n, kernel)
+    return np.asarray(result) if rank == 1 else result
 
 
 def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
-    """Jointly assemble the bilinear form and lifted right-hand side on one geometry."""
+    """Jointly assemble the full operator and lifted RHS on one geometry."""
     bcs = tuple(bcs)
     _check_dimensions("assemble_system", a, L, bcs, mapping)
     mapping = _mapping_for_forms(a, L, mapping=mapping)
-    bilinear, linear = (_bind(form, cache_dir, compiler) for form in (a, L))
-    if (bilinear.lowered.pointwise.rank, linear.lowered.pointwise.rank) != (2, 1):
+    forms = tuple(_bind(form, cache_dir, compiler) for form in (a, L))
+    if tuple(form.lowered.rank for form in forms) != (2, 1):
         raise ValueError("assemble_system expects a bilinear form and a linear form")
-    space = bilinear.test_space
-    prepared = bilinear.prepare(), linear.prepare()
-    for form in prepared:
-        _check_spaces(form, space, allow_vector=True)
-    constraints = _boundary_values(space, bcs, mapping)
-    n = _quadrature_size((bilinear, linear), space, quadrature)
-    a_kernel, L_kernel = (
-        _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
-        for form in prepared
-    )
-    for form in prepared:
-        form.validate_layout()
-    matrix, rhs, affine_constraints = _native().assemble_system(
-        space.dof_handler._handle, mapping, n, a_kernel, L_kernel, constraints
-    )
+    space = forms[0].test_space
+    native = _native()
+    if hasattr(native, "_assemble_grouped_system"):
+        _check_gauss(quadrature)
+        groups = tuple(form.prepare_groups() for form in forms)
+        rules = _integration_rules(forms, space, quadrature)
+        volume, exterior = _native_integral_batches(groups, rules, space)
+        conditions = _boundary_values(space, bcs, mapping)
+        for group in groups:
+            for prepared in group:
+                prepared.validate_layout()
+        matrix, rhs, affine_constraints = native._assemble_grouped_system(
+            space.dof_handler._handle, mapping, volume, exterior, conditions,
+        )
+    else:
+        _require_cell_integrals("assemble_system for this dimension pair", *forms)
+        prepared = tuple(form.prepare() for form in forms)
+        for form in prepared:
+            _check_spaces(form, space, allow_vector=True)
+        conditions = _boundary_values(space, bcs, mapping)
+        n = _quadrature_size(forms, space, quadrature)
+        a_kernel, L_kernel = (
+            _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
+            for form in prepared
+        )
+        for form in prepared:
+            form.validate_layout()
+        matrix, rhs, affine_constraints = native.assemble_system(
+            space.dof_handler._handle, mapping, n, a_kernel, L_kernel, conditions,
+        )
     space.validate_layout()
     return AssembledSystem._from_space(matrix, np.asarray(rhs), affine_constraints, space)
 
@@ -422,7 +463,8 @@ def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compil
     _check_dimensions(operation, form, constraints, mapping)
     mapping = _mapping_for_forms(form, mapping=constraints._mapping if mapping is None else mapping)
     bound = _bind(form, cache_dir, compiler)
-    if bound.lowered.pointwise.rank != rank:
+    _require_cell_integrals(operation, bound)
+    if bound.lowered.rank != rank:
         raise ValueError(f"Expected a rank-{rank} form")
     space = _reference_space(bound)
     prepared = bound.prepare()
@@ -461,6 +503,7 @@ def assemble_nonlinear_system(tangent, residual, constraints, *, mapping=None, q
         tangent, residual, mapping=constraints._mapping if mapping is None else mapping
     )
     tangent, residual = (_bind(form, cache_dir, compiler) for form in (tangent, residual))
+    _require_cell_integrals("assemble_nonlinear_system", tangent, residual)
     space = _reference_space(tangent)
     for bound in (tangent, residual):
         _check_spaces(bound.prepare(), space, allow_vector=True)

@@ -1634,6 +1634,42 @@ rank-one or rank-two UFL form, respectively. `assemble_system` applies
 closed constraints with joint matrix and right-hand-side assembly, including
 the lifting needed for nonzero boundary values.
 
+In serial 2D, scalar linear and bilinear forms can combine cell terms
+(`dx`) and exterior terms (`ds` and `ds(id)`). On each active exterior
+face, assembly adds untagged terms and terms matching the face's current
+boundary ID, including ID zero. An absent ID contributes zero. The
+integrand uses physical outward normals from the selected mapping. A
+Neumann flux contributes to the right-hand side. A Robin term can also
+contribute to the operator. Essential values are prescribed through
+`DirichletBC`, which participates in lifting the full operator.
+
+For a mesh with boundary IDs 0, 1 and 2, the following solves with
+Dirichlet data on 0, a Neumann load on 1, and a Robin operator term on 2.
+
+```python
+p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+a = (ufl.inner(ufl.grad(p), ufl.grad(v)) + p * v) * ufl.dx
+a += alpha * p * v * ufl.ds(2)
+L = f * v * ufl.dx + flux * v * ufl.ds(1)
+bc = d.DirichletBC(V, prescribed_value, 0)
+rule = d.QGauss(V.finite_element.degree + 1)
+system = d.assemble_system(a, L, bcs=[bc], quadrature=rule)
+report = d.solve(a == L, u, bcs=[bc], quadrature=rule)
+```
+
+With `quadrature=d.QGauss(n)`, each rule resolves on its integration
+entity. Under automatic selection, the volume terms in a system share a
+rule and each exterior group selects its own order. A group's
+`quadrature_degree` metadata takes precedence. Otherwise selection uses a
+polynomial degree bound on affine cells with a fallback of the highest
+element degree plus two for nonpolynomial forms. For nonaffine cells,
+the rule uses at least the fallback and increases the affine polynomial
+order by one. Interior facet integrals and exterior forms with vector
+arguments raise `ValueError`. Exterior forms passed to operator actions,
+nonlinear assembly or solve, or other dimension pairs raise
+`NotImplementedError`. Assembly validates the form domains, mapping and
+DoF layouts before integration.
+
 An `AssembledSystem` exposes its sparse `matrix`, NumPy `rhs` and native
 `constraints`. It can be unpacked as `A, b = system`. Use
 `A.vmult(values)` for the sparse matrix product. The equations retain the

@@ -4,7 +4,7 @@ from numbers import Integral
 from threading import Lock
 
 from .assembly import (
-    _bind, _integration_rules, _mapping_for_forms, _native_integral_batches, _reference_space,
+    _bind, _has_exterior_integrals, _integration_rules, _mapping_for_forms, _native_integral_batches, _reference_space,
 )
 from .dimensions import _check_dimensions
 from .model.objects import _native
@@ -32,10 +32,7 @@ class LocalAssembler:
         first = self._forms[0]
         self._space = _reference_space(first)
         self._geometry_only = self._ranks == (0,) and not first.lowered.coefficients
-        self._has_exterior = any(
-            g.pointwise.integral_type == "exterior_facet"
-            for f in self._forms for g in f.lowered.groups
-        )
+        self._has_exterior = any(_has_exterior_integrals(f) for f in self._forms)
         self._rules = _integration_rules(self._forms, self._space, quadrature)
         self._operands = tuple({
             id(operand): operand
