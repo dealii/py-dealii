@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from .binding import BoundForm, bind_form
+from .dimensions import _check_dimensions
 from .model import FunctionSpace
 from .model.objects import _native
 
@@ -35,6 +36,7 @@ class DirichletBC:
     boundary: int | str
 
     def __post_init__(self):
+        _check_dimensions("DirichletBC", self.space)
         if not isinstance(self.space, FunctionSpace):
             raise TypeError("DirichletBC expects a deal.II function space")
         shape = self.space.ufl_element().reference_value_shape
@@ -208,6 +210,7 @@ def assemble(form, *, quadrature=None, cache_dir=None, compiler="c++"):
     cells. Other integrands use two extra points per direction beyond the
     largest element degree. Pass QGauss(n) for explicit integration control.
     """
+    _check_dimensions("assemble", form)
     bound = _bind(form, cache_dir, compiler)
     prepared = bound.prepare()
     space = _reference_space(bound)
@@ -223,6 +226,8 @@ def assemble(form, *, quadrature=None, cache_dir=None, compiler="c++"):
 
 def assemble_system(a, L, bcs=(), *, quadrature=None, cache_dir=None, compiler="c++"):
     """Jointly assemble a bilinear form and the lifted linear right-hand side."""
+    bcs = tuple(bcs)
+    _check_dimensions("assemble_system", a, L, bcs)
     bilinear, linear = (_bind(form, cache_dir, compiler) for form in (a, L))
     if (bilinear.lowered.pointwise.rank, linear.lowered.pointwise.rank) != (2, 1):
         raise ValueError("assemble_system expects a bilinear form and a linear form")
@@ -258,6 +263,8 @@ def _boundary_values(space, bcs):
 
 def prepare_constraints(space, bcs=(), *, _mapping=None):
     """Prepare native state constraints u=C y+g for repeated assembly and updates."""
+    bcs = tuple(bcs)
+    _check_dimensions("prepare_constraints", space, bcs, _mapping)
     conditions = _boundary_values(space, bcs)
     mapping = _resolve_mapping(space.triangulation, _mapping)
     return _native().prepare_constraints(space.dof_handler._handle, mapping, conditions)
@@ -265,17 +272,21 @@ def prepare_constraints(space, bcs=(), *, _mapping=None):
 
 def apply_constraints(constraints, values):
     """Return a constrained copy of a state vector, including prescribed data."""
+    _check_dimensions("apply_constraints", constraints)
     return np.asarray(_native().apply_constraints(constraints, np.asarray(values).tolist()))
 
 
 def update_constraints(constraints, state, increment, step=1.0):
     """Return a lifted trial state using a homogeneous increment; preserve inputs."""
+    _check_dimensions("update_constraints", constraints)
     return np.asarray(_native().update_constraints(
         constraints, np.asarray(state).tolist(), np.asarray(increment).tolist(), step
     ))
 
 
 def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compiler, mapping):
+    operation = "assemble_residual" if rank == 1 else "assemble_tangent"
+    _check_dimensions(operation, form, constraints, mapping)
     bound = _bind(form, cache_dir, compiler)
     if bound.lowered.pointwise.rank != rank:
         raise ValueError(f"Expected a rank-{rank} form")
@@ -312,6 +323,7 @@ def assemble_nonlinear_system(tangent, residual, constraints, *, quadrature=None
     State coefficients must already satisfy the prescribed constraints. A common
     quadrature rule is used for both forms, including when selected automatically.
     """
+    _check_dimensions("assemble_nonlinear_system", tangent, residual, constraints)
     tangent, residual = (_bind(form, cache_dir, compiler) for form in (tangent, residual))
     space = _reference_space(tangent)
     for bound in (tangent, residual):

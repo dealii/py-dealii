@@ -4,6 +4,7 @@ import ufl
 from ufl.equation import Equation
 
 from .assembly import assemble_system
+from .dimensions import _check_dimensions
 from .model import Function
 from .model.objects import _native
 from .nonlinear import SolveReport
@@ -29,6 +30,8 @@ def solve(equation, u, bcs=(), *, quadrature=None, backend="umfpack",
     """
     if not isinstance(equation, Equation) or not isinstance(u, Function):
         raise TypeError("Expected a UFL equation and a deal.II Function")
+    bcs = tuple(bcs)
+    _check_dimensions("solve", equation, u, bcs, J)
     a, L = equation.lhs, equation.rhs
     if isinstance(a, ufl.Form) and isinstance(L, (int, float)) and L == 0:
         from .nonlinear.variational import solve_nonlinear

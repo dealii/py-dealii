@@ -9,6 +9,7 @@ from dealii_ufl.ir import PointwiseForm
 from dealii_ufl.jit import compile_kernel
 from dealii_ufl.jit.kernel import Kernel
 
+from ..dimensions import _check_dimensions
 from ..model import Constant, Function, FunctionSpace, Triangulation
 from ..model.objects import _Domain
 
@@ -110,6 +111,7 @@ def _check_space(space, triangulation, domain):
 
 def bind_form(form, *, cache_dir, compiler="c++"):
     """Lower a UFL form, check its native objects and compile its point kernel."""
+    _check_dimensions("bind_form", form)
     lowered = lower_form(form)
     domain = lowered.domain
     if not isinstance(domain, _Domain):

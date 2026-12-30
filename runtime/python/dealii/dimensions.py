@@ -1,0 +1,180 @@
+"""Pair selection for the public numerical runtime."""
+
+from dataclasses import dataclass
+from importlib import import_module
+from numbers import Integral
+import sys
+
+import ufl
+from ufl.corealg.traversal import traverse_unique_terminals
+from ufl.domain import AbstractDomain
+from ufl.equation import Equation
+
+
+_DEFAULT_PAIR = (2, 2)
+_NATIVE_EXPORTS = {"Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem"}
+
+_SHARED_EXPORTS = {
+    "QGauss": "assembly",
+    "AssembledSystem": "assembly",
+    "LinearSolveError": "linear",
+    "SolveReport": "nonlinear",
+    "NewtonSolveError": "nonlinear",
+    "InadmissibleStateError": "nonlinear",
+    "newton_solve": "nonlinear",
+    "BoundForm": "binding",
+    "PreparedForm": "binding",
+    "CoefficientSnapshot": "binding",
+}
+
+_SUBMODULE_OPERATIONS = {
+    "bind_form": "binding",
+    "prepare_constraints": "assembly",
+    "apply_constraints": "assembly",
+    "update_constraints": "assembly",
+    "assemble_residual": "assembly",
+    "assemble_tangent": "assembly",
+    "assemble_nonlinear_system": "assembly",
+    "solve_nonlinear": "nonlinear.variational",
+}
+
+_PLANNED_OPERATIONS = {
+    "TriangulationCell", "TriangulationFace",
+    "FEValues", "FEFaceValues", "FESubfaceValues",
+    "SystemAssembler", "LocalAssembler", "CellData", "SolutionTransfer", "write_vtu",
+}
+
+_NAMESPACES = {
+    "GridGenerator": {
+        "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
+        "hyper_ball",
+    },
+    "GridRefinement": {
+        "refine_and_coarsen_fixed_number", "refine_and_coarsen_fixed_fraction",
+    },
+    "KellyErrorEstimator": {"estimate"},
+}
+
+
+def _dimension_pairs(operand):
+    """Read pair metadata without invoking numerical work or importing native types."""
+    if isinstance(operand, AbstractDomain):
+        yield operand.topological_dimension, operand.geometric_dimension
+    elif isinstance(operand, ufl.Form):
+        for integral in operand.integrals():
+            yield from _dimension_pairs(integral.ufl_domain())
+            for terminal in traverse_unique_terminals(integral.integrand()):
+                for domain in terminal.ufl_domains():
+                    yield from _dimension_pairs(domain)
+    elif isinstance(operand, Equation):
+        yield from _dimension_pairs(operand.lhs)
+        yield from _dimension_pairs(operand.rhs)
+    elif isinstance(operand, (ufl.FunctionSpace, ufl.Coefficient, ufl.Constant)):
+        for domain in operand.ufl_domains():
+            yield from _dimension_pairs(domain)
+    elif isinstance(operand, (list, tuple)):
+        for entry in operand:
+            yield from _dimension_pairs(entry)
+    else:
+        dim = getattr(operand, "dim", None)
+        spacedim = getattr(operand, "spacedim", None)
+        if isinstance(dim, Integral) and isinstance(spacedim, Integral):
+            yield int(dim), int(spacedim)
+            return
+        # Layouts and bound forms carry their grid, and boundary conditions
+        # and coefficient snapshots carry their space.
+        for owner_name in ("triangulation", "space"):
+            owner = getattr(operand, owner_name, None)
+            if owner is not None:
+                yield from _dimension_pairs(owner)
+                return
+        native = sys.modules.get(f"{__package__}._native")
+        # These native handles gain their own pair metadata in dimension-
+        # parameterized registrations. The existing types are all (2, 2).
+        for name in ("FiniteElement", "AffineConstraints"):
+            native_type = getattr(native, name, None)
+            if native_type is not None and isinstance(operand, native_type):
+                yield _DEFAULT_PAIR
+                return
+
+
+def _check_dimensions(operation, *operands, expected=_DEFAULT_PAIR):
+    for operand in operands:
+        for actual in _dimension_pairs(operand):
+            if actual != expected:
+                raise ValueError(f"{operation} expects dimensions {expected}, got {actual}")
+
+
+def _lookup_operation(pair, name):
+    """Resolve the current runtime's operation, with one boundary for new pairs."""
+    if pair == _DEFAULT_PAIR:
+        submodule = _SUBMODULE_OPERATIONS.get(name)
+        module = import_module(f".{submodule}", __package__) if submodule else import_module(
+            __package__
+        )
+        return getattr(module, name, None)
+    return None
+
+
+def _unavailable(pair, operation):
+    def call(*args, **kwargs):
+        _check_dimensions(operation, *args, *kwargs.values(), expected=pair)
+        raise NotImplementedError(f"{operation} is unavailable for dimensions {pair}")
+
+    return call
+
+
+@dataclass(frozen=True, slots=True)
+class _OperationNamespace:
+    pair: tuple[int, int]
+    name: str
+
+    def __getattr__(self, name):
+        namespace = _lookup_operation(self.pair, self.name)
+        if namespace is not None and not name.startswith("_"):
+            operation = getattr(namespace, name, None)
+            if operation is not None:
+                return operation
+        if name in _NAMESPACES[self.name]:
+            return _unavailable(self.pair, f"{self.name}.{name}")
+        raise AttributeError(f"{self.name} has no operation {name!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class Dimensions:
+    """Select a deal.II runtime pair. The module-level shorthand is (2, 2)."""
+
+    dim: int
+    spacedim: int | None = None
+
+    def __post_init__(self):
+        spacedim = self.dim if self.spacedim is None else self.spacedim
+        for name, value in (("dim", self.dim), ("spacedim", spacedim)):
+            if isinstance(value, bool) or not isinstance(value, Integral):
+                raise TypeError(f"Dimensions {name} must be an integer")
+        pair = int(self.dim), int(spacedim)
+        if not 1 <= pair[0] <= pair[1] <= 3:
+            raise ValueError(f"Dimensions got {pair}, expected 1 <= dim <= spacedim <= 3")
+        object.__setattr__(self, "dim", pair[0])
+        object.__setattr__(self, "spacedim", pair[1])
+
+    def __getattr__(self, name):
+        if name in _SHARED_EXPORTS:
+            return getattr(import_module(f".{_SHARED_EXPORTS[name]}", __package__), name)
+        pair = self.dim, self.spacedim
+        if name in _NAMESPACES:
+            return _OperationNamespace(pair, name)
+        module_exports = import_module(__package__).__all__
+        if name != "Dimensions" and (
+            name in module_exports or name in _NATIVE_EXPORTS
+            or name in _SUBMODULE_OPERATIONS or name in _PLANNED_OPERATIONS
+        ):
+            operation = _lookup_operation(pair, name)
+            return operation if operation is not None else _unavailable(pair, name)
+        raise AttributeError(f"Dimensions has no operation {name!r}")
+
+    def __dir__(self):
+        names = set(import_module(__package__).__all__) - {"Dimensions"}
+        names.update(_SHARED_EXPORTS, _NATIVE_EXPORTS, _SUBMODULE_OPERATIONS,
+                     _PLANNED_OPERATIONS, _NAMESPACES)
+        return sorted(set(object.__dir__(self)) | names)

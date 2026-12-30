@@ -9,6 +9,8 @@ from threading import Lock
 import numpy as np
 import ufl
 
+from ..dimensions import _check_dimensions
+
 
 @dataclass(frozen=True)
 class _QElement(ufl.AbstractFiniteElement):
@@ -104,12 +106,14 @@ class GridGenerator:
     @staticmethod
     def subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False):
         """Generate a 2D quadrilateral grid between opposite corners p1 and p2."""
+        _check_dimensions("GridGenerator.subdivided_hyper_rectangle", tria)
         counts = GridGenerator._subdivision_counts(tria, repetitions)
         tria._handle.subdivided_hyper_rectangle(counts, p1, p2, colorize)
 
     @staticmethod
     def subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False):
         """Split each rectangle in a structured grid into two triangles."""
+        _check_dimensions("GridGenerator.subdivided_hyper_rectangle_with_simplices", tria)
         counts = GridGenerator._subdivision_counts(tria, repetitions)
         tria._handle.subdivided_hyper_rectangle_with_simplices(counts, p1, p2, colorize)
 
@@ -129,6 +133,7 @@ class DoFHandler:
     """Own a native DoF layout on a public Triangulation."""
 
     def __init__(self, triangulation):
+        _check_dimensions("DoFHandler", triangulation)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         self._triangulation = triangulation
@@ -147,6 +152,10 @@ class DoFHandler:
         return self._handle.layout_generation
 
     def distribute_dofs(self, element):
+        _check_dimensions(
+            "DoFHandler.distribute_dofs", element,
+            expected=(self.triangulation.dim, self.triangulation.spacedim),
+        )
         self._handle.distribute_dofs(element)
 
     def n_dofs(self):
@@ -161,6 +170,10 @@ class FunctionSpace(ufl.FunctionSpace):
     """
 
     def __init__(self, triangulation, element, degree_or_handler):
+        self._initialize(triangulation, element, degree_or_handler)
+
+    def _initialize(self, triangulation, element, degree_or_handler, *, vector=False):
+        _check_dimensions("FunctionSpace", triangulation, element, degree_or_handler)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         domain = triangulation.ufl_domain()
@@ -188,7 +201,7 @@ class FunctionSpace(ufl.FunctionSpace):
         self._triangulation_generation = triangulation.generation
         self._layout_generation = handler.layout_generation
         self._n_dofs = handler.n_dofs()
-        shape = () if element.n_components == 1 else (element.n_components,)
+        shape = (element.n_components,) if vector or element.n_components > 1 else ()
         super().__init__(domain, _QElement(element.degree, shape))
 
     @property
@@ -216,18 +229,33 @@ class FunctionSpace(ufl.FunctionSpace):
             raise ValueError("The function space is stale after DoF redistribution")
 
 
-def VectorFunctionSpace(triangulation, family, degree):
-    """Construct a continuous Q space for two displacement components."""
+def VectorFunctionSpace(triangulation, family, degree, *, components=None):
+    """Construct a Q space with one or two vector components, defaulting to spacedim."""
+    _check_dimensions("VectorFunctionSpace", triangulation)
     if not isinstance(triangulation, Triangulation):
         raise TypeError("Expected a dealii Triangulation")
+    if components is None:
+        components = triangulation.spacedim
+    if isinstance(components, bool) or not isinstance(components, Integral):
+        raise TypeError("VectorFunctionSpace components must be an integer")
+    components = int(components)
+    if components < 1:
+        raise ValueError("VectorFunctionSpace components must be positive")
+    if components not in (1, 2):
+        pair = triangulation.dim, triangulation.spacedim
+        raise NotImplementedError(
+            f"VectorFunctionSpace with {components} components is unavailable for dimensions {pair}"
+        )
     triangulation.ufl_domain()
     if family not in ("Q", "Lagrange"):
         raise ValueError(f"Unsupported quadrilateral finite element family {family!r}")
     native = _native()
-    element = native.FESystem(native.FE_Q(degree), triangulation.spacedim)
+    element = native.FESystem(native.FE_Q(degree), components)
     handler = DoFHandler(triangulation)
     handler.distribute_dofs(element)
-    return FunctionSpace(triangulation, element, handler)
+    space = FunctionSpace.__new__(FunctionSpace)
+    space._initialize(triangulation, element, handler, vector=True)
+    return space
 
 
 class Function(ufl.Coefficient):
@@ -238,6 +266,7 @@ class Function(ufl.Coefficient):
     """
 
     def __init__(self, space):
+        _check_dimensions("Function", space)
         super().__init__(space)
         self._values = np.zeros(space.n_dofs)
         self._generation = 0
@@ -259,6 +288,8 @@ class Function(ufl.Coefficient):
     def assign(self, source):
         """Copy values from a field in the same space or from a real array."""
         if isinstance(source, Function):
+            owner = self.function_space.triangulation
+            _check_dimensions("Function.assign", source, expected=(owner.dim, owner.spacedim))
             if source.function_space is not self.function_space:
                 raise ValueError("The source and destination spaces differ")
             _, source = source.snapshot()
@@ -302,6 +333,7 @@ class Constant(ufl.Constant):
     """A symbolic constant with assignable real values of fixed shape."""
 
     def __init__(self, triangulation, value):
+        _check_dimensions("Constant", triangulation)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         self._value = _real_array(value)
