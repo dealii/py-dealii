@@ -1,5 +1,5 @@
-# Runtime and notebook CI read this same pinned index reference.
-ARG BASE_IMAGE=ghcr.io/dealii/py-dealii-dependencies:9.8.0-scipy-1.17.1-issue89@sha256:68324eefacdfcb8e0b1cae0389218b4cd673ae2e2570dd83cbe29e15276e6cbe
+# Runtime, notebook and Pages CI read this same pinned index reference.
+ARG BASE_IMAGE=ghcr.io/dealii/py-dealii-dependencies:9.8.0-gmsh-4.12.1-issue195@sha256:028f976cf73b9c86347b0ddafa86fab8c63360b8cd41a7462076f51c785dd598
 FROM ${BASE_IMAGE} AS base
 
 FROM base AS wheels
@@ -29,7 +29,7 @@ FROM base AS installed
 ENV PYVISTA_JUPYTER_BACKEND=static
 RUN --network=none --mount=type=bind,from=wheels,source=/home/dealii/wheels,target=/wheels \
     uv pip install --offline --strict /wheels/*.whl && \
-    python -c "import dealii, dealii._native, dealii_ufl, PyDealII.Release, ufl, basix.ufl"
+    python -c "import dealii, dealii._native, dealii_ufl, PyDealII.Release, ufl, basix.ufl, gmsh"
 
 FROM scratch AS verified-notebooks
 

@@ -60,6 +60,38 @@ use `python -m pip install './runtime[scipy]'` with the same build options as
 the source installation below. This extra enables
 [`SparsityPattern.to_csr()`](reference/python.md#dof-sparsity-patterns).
 
+### Tagged meshes with Gmsh
+
+The notebook image provides the official Gmsh Python API 4.12.1 through the
+Ubuntu Noble `python3-gmsh` package. A fresh kernel can import `gmsh` and
+`dealii` in either order alongside `vtk` and `pyvista`. The wrapper and deal.II use
+the same Ubuntu `libgmsh.so.4.12` on AMD64 and ARM64. The image smoke test
+generates two tagged triangular meshes in each fresh kernel, writes ASCII
+MSH 4.1 files and renders the triangulations with Mesa OSMesa.
+
+For a separate Ubuntu Noble kernel that uses the distro Gmsh library,
+follow [Source installation](#source-installation) to install `py-dealii`
+in `.venv`. With `libgmsh-dev` already installed, expose the matching
+wrapper to this environment and register it with Jupyter.
+
+```sh
+gmsh_version=$(dpkg-query -W -f='${Version}' libgmsh-dev)
+sudo apt-get install "python3-gmsh=$gmsh_version" libosmesa6
+kernel_python=.venv/bin/python
+"$kernel_python" -m pip install 'ipykernel==7.4.0' 'vtk==9.5.2' 'pyvista==0.46.4'
+site_packages=$("$kernel_python" -c 'import site; print(site.getsitepackages()[0])')
+ln -s /usr/lib/python3/dist-packages/gmsh.py "$site_packages/gmsh.py"
+"$kernel_python" -c 'import gmsh, dealii, vtk, pyvista; print(gmsh.__version__)'
+"$kernel_python" -m ipykernel install --user --name py-dealii-gmsh
+```
+
+Select the `py-dealii-gmsh` kernel and set the headless rendering variables
+described above before importing VTK. If deal.II was built against a
+different Gmsh installation, use the Python wrapper from that installation.
+Gmsh and visualization remain optional for a source installation of
+`py-dealii` and the standalone UFL compiler.
+See the [official Gmsh Python API](https://gmsh.info/doc/texinfo/gmsh.html#Gmsh-API).
+
 ## Source installation
 
 Start from the repository root and install the standalone compiler in a
