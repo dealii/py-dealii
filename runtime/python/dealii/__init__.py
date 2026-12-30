@@ -3,6 +3,7 @@
 from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
 from .action import apply
 from .dimensions import Dimensions, _NATIVE_EXPORTS
+from .dof_tools import DoFTools
 from .linear import LinearSolveError, solve
 from .nonlinear import SolveReport
 from .model import (
@@ -16,6 +17,7 @@ __all__ = [
     "Dimensions",
     "DirichletBC",
     "DoFHandler",
+    "DoFTools",
     "Function",
     "FunctionSpace",
     "GridGenerator",

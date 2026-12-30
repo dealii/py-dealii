@@ -89,6 +89,30 @@ inactive parents. A cell's `faces()` returns its `TriangulationFace` handles
 in local order. For geometry, neighbor queries and a refinement-flag
 example, see the [adaptive contract](../adaptive-contract.md#public-surface).
 
+## DoF support points
+
+```text wrap
+d.DoFTools.map_dofs_to_support_points(dh, *, mapping=None)
+```
+
+Distribute the element on `dh` before calling this operation. The result is
+a read-only NumPy `float64` array with shape `(dh.n_dofs(), spacedim)`.
+Row `i` gives the physical position of global DoF `i`. Repeated components
+each have their own row, including when their coordinates coincide.
+The array owns a snapshot of the coordinates and remains valid after mesh
+changes, DoF redistribution, or deletion of the handler.
+
+The default is `dh.triangulation.get_default_mapping()`. Pass a compatible
+`mapping=` to override it for one call. In 2D the operation supports
+scalar Q1/Q2 and P1/P2, and repeated Q elements constructed with
+`FESystem`. It is also available as
+`d.Dimensions(2).DoFTools.map_dofs_to_support_points`.
+
+An empty or undistributed handler, a layout made stale by mesh changes,
+an element without primitive nodal support points, or an incompatible
+mapping raises `ValueError`. A non-handler or a non-mapping argument
+raises `TypeError`. Incomplete global index coverage raises `RuntimeError`.
+
 ## Fields and mutation
 
 ```text wrap
