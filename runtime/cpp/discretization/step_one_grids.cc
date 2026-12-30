@@ -1,0 +1,58 @@
+#include "native_types.h"
+
+#include <deal.II/base/numbers.h>
+#include <deal.II/base/point.h>
+#include <deal.II/grid/grid_generator.h>
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace py_dealii
+{
+  void
+  Mesh::hyper_cube(const double left, const double right, const bool colorize)
+  {
+    if (triangulation.n_cells() != 0)
+      throw std::invalid_argument("the triangulation must be empty");
+    if (!(left < right) || !std::isfinite(right - left))
+      throw std::invalid_argument("hyper_cube needs finite bounds with left < right");
+
+    ++mesh_generation;
+    dealii::GridGenerator::hyper_cube(triangulation, left, right, colorize);
+  }
+
+  void
+  Mesh::hyper_shell(const std::array<double, 2> &center,
+                   const double inner_radius,
+                   const double outer_radius,
+                   const unsigned int n_cells,
+                   const bool colorize)
+  {
+    if (triangulation.n_cells() != 0)
+      throw std::invalid_argument("the triangulation must be empty");
+    if (!(0. < inner_radius && inner_radius < outer_radius) ||
+        !std::isfinite(outer_radius) || inner_radius / outer_radius == 0.)
+      throw std::invalid_argument("hyper_shell needs finite radii with 0 < inner_radius < outer_radius");
+    for (const double coordinate : center)
+      if (!std::isfinite(coordinate - outer_radius) ||
+          !std::isfinite(coordinate + outer_radius) ||
+          coordinate - inner_radius == coordinate || coordinate + inner_radius == coordinate)
+        throw std::invalid_argument("hyper_shell needs a finite center with representable boundary points");
+
+    // deal.II stores two vertices per circumferential cell. Check that the
+    // native unsigned count and vertex-count multiplication are representable,
+    // including the native conversion from double when n_cells is zero.
+    constexpr auto max_cells = std::numeric_limits<unsigned int>::max() / 2;
+    const double count = n_cells > 0 ? n_cells :
+      std::ceil((2 * dealii::numbers::PI * (outer_radius + inner_radius) / 2) /
+                (outer_radius - inner_radius));
+    if (!(count >= 3 && count <= max_cells))
+      throw std::invalid_argument("hyper_shell cell count is outside the supported range");
+
+    ++mesh_generation;
+    dealii::GridGenerator::hyper_shell(triangulation,
+                                       dealii::Point<2>(center[0], center[1]),
+                                       inner_radius, outer_radius, n_cells, colorize);
+  }
+} // namespace py_dealii

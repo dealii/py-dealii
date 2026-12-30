@@ -49,7 +49,7 @@ _PLANNED_OPERATIONS = {
 _NAMESPACES = {
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
-        "hyper_ball",
+        "hyper_ball", "hyper_cube", "hyper_shell",
     },
     "GridRefinement": {
         "refine_and_coarsen_fixed_number", "refine_and_coarsen_fixed_fraction",
