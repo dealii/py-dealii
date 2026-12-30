@@ -882,13 +882,15 @@ write_vtu("solution.vtu", solution=u)
 ```
 
 `add_data_vector`, the named fields in `DataOut`, and `write_vtu` also
-accept real scalar and spatial vector UFL expressions without a measure.
+accept real UFL expressions without a measure. Results can be scalars,
+vectors with `spacedim` components, or square tensors of shape
+`(spacedim, spacedim)`.
 An expression can infer the handler from a referenced `Function`. Attach
 a handler or register a Function first for expressions made only of
 coordinates, constants or literals. Expression coefficients must be scalar
-runtime Functions on the same current DoF handler. Mixed layouts, vector
-coefficients, tensor results, trial or test arguments, and symbolic fields
-or constants without runtime values raise an error.
+or spatial vector runtime Functions on the same current DoF handler.
+Incompatible layouts, unsupported result shapes, trial or test arguments,
+and symbolic fields or constants without runtime values raise an error.
 
 ```python
 import ufl
@@ -910,6 +912,28 @@ exactly by the visualization basis. Each cell retains its own samples at
 shared coordinates, so a gradient jump appears as distinct traces. Spatial
 vectors use physical component order and one named array each. VTU pads
 two-component vectors with a zero third component.
+
+The following UFL expressions compute the deformation gradient and its
+in-plane determinant from a two-component displacement Function.
+
+```python
+displacement_space = d.VectorFunctionSpace(tria, "Q", 2)
+displacement = d.Function(displacement_space)
+F = ufl.Identity(2) + ufl.grad(displacement)
+J = ufl.det(F)
+out = d.DataOut(displacement=displacement, F=F, J=J)
+out.write_vtu("deformation.vtu")
+grid = out.to_pyvista()
+F_physical = grid.point_data["F"].reshape(-1, 3, 3)[:, :2, :2]
+```
+
+VTU and PyVista each expose a single named array with nine row-major
+components per tensor. A two-dimensional tensor occupies the upper-left
+block, with rows `[xx, xy, 0]`, `[yx, yy, 0]`, and `[0, 0, 0]`.
+The ordering preserves nonsymmetric tensors such as the deformation gradient
+and first Piola stress. Compute invariants from the intrinsic tensor in UFL.
+Padding is a visualization convention. For example, the undeformed state
+has `J = 1` even though the padded array is singular.
 
 `build_patches()` captures the current field values and mapped points.
 After a Function assignment, a Function edit or a Constant assignment, call
