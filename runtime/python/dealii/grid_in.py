@@ -79,3 +79,14 @@ class GridIn:
             _native()._read_msh(triangulation._handle, data)
         except ValueError as error:
             raise ValueError(f"{filename}: {error}") from error
+
+    def read_gmsh(self, model):
+        """Snapshot the current Gmsh model mesh into the attached triangulation."""
+        triangulation = self._triangulation
+        if triangulation is None:
+            raise ValueError("attach a triangulation before reading a mesh")
+        if triangulation.n_active_cells():
+            raise ValueError("the triangulation must be empty")
+        from ._gmsh import _read_gmsh
+
+        _read_gmsh(triangulation, model)

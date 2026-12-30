@@ -701,6 +701,76 @@ finally:
     gmsh.finalize()
 ```
 
+## Live Gmsh models
+
+```text wrap
+d.GridIn.read_gmsh(self, model)
+```
+
+Pass `gmsh.model` from the optional [official Gmsh Python wrapper](../installation.md#tagged-meshes-with-gmsh).
+It denotes the current model in the caller's initialized Gmsh session. The
+caller creates and synchronizes the geometry, assigns physical groups,
+generates the mesh and selects the current model before reading. The call
+works with constructor or explicit attachment to an empty serial
+`Dimensions(2, 2).Triangulation()`. It returns `None` and advances the
+triangulation's generation once. The result owns its mesh, default linear
+mapping and UFL domain.
+
+The adapter reads the model in memory without writing a file or changing
+the current model, mesh, options or session. The triangulation remains
+usable after the source model is removed or Gmsh is finalized. Use a fresh
+empty triangulation when rerunning the import cell. Serialize the call
+with any other activity that changes the Gmsh session.
+
+The mesh must have finite coordinates in the xy plane (`z = 0`) and contain
+a single family of linear triangles or convex linear quadrilaterals. P2 and
+Q2 fields work on the corresponding linear geometry. Node tags can be
+sparse or unordered. Numeric physical tags on meshed surfaces become
+material IDs, and those on meshed curves become boundary IDs where their
+segments coincide with exterior cell edges. A group can label several
+entities and retains its numeric tag when it has a name. Untagged cells and
+exterior edges get ID zero. Point elements and curve segments outside the
+exterior edge set contribute no boundary labels.
+
+A missing wrapper raises an import error, and an argument other than
+`gmsh.model` raises `TypeError`. An uninitialized session, missing model,
+missing 2D elements, unsupported geometry, or missing or incompatible
+attachment raises `ValueError`. Ambiguous physical groups on a meshed
+surface or exterior curve and conflicting tags on an exterior edge raise
+`ValueError`. Failed imports leave an empty target reusable.
+
+This standalone example owns its Gmsh session and finalizes it before
+creating the function space. In an existing notebook session, use just
+`reader.read_gmsh(gmsh.model)` on its generated current mesh.
+
+```python
+import dealii as d
+import gmsh
+
+s = d.Dimensions(2)
+tria = s.Triangulation()
+reader = s.GridIn(tria)
+
+if gmsh.isInitialized():
+    raise RuntimeError("Run this example in a fresh Gmsh session")
+gmsh.initialize(readConfigFiles=False)
+try:
+    gmsh.model.add("live-rectangle")
+    surface = gmsh.model.occ.addRectangle(0, 0, 0, 2, 1)
+    gmsh.model.occ.synchronize()
+    curves = [
+        tag for _, tag in gmsh.model.getBoundary([(2, surface)], oriented=False)
+    ]
+    gmsh.model.addPhysicalGroup(1, curves, 41)
+    gmsh.model.addPhysicalGroup(2, [surface], 73)
+    gmsh.model.mesh.generate(2)
+    reader.read_gmsh(gmsh.model)
+finally:
+    gmsh.finalize()
+
+V = s.FunctionSpace(tria, "Lagrange", 2)
+```
+
 ## Function output
 
 ```text wrap
