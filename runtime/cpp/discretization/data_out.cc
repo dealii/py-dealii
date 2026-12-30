@@ -214,7 +214,7 @@ namespace py_dealii
         module.def("_build_data_out_patches",
                    [](std::shared_ptr<typename Patches::Layout> layout,
                       std::shared_ptr<const typename Patches::Mapping> mapping,
-                      const FunctionFields &fields,
+                      const Fields &fields,
                       const unsigned int subdivisions) {
                      return std::make_unique<Patches>(
                        std::move(layout), std::move(mapping), fields, subdivisions);
