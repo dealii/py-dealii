@@ -1,6 +1,7 @@
 """Scalar Python callbacks on physical points, independent of the native mesh."""
 
-from functools import partial, update_wrapper
+from functools import partial, update_wrapper, wraps
+from operator import index
 
 import numpy as np
 
@@ -26,22 +27,80 @@ def _point_snapshot(points, spacedim):
     return snapshot
 
 
-def _scalar_output(values, shape):
+def _callback_output(values, shape, label="SpatialFunction callback result"):
     array = np.asarray(values)
     if array.shape != shape:
-        raise ValueError(f"SpatialFunction callback result must have shape {shape}, got {array.shape}")
-    return _real_snapshot(array, "SpatialFunction callback result")
+        raise ValueError(f"{label} must have shape {shape}, got {array.shape}")
+    return _real_snapshot(array, label)
 
 
 def _point_values(callback, points):
     values = np.empty(len(points), dtype=np.float64)
     for i, point in enumerate(points):
-        values[i] = _scalar_output(callback(point), ())
+        values[i] = _callback_output(callback(point), ())
     return values
 
 
+_DERIVATIVE_RANKS = {"gradient": 1, "hessian": 2}
+
+
+def _scalar_component(component):
+    if isinstance(component, (bool, np.bool_)):
+        raise TypeError("SpatialFunction derivative component must be an integer")
+    try:
+        component = index(component)
+    except TypeError as exc:
+        raise TypeError("SpatialFunction derivative component must be an integer") from exc
+    if component != 0:
+        raise ValueError("SpatialFunction derivative component must be 0")
+    return component
+
+
+def _checked_derivative(method, operation, rank, *, batched):
+    if batched:
+        @wraps(method)
+        def evaluate_batch(self, X, component=0):
+            component = _scalar_component(component)
+            points = _point_snapshot(X, self.spacedim)
+            shape = (len(points),) + (self.spacedim,) * rank
+            result = method(self, points, component=component)
+            return _callback_output(result, shape, f"SpatialFunction {operation} result")
+
+        return evaluate_batch
+
+    @wraps(method)
+    def evaluate(self, x, component=0):
+        component = _scalar_component(component)
+        array = np.asarray(x)
+        if array.shape != (self.spacedim,):
+            raise ValueError(
+                f"SpatialFunction {operation} point must have shape "
+                f"({self.spacedim},), got {array.shape}"
+            )
+        point = _real_snapshot(array, f"SpatialFunction {operation} point")
+        point.setflags(write=False)
+        result = method(self, point, component=component)
+        shape = (self.spacedim,) * rank
+        return _callback_output(result, shape, f"SpatialFunction {operation} result")
+
+    return evaluate
+
+
+def _missing_derivative(operation):
+    return NotImplementedError(f"SpatialFunction does not provide {operation}")
+
+
 class _SpatialFunction:
-    """Subclass and implement value, with optional batched value_list."""
+    """Subclass to provide values and optional physical derivatives on points or batches."""
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        # Check derivative overrides even when callers use the public methods directly.
+        for operation, rank in _DERIVATIVE_RANKS.items():
+            for name, batched in ((operation, False), (f"{operation}_list", True)):
+                if name in cls.__dict__:
+                    method = _checked_derivative(cls.__dict__[name], name, rank, batched=batched)
+                    setattr(cls, name, method)
 
     @property
     def dim(self):
@@ -59,6 +118,34 @@ class _SpatialFunction:
         """Evaluate one component at each row of X, in order."""
         points = _point_snapshot(X, self.spacedim)
         return _point_values(partial(self.value, component=component), points)
+
+    def gradient(self, x, component=0):
+        """Evaluate the physical gradient at one point, with shape (spacedim,)."""
+        raise _missing_derivative("gradient")
+
+    def hessian(self, x, component=0):
+        """Evaluate the physical Hessian at one point, with shape (spacedim, spacedim)."""
+        raise _missing_derivative("hessian")
+
+    def gradient_list(self, X, component=0):
+        """Evaluate physical gradients with shape (n, spacedim), in input order."""
+        return self._derivative_list(X, component, "gradient")
+
+    def hessian_list(self, X, component=0):
+        """Evaluate physical Hessians with shape (n, spacedim, spacedim), in input order."""
+        return self._derivative_list(X, component, "hessian")
+
+    def _derivative_list(self, X, component, operation):
+        component = _scalar_component(component)
+        points = _point_snapshot(X, self.spacedim)
+        derivative = getattr(self, operation)
+        if getattr(derivative, "__func__", None) is getattr(_SpatialFunction, operation):
+            raise _missing_derivative(operation)
+        shape = (len(points),) + (self.spacedim,) * _DERIVATIVE_RANKS[operation]
+        result = np.empty(shape, dtype=np.float64)
+        for i, point in enumerate(points):
+            result[i] = derivative(point, component=component)
+        return result
 
 
 _SPATIAL_FUNCTION_TYPES = {
@@ -82,7 +169,7 @@ class _Vectorized:
 
     def __call__(self, X):
         points = _point_snapshot(X, self.spacedim)
-        return _scalar_output(self.__wrapped__(points), (len(points),))
+        return _callback_output(self.__wrapped__(points), (len(points),))
 
 
 def vectorized(callback):
@@ -95,8 +182,8 @@ def _is_spatial_callback(value):
     return isinstance(value, _SpatialFunction) or callable(value)
 
 
-def _evaluate_scalar_callback(callback, points, *, context):
-    """Evaluate scalar data on physical points and return an owned float64 vector."""
+def _evaluate_scalar_callback(callback, points, *, context, operation="value"):
+    """Evaluate the requested operation on physical points as an owned float64 array."""
     if not _is_spatial_callback(callback):
         raise TypeError("SpatialFunction evaluation expects a Python callback")
 
@@ -104,10 +191,17 @@ def _evaluate_scalar_callback(callback, points, *, context):
         _check_dimensions(
             "SpatialFunction evaluation", callback, expected=(context.dim, context.spacedim)
         )
+    if operation in _DERIVATIVE_RANKS:
+        if not isinstance(callback, _SpatialFunction):
+            raise _missing_derivative(operation)
+        return getattr(callback, f"{operation}_list")(points, component=0)
+    if operation != "value":
+        raise ValueError(f"Unknown SpatialFunction operation {operation!r}")
+
     if isinstance(callback, _Vectorized):
         return callback(points)
 
     points = _point_snapshot(points, context.spacedim)
     if isinstance(callback, _SpatialFunction):
-        return _scalar_output(callback.value_list(points, component=0), (len(points),))
+        return _callback_output(callback.value_list(points, component=0), (len(points),))
     return _point_values(callback, points)

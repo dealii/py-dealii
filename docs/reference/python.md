@@ -440,6 +440,10 @@ shared triangulation.
 d.SpatialFunction()
 d.SpatialFunction.value(self, x, component=0)
 d.SpatialFunction.value_list(self, X, component=0)
+d.SpatialFunction.gradient(self, x, component=0)
+d.SpatialFunction.gradient_list(self, X, component=0)
+d.SpatialFunction.hessian(self, x, component=0)
+d.SpatialFunction.hessian_list(self, X, component=0)
 d.vectorized(callback)
 ```
 
@@ -494,6 +498,46 @@ raise `ValueError`. A contextual evaluator also rejects mismatched pairs
 with `ValueError` before invoking the callback. Exceptions from user code
 propagate unchanged. See the [callback evaluator contract](../spatial-function-contract.md)
 for runtime integrations.
+
+For an analytic scalar field, implement `gradient` and `hessian` for the
+physical Cartesian derivatives you need. The gradient has shape `(spacedim,)`
+and the Hessian has shape `(spacedim, spacedim)`. Hessian entry `[i, j]` is the
+mixed partial with respect to coordinate axes `i` and `j`. For an embedded
+context such as `d.Dimensions(2, 3)`, both derivatives use all three physical axes.
+
+```python
+class ExactSolution(s.SpatialFunction):
+    def value(self, x, component=0):
+        return 2*x[0]**2 + 3*x[0]*x[1] + 9*x[1]**2
+
+    def gradient(self, x, component=0):
+        return np.array([4*x[0] + 3*x[1], 3*x[0] + 18*x[1]])
+
+    def hessian(self, x, component=0):
+        return np.array([[4., 3.], [3., 18.]])
+
+exact = ExactSolution()
+gradient = exact.gradient([0.25, 0.5])
+hessians = exact.hessian_list([[0.25, 0.5], [0.5, 0.25]])
+```
+
+The inherited lists call their corresponding point method once per row.
+Override `gradient_list` or `hessian_list` to evaluate the entire batch in
+one call. The result shapes are `(n, spacedim)` and
+`(n, spacedim, spacedim)`, including single-point and empty batches.
+An override receives the empty batch, while the pointwise fallback makes
+zero point calls for an empty batch.
+
+Derivative methods accept only integer component `0`. A non-integer
+component raises `TypeError`, and another integer raises `ValueError`.
+Direct methods and the batch evaluator pass read-only, owned-coordinate
+snapshots to derivative implementations and return independent `float64`
+arrays. Coordinates and results follow the dtype, shape and finiteness
+checks above. A requested derivative without an implementation raises
+`NotImplementedError` naming the operation. Implementing only a batch
+method supplies that batch operation. Value-only data remain valid for
+consumers that request values. Evaluating a derivative uses the explicit
+implementation and works without a mesh or a JIT compiler.
 
 ## Cell data and mesh marking
 
