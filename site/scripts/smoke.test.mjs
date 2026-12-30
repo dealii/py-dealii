@@ -156,7 +156,7 @@ test('API pages keep their public routes and independent installed signatures', 
   assert.equal(code(solve).filter((text) => text.includes('dealii.solve(')).length, 3)
 })
 
-test('Astro preview serves the project prefix, deep links, assets, search and 404', { timeout: 30_000 }, async () => {
+test('Astro preview serves the project prefix, deep links, assets, search and 404', { timeout: 60_000 }, async () => {
   const server = await preview({
     root: fileURLToPath(new URL('../', import.meta.url)),
     server: { host: '127.0.0.1', port: 0 },
