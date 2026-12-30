@@ -3,6 +3,15 @@
 from dataclasses import dataclass
 
 
+def _is_supported_expression_shape(shape):
+    return (
+        type(shape) is tuple
+        and len(shape) <= 2
+        and all(type(extent) is int and extent > 0 for extent in shape)
+        and (len(shape) < 2 or shape[0] == shape[1])
+    )
+
+
 @dataclass(frozen=True)
 class Slot:
     """One value or physical derivative component of a field."""
@@ -69,7 +78,8 @@ class PointwiseExpression:
     """A physical expression with one scalar instruction per output component.
 
     Scalars have shape () and one output. Vectors have shape (n,) and n
-    outputs in UFL component order, including structural zeros.
+    outputs in UFL component order. Square matrices have shape (n, n)
+    and n*n outputs in row-major order. Outputs include structural zeros.
     """
 
     topological_dimension: int

@@ -3,7 +3,7 @@
 from itertools import count
 import math
 
-from dealii_ufl.ir import Expr, PointwiseExpression, PointwiseForm
+from dealii_ufl.ir import Expr, PointwiseExpression, PointwiseForm, _is_supported_expression_shape
 
 
 # Keep generated source independent of the Python and deal.II runtimes.
@@ -25,9 +25,7 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
     """
     if isinstance(form, PointwiseExpression):
         shape = form.output_shape
-        if type(shape) is not tuple or len(shape) > 1 or any(
-            type(extent) is not int or extent <= 0 for extent in shape
-        ):
+        if not _is_supported_expression_shape(shape):
             raise ValueError(f"Unsupported pointwise expression output shape {shape}")
         if len(form.outputs) != math.prod(shape):
             raise ValueError("Output count does not match the expression shape")

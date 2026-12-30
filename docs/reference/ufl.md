@@ -41,7 +41,7 @@ dealii_ufl.forms.lower_expression(expression, *, domain=None)
 ```
 
 `lower_expression` returns a `dealii_ufl.forms.LoweredExpression` for sampling
-a real scalar or vector UFL expression directly at physical points. It
+a real scalar, vector or square matrix UFL expression directly at physical points. It
 retains the mesh domain and the original `coefficients` and `constants`
 in UFL count order within each source. Supply `domain=` for a domain-free
 UFL expression such as `ufl.as_ufl(2)`, or to require a specific mesh.
@@ -59,17 +59,23 @@ samples for each point, repeating constant values in each sample row.
 
 `output_shape == ()` gives one scalar per point. A vector
 `output_shape == (n,)` gives `n` components in ascending UFL component
-order, including zeros. For `grad(u)` of a scalar field these components
-are the physical coordinate axes in ascending order, including for
-embedded meshes. The shape is independent of form rank. JIT calls return
-one tuple per sample, including for scalars. A C++ consumer receives
-the same components in a flat output array.
+order. For `grad(u)` of a scalar field these components are the physical
+coordinate axes in ascending order, including for embedded meshes.
+A square matrix with `output_shape == (n, n)` gives `n*n` components in
+row-major order. For a 2×2 matrix the order is `(xx, xy, yx, yy)`.
+Every shape retains all components, including structural zeros. Expressions
+have no test or trial slots. JIT calls return one flat tuple per sample,
+including for scalars. A C++ consumer receives the same flat output array.
+Visualization-specific padding belongs to the output adapter.
 
-The supported scalar operations and conditional predicates are shared
-with forms. Products, gradients of H¹ fields and coordinate-dependent
-piecewise expressions can be composed. `FormLoweringError` reports
-unsupported operators or shapes such as matrix outputs, free indices,
-trial or test arguments, integrals and foreign mesh domains.
+The supported scalar operations and conditional predicates are shared with
+forms. Coefficients remain scalar or vector H¹ fields with identity pullback.
+Use their values and first gradients along with constants and coordinates.
+UFL expands identity, tensor sums and products, contractions, transpose,
+determinant and inverse into scalar operations in the original UFL
+dimensions. `FormLoweringError` reports unsupported operators, unsupported
+output shapes such as rectangular matrices and higher-order tensors, free
+indices, trial or test arguments, integrals and foreign mesh domains.
 
 ```python
 from tempfile import TemporaryDirectory
@@ -91,6 +97,17 @@ with TemporaryDirectory() as cache:
         (-1.0, -6.0), (-2.0, -6.0)
     )
 ```
+
+For the [intrinsic 2D hyperelastic example](../tutorials/hyperelastic.md),
+lower `F = Identity(2) + grad(u)`, the first Piola stress
+`P = mu * F + (lam * ln(J) - mu) * inv(F).T`, and the Cauchy stress
+`dot(P, F.T) / J` directly as 2×2 expressions with scalar material constants
+`mu` and `lam`. Here `J = det(F)` is a scalar deformation determinant.
+The Newton tangent `K` is the bilinear form obtained by differentiating
+the residual. Its pointwise rows and columns correspond to test and
+trial slots, respectively. A standalone determinant kernel can return a
+negative value. In checked kernels, `ln(J)` requires positive `J` and
+`inv(F)` requires nonzero `J` when those operations are evaluated.
 
 ## Standalone C++ and SIMD
 
@@ -131,8 +148,9 @@ The compilation cache keys the structural expression, layout and toolchain.
 Both manifest layouts record `reference_cell`, `topological_dimension` and
 `geometric_dimension`. Cell integrals use version 3 with form rank and
 argument slots. Expressions use version 4 with `kind: "expression"` and
-`output_shape`. They share the v1 C ABI, with sample-major batch rows and
-the first failing active row reported as a one-based status. Different
+`output_shape`, for example `[]`, `[4]` or `[2, 2]`. They share the v1 C ABI,
+with sample-major batch rows and the first failing active row reported as
+a one-based status. Different
 shapes, dimensions or layout kinds get separate cache entries even when
 they generate identical C++. Updating numerical samples reuses the
 artifact. Python raises `FloatingPointError` on checked evaluation
