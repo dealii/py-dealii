@@ -124,6 +124,13 @@ if(BUILD_TESTING)
   )
   add_executable(test_reference_cells ../tests/discretization/reference_cells.cc)
   target_link_libraries(test_reference_cells PRIVATE dealii::dealii)
+  add_test(
+    NAME native_affine_constraints
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_affine_constraints_check.py"
+            "$<TARGET_FILE:test_reference_cells>"
+  )
   add_executable(test_reference_support_points ../tests/discretization/reference_support_points.cc)
   target_link_libraries(test_reference_support_points PRIVATE dealii::dealii)
   add_executable(test_reference_boundary_values ../tests/discretization/reference_boundary_values.cc)

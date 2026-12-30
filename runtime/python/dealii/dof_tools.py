@@ -1,11 +1,17 @@
 """Operations on distributed DoF layouts."""
 
+from .affine_constraints import _add_hanging_nodes
 from .dimensions import _check_dimensions
 from .model.objects import DoFHandler, _native
 
 
 class DoFTools:
     """Operations on a current DoF layout."""
+
+    @staticmethod
+    def make_hanging_node_constraints(dh, constraints):
+        """Add hanging-node relations for this layout to open constraints."""
+        _add_hanging_nodes(dh, constraints)
 
     @staticmethod
     def make_sparsity_pattern(dh, dsp=None):

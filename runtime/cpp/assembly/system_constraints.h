@@ -15,11 +15,14 @@ namespace py_dealii::assembly
   {
     using Mapping = dealii::Mapping<dim, spacedim>;
 
-    dealii::types::global_dof_index size;
+    dealii::types::global_dof_index size = 0;
     dealii::AffineConstraints<double> constraints;
     std::shared_ptr<Layout> layout;
     std::shared_ptr<const Mapping> mapping;
-    std::uint64_t generation;
+    std::uint64_t generation = 0;
+    BoundaryValueMap prescribed;
+    // deal.II considers an empty row set closed even before close() is called.
+    bool closed = false;
 
     static std::shared_ptr<LayoutConstraints>
     prepare(const std::shared_ptr<Layout> &layout,
@@ -36,14 +39,31 @@ namespace py_dealii::assembly
       result->mapping = mapping;
       result->generation = layout->layout_generation();
       result->constraints = make_boundary_constraints(dofs, *mapping, conditions);
+      result->closed = true;
       return result;
+    }
+
+    void validate_current_layout() const
+    {
+      if (!layout)
+        throw std::invalid_argument("populate the constraints with a DoF handler first");
+      layout->native();
+      if (layout->layout_generation() != generation)
+        throw std::invalid_argument("constraints refer to a stale DoF layout");
     }
 
     void validate() const
     {
-      layout->native();
-      if (layout->layout_generation() != generation)
-        throw std::invalid_argument("constraints refer to a stale DoF layout");
+      validate_current_layout();
+      if (!closed)
+        throw std::invalid_argument("close the constraints first");
+    }
+
+    void validate_for(const Layout &owner) const
+    {
+      validate();
+      if (&owner != layout.get())
+        throw std::invalid_argument("constraints belong to another DoF handler");
     }
 
     std::shared_ptr<LayoutConstraints> homogeneous() const
@@ -58,6 +78,7 @@ namespace py_dealii::assembly
       for (const auto &line : constraints.get_lines())
         result->constraints.set_inhomogeneity(line.index, 0.0);
       result->constraints.close();
+      result->closed = true;
       return result;
     }
   };

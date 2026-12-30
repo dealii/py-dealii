@@ -8,6 +8,7 @@ from ufl.core.expr import Expr
 
 from ._boundary_expression import CoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
+from .affine_constraints import _add_boundary_values, _check_boundary_population
 from .dimensions import _check_dimensions
 from .model.objects import DoFHandler, Function, _native, _real_scalar
 
@@ -46,8 +47,10 @@ class VectorTools:
     """Interpolate prescribed values on the current DoF layout."""
 
     @staticmethod
-    def interpolate_boundary_values(dh, boundary_id, value, *, mapping=None):
-        """Snapshot a scalar constant, coordinate expression or same-layout Function."""
+    def interpolate_boundary_values(dh, boundary_id, value, constraints=None, *, mapping=None):
+        """Return a read-only boundary snapshot or populate open affine constraints."""
+        if constraints is not None:
+            _check_boundary_population(dh, constraints)
         _check_dimensions("VectorTools.interpolate_boundary_values", dh, mapping)
         if not isinstance(dh, DoFHandler):
             raise TypeError("Expected a dealii DoFHandler")
@@ -82,4 +85,7 @@ class VectorTools:
             )
         result = _BoundaryValues(dh, values, mesh_generation, layout_generation)
         result._validate_layout(dh)
+        if constraints is not None:
+            _add_boundary_values(constraints, result)
+            return None
         return result
