@@ -9,6 +9,7 @@
 #include "assembly/affine_constraints_bindings.h"
 #include "assembly/matrix_tools_bindings.h"
 #include "assembly/boundary_values_bindings.h"
+#include "assembly/global_cell_integrals.h"
 #include "assembly/scalar_assembly.h"
 #include "assembly/sparse_matrix_bindings.h"
 #include "assembly/system_constraints.h"
@@ -275,20 +276,13 @@ namespace py_dealii::detail
     using FormResult = std::variant<double, std::vector<double>,
                                     std::shared_ptr<SparseOperator>>;
 
+    template <typename Evaluate>
     static FormResult
-    assemble_form(const std::shared_ptr<DofLayout> &layout,
-                  const Mapping &mapping,
-                  const unsigned int quadrature_order,
-                  const KernelForm &form)
+    assemble_raw(const std::shared_ptr<DofLayout> &layout,
+                 const unsigned int rank,
+                 Evaluate &&evaluate)
     {
       const auto &dofs = layout->native();
-      const auto &mesh = *layout->triangulation();
-      mesh.validate_mapping(mapping);
-      const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
-      const auto rank = form.layout.rank;
-      if (!form.component_aware && dofs.get_fe().n_components() != 1)
-        throw std::invalid_argument("scalar assembly requires a scalar finite element");
-      assembly::detail::validate_components(form.layout, dofs.get_fe().n_components());
       double integral = 0.0;
       Vector vector(rank == 1 ? dofs.n_dofs() : 0);
       std::shared_ptr<SparseOperator> matrix;
@@ -299,14 +293,10 @@ namespace py_dealii::detail
           matrix = std::make_shared<SparseOperator>(layout, empty, BoundaryTreatment::raw);
         }
 
-      dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
-                                CellKernel::cell_update_flags(form));
-      CellKernel evaluate(form, dofs);
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
-          values.reinit(cell);
-          const auto &cell_tensor = evaluate.assemble(values);
+          const auto &cell_tensor = evaluate(cell);
           if (rank == 0)
             integral += cell_tensor.functional;
           else
@@ -329,6 +319,49 @@ namespace py_dealii::detail
       return matrix;
     }
 
+    template <typename Evaluate>
+    static auto
+    assemble_joint(const std::shared_ptr<DofLayout> &layout,
+                   const std::shared_ptr<SystemConstraints> &constraints,
+                   Evaluate &&evaluate)
+    {
+      const auto &dofs = layout->native();
+      auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints);
+      Vector rhs(dofs.n_dofs());
+      std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
+      for (const auto &cell : dofs.active_cell_iterators())
+        {
+          const auto [local_matrix, local_rhs] = evaluate(cell);
+          cell->get_dof_indices(indices);
+          scatter_constrained(constraints->constraints, local_matrix.matrix, local_rhs.vector,
+                              indices, matrix->entries, rhs);
+        }
+      return std::make_tuple(matrix, to_list(rhs), constraints);
+    }
+
+    static FormResult
+    assemble_form(const std::shared_ptr<DofLayout> &layout,
+                  const Mapping &mapping,
+                  const unsigned int quadrature_order,
+                  const KernelForm &form)
+    {
+      const auto &dofs = layout->native();
+      const auto &mesh = *layout->triangulation();
+      mesh.validate_mapping(mapping);
+      const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
+      const auto rank = form.layout.rank;
+      if (!form.component_aware && dofs.get_fe().n_components() != 1)
+        throw std::invalid_argument("scalar assembly requires a scalar finite element");
+      assembly::detail::validate_components(form.layout, dofs.get_fe().n_components());
+      dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
+                                             CellKernel::cell_update_flags(form));
+      CellKernel evaluate(form, dofs);
+      return assemble_raw(layout, rank, [&](const auto &cell) -> const CellTensor & {
+        values.reinit(cell);
+        return evaluate.assemble(values);
+      });
+    }
+
     static auto
     assemble_system(const std::shared_ptr<DofLayout> &layout,
                     const std::shared_ptr<const Mapping> &mapping,
@@ -348,24 +381,52 @@ namespace py_dealii::detail
       const auto quadrature =
         checked_rule(layout->triangulation()->native_reference_cell(), quadrature_order);
       const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
-      auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints);
-      Vector rhs(dofs.n_dofs());
       CellKernel evaluate_matrix(bilinear, dofs);
       CellKernel evaluate_rhs(linear, dofs);
       dealii::FEValues<dim, spacedim> values(*mapping, dofs.get_fe(), quadrature,
         CellKernel::cell_update_flags(bilinear) | CellKernel::cell_update_flags(linear));
-      std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
-      for (const auto &cell : dofs.active_cell_iterators())
-        {
-          values.reinit(cell);
-          const auto &local_matrix = evaluate_matrix.assemble(values);
-          const auto &local_rhs = evaluate_rhs.assemble(values);
-          cell->get_dof_indices(indices);
-          scatter_constrained(constraints->constraints, local_matrix.matrix, local_rhs.vector,
-                              indices, matrix->entries, rhs);
-        }
-      return std::make_tuple(matrix, to_list(rhs), constraints);
+      return assemble_joint(layout, constraints, [&](const auto &cell) {
+        values.reinit(cell);
+        return std::pair<const CellTensor &, const CellTensor &>(
+          evaluate_matrix.assemble(values), evaluate_rhs.assemble(values));
+      });
     }
+
+    using GroupedIntegrals = GlobalCellIntegrals<dim, spacedim, KernelForm>;
+
+    static FormResult
+    assemble_grouped_form(const std::shared_ptr<DofLayout> &layout,
+                          const Mapping &mapping,
+                          const unsigned int rank,
+                          typename GroupedIntegrals::VolumeRules volume,
+                          typename GroupedIntegrals::ExteriorRules exterior)
+    {
+      if (rank > 2)
+        throw std::invalid_argument("assembly supports only ranks 0, 1 and 2");
+      const auto &dofs = layout->native();
+      layout->triangulation()->validate_mapping(mapping);
+      GroupedIntegrals evaluate(dofs, mapping, {rank}, std::move(volume), std::move(exterior));
+      return assemble_raw(layout, rank, [&](const auto &cell) -> const CellTensor & {
+        return evaluate.assemble(cell)[0];
+      });
+    }
+
+    static auto
+    assemble_grouped_system(const std::shared_ptr<DofLayout> &layout,
+                            const std::shared_ptr<const Mapping> &mapping,
+                            typename GroupedIntegrals::VolumeRules volume,
+                            typename GroupedIntegrals::ExteriorRules exterior,
+                            const BoundaryValues &conditions)
+    {
+      const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
+      GroupedIntegrals evaluate(layout->native(), *mapping, {2, 1},
+                                std::move(volume), std::move(exterior));
+      return assemble_joint(layout, constraints, [&](const auto &cell) {
+        const auto &tensors = evaluate.assemble(cell);
+        return std::pair<const CellTensor &, const CellTensor &>(tensors[0], tensors[1]);
+      });
+    }
+
     static void
     check_constraints(const DofLayout &layout, const SystemConstraints &constraints)
     {
@@ -688,6 +749,10 @@ namespace py_dealii::detail
                  "max_iterations"_a = 1000);
       if constexpr (dim == 2 && spacedim == 2)
         {
+          module.def("_assemble_grouped_form", &assemble_grouped_form, "layout"_a,
+                     "mapping"_a, "rank"_a, "volume"_a, "exterior"_a);
+          module.def("_assemble_grouped_system", &assemble_grouped_system, "layout"_a,
+                     "mapping"_a, "volume"_a, "exterior"_a, "bcs"_a);
           using LocalCellAssembly = LocalCellEvaluator<KernelForm>;
           nb::class_<LocalCellAssembly>(module, "_LocalCellAssembly")
             .def(nb::init<std::shared_ptr<DofLayout>, std::shared_ptr<const Mapping>,

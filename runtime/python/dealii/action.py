@@ -5,7 +5,7 @@ import ufl
 
 from .assembly import (
     QGauss, _bind, _check_spaces, _native_kernel, _quadrature_size, _resolve_mapping,
-    assemble_residual, prepare_constraints,
+    _require_cell_integrals, assemble_residual, prepare_constraints,
 )
 from .dimensions import _check_dimensions
 from .model import Function
@@ -55,6 +55,7 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     increment = Function(direction.function_space)
     increment.assign(constraints.homogeneous().distribute(direction.snapshot()[1].tolist()))
     bound = _bind(ufl.action(form, increment), cache_dir, "c++")
+    _require_cell_integrals(f"apply(method={method!r})", bound)
     prepared = bound.prepare()
     _check_spaces(prepared, space, allow_vector=True)
     n = _quadrature_size((bound,), space, quadrature)
