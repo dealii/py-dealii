@@ -1,6 +1,7 @@
 #include "triangulation_cells.h"
 
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 namespace py_dealii
@@ -23,6 +24,26 @@ namespace py_dealii
       return static_cast<unsigned int>(index);
     }
   } // namespace
+
+  std::vector<std::array<CellPoint, 2>>
+  active_face_segments(const Mesh &owner)
+  {
+    const auto &tria = owner.native();
+    std::vector<std::array<CellPoint, 2>> segments;
+    if (tria.n_levels() == 0)
+      return segments;
+    std::unordered_set<int> drawn;
+    for (const auto &cell : tria.active_cell_iterators())
+      for (const auto f : cell->face_indices())
+        {
+          const auto face = cell->face(f);
+          // The fine cells supply the subfaces at a hanging interface.
+          if (!face->has_children() && drawn.insert(face->index()).second)
+            segments.push_back({point_coordinates(face->vertex(0)),
+                                point_coordinates(face->vertex(1))});
+        }
+    return segments;
+  }
 
   void
   check_triangulation_generation(const Mesh &owner, const std::uint64_t generation)

@@ -105,6 +105,29 @@ class Triangulation:
         """Return a restartable traversal including inactive parent cells."""
         return self._handle.cells()
 
+    def plot(self, ax=None):
+        """Draw the active mesh in physical coordinates and return its Matplotlib axes."""
+        pair = self.dim, self.spacedim
+        if pair != (2, 2):
+            raise NotImplementedError(f"Triangulation.plot is unavailable for dimensions {pair}")
+        try:
+            from matplotlib.collections import LineCollection
+        except ModuleNotFoundError as error:
+            if error.name != "matplotlib":
+                raise
+            raise ImportError(
+                "Triangulation.plot requires Matplotlib. Install py-dealii[plot]."
+            ) from error
+
+        if ax is None:
+            from matplotlib import pyplot
+
+            _, ax = pyplot.subplots()
+        ax.add_collection(LineCollection(self._handle._active_face_segments()))
+        ax.autoscale_view()
+        ax.set_aspect("equal")
+        return ax
+
     def refine_global(self, steps):
         self._handle.refine_global(steps)
 

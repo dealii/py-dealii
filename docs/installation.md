@@ -28,6 +28,12 @@ before starting a container.
 
 ### Inline plots and headless rendering
 
+The notebook image includes Matplotlib. For a source installation, select
+the optional dependencies with `python -m pip install './runtime[plot]'`
+when installing the runtime. See the [triangulation plotting
+reference](reference/python.md#plotting-a-triangulation) for inline display
+and saving figures.
+
 The image supplies PyVista 0.46.4, VTK 9.5.2 and Mesa software rendering.
 The [Poisson notebook](../notebooks/Poisson.ipynb) ends with a plotting cell
 that solves a four-cell Q1 problem, checks the mapping between deal.II DoFs

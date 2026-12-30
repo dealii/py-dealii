@@ -29,6 +29,17 @@ from pathlib import Path
 import nbformat
 
 work = Path(os.environ["work"])
+start = nbformat.read("Start.ipynb", as_version=4)
+start.cells.append(nbformat.v4.new_code_cell(
+    '%matplotlib inline\n'
+    'import dealii as d\n'
+    'tria = d.Triangulation()\n'
+    'd.GridGenerator.subdivided_hyper_rectangle(tria, [2, 1], (0., 0.), (2., 1.))\n'
+    'ax = tria.plot()\n'
+    'assert len(ax.collections[0].get_segments()) == 7',
+    id="triangulation-plot-inline",
+))
+nbformat.write(start, work / "Start.ipynb")
 poisson = nbformat.read("Poisson.ipynb", as_version=4)
 poisson.cells.append(nbformat.v4.new_code_cell(
     'plot_grid.point_data["Solution u"][:] = 1.0\n'
@@ -42,7 +53,7 @@ poisson.cells.insert(0, nbformat.v4.new_code_cell(
 ))
 nbformat.write(poisson, work / "Poisson-vtk-first.ipynb")
 PY
-for notebook in Start.ipynb "$work/Poisson.ipynb" "$work/Poisson-vtk-first.ipynb"; do
+for notebook in "$work/Start.ipynb" "$work/Poisson.ipynb" "$work/Poisson-vtk-first.ipynb"; do
     jupyter nbconvert --execute --to notebook --ExecutePreprocessor.timeout=180 \
         --output="$work/checked-${notebook##*/}" "$notebook"
 done
@@ -61,7 +72,7 @@ from vtkmodules import vtkRenderingOpenGL2
 from vtkmodules.vtkRenderingCore import vtkRenderWindow
 
 
-def decode_png(cell):
+def decode_png(cell, expected_size=None):
     images = [
         "".join(output["data"]["image/png"])
         for output in cell["outputs"]
@@ -69,7 +80,9 @@ def decode_png(cell):
     ]
     assert len(images) == 1, f"Expected a single inline PNG in {cell['id']}"
     with Image.open(io.BytesIO(base64.b64decode(images[0], validate=True))) as image:
-        assert image.format == "PNG" and image.size == (600, 440)
+        assert image.format == "PNG"
+        if expected_size is not None:
+            assert image.size == expected_size
         pixels = np.asarray(image.convert("RGB"))
     assert np.unique(pixels.reshape(-1, 3), axis=0).shape[0] > 16
     return pixels
@@ -88,10 +101,12 @@ for notebook in ("Start", "Poisson", "Poisson-vtk-first"):
                 assert output["output_type"] != "error"
                 if output["output_type"] == "stream":
                     print("".join(output["text"]), end="")
-    if notebook.startswith("Poisson"):
-        cells = {cell["id"]: cell for cell in nb["cells"]}
-        solution = decode_png(cells["inline-plot-code"])
-        changed = decode_png(cells["inline-plot-reexecution"])
+    cells = {cell["id"]: cell for cell in nb["cells"]}
+    if notebook == "Start":
+        decode_png(cells["triangulation-plot-inline"])
+    else:
+        solution = decode_png(cells["inline-plot-code"], (600, 440))
+        changed = decode_png(cells["inline-plot-reexecution"], (600, 440))
         assert not np.array_equal(solution, changed), "The PNG did not respond to changed DoF values"
 PY
 CHECK

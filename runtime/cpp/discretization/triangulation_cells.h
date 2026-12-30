@@ -9,6 +9,9 @@ namespace py_dealii
   using NativeTriangulation = dealii::Triangulation<2>;
   using CellPoint = std::array<double, 2>;
 
+  std::vector<std::array<CellPoint, 2>>
+  active_face_segments(const Mesh &owner);
+
   void
   check_triangulation_generation(const Mesh &owner, std::uint64_t generation);
 

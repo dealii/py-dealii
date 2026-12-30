@@ -136,6 +136,7 @@ namespace py_dealii
       })
       .def("cells", [](std::shared_ptr<Mesh> owner) {
         return CellRange(std::move(owner), false);
-      });
+      })
+      .def("_active_face_segments", &active_face_segments);
   }
 } // namespace py_dealii

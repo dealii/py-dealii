@@ -49,7 +49,7 @@ jobs:
           uv venv --python /usr/bin/python3 .test-env
           source .test-env/bin/activate
           export CMAKE_BUILD_PARALLEL_LEVEL=2
-          uv pip install ./compiler ./runtime pytest nanobind==2.13.0 fenics-basix==0.12.0
+          uv pip install ./compiler './runtime[plot]' pytest nanobind==2.13.0 fenics-basix==0.12.0
 
           python -m pytest -q tests examples/hyperelastic/test_acceptance.py
 
