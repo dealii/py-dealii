@@ -130,6 +130,28 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
           const download = `${prefix}downloads/${prefixPath}`
           const response = await get(prefix + route)
           const page = [...elements(parse(await response.text()))]
+          const map = page.find((node) => node.tagName === 'tutorial-map')
+          assert.equal(attrs(map)['data-current'], id)
+          const mapNodes = [...elements(map)]
+          const row = (key) => mapNodes.find((node) => attrs(node)['data-entry'] === key)
+          const rowLink = (key) => [...elements(row(key))].find(({ tagName }) => tagName === 'a')
+          const summary = mapNodes.find((node) => attrs(node)['data-summary'] === id)
+          const summaryLinks = [...elements(summary)].filter(({ tagName }) => tagName === 'a')
+          assert.ok(!Object.hasOwn(attrs(summary), 'hidden'))
+          assert.equal(attrs(rowLink(id))['aria-current'], 'page')
+          assert.equal(attrs(rowLink(id)).href, prefix + route)
+          assert.deepEqual(mapNodes.filter((node) => node.tagName === 'button').map(text),
+            ['Tutorials · 91', 'Code Gallery · 32'])
+          const upstreamOnly = entries.find(({ id }) => id === 'step-4')
+          assert.equal(attrs(rowLink('step-4')).href, upstreamOnly.upstream.documentation)
+          assert.match(text(row('step-4')), /Upstream/)
+          assert.ok(summaryLinks.some((node) => attrs(node).href === port.upstream.documentation))
+          assert.ok(summaryLinks.some((node) => attrs(node).href ===
+            (port.upstream.program ?? port.upstream.source)))
+          if (id === 'MCMC-Laplace') {
+            assert.ok(summaryLinks.some((node) => attrs(node)['data-chapter'] === 'step-4'))
+          }
+          assert.equal(page.filter((node) => node.tagName === 'h1').length, 1)
           const cells = page.filter((node) => attrs(node)['data-notebook-cell'])
           assert.deepEqual(cells.map((node) => attrs(node)['data-notebook-cell']),
             ['intro', 'measure', 'interpretation', 'geometry'])
@@ -463,6 +485,18 @@ test('one committed percent script produces a checked chapter, downloads and the
   assert.match(article, /<pre>verified value 42/)
   assert.ok(article.includes(entry.upstream.documentation))
   assert.ok(article.includes(entry.upstream.program))
+  const map = [...elements(parse(article))].find(({ tagName }) => tagName === 'tutorial-map')
+  assert.equal(attrs(map)['data-current'], entry.id)
+  const mapNodes = [...elements(map)]
+  const summary = mapNodes.find((node) => attrs(node)['data-summary'] === entry.id)
+  assert.ok(text(summary).includes(entry.description))
+  const step22 = readCatalog(repository).entries.find(({ id }) => id === 'step-22')
+  const fallback = mapNodes.find((node) => attrs(node)['data-entry'] === step22.id)
+  assert.match(text(fallback), /Upstream/)
+  for (const section of [summary, fallback]) {
+    assert.ok([...elements(section)].some((node) => node.tagName === 'a' &&
+      attrs(node).href === step22.upstream.documentation))
+  }
   const downloads = path.join(dist, 'downloads', prefix)
   const zip = unzipSync(readFileSync(path.join(downloads, 'bundle.zip')))
   for (const file of ['step104.py', 'step104.ipynb', 'manifest.json']) {

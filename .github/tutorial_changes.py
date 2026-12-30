@@ -27,8 +27,10 @@ PUBLICATION_FILES = {
     "scripts/notebook_kernel.py",
     "scripts/notebook_reuse.py",
     "scripts/tutorial_catalog.py",
+    "site/astro.config.mjs",
     "site/catalog/pages.mjs",
     "site/catalog/schema.json",
+    "site/catalog/tutorial-map.mjs",
     "site/catalog/validate.mjs",
     "site/scripts/guides.mjs",
     "site/scripts/notebook-artifacts.mjs",
@@ -36,6 +38,10 @@ PUBLICATION_FILES = {
     "site/scripts/notebook-downloads.mjs",
     "site/scripts/notebook-site.mjs",
     "site/scripts/page-render-cache.mjs",
+    "site/src/components/TutorialMap.astro",
+    "site/src/components/TutorialPageTitle.astro",
+    "site/src/components/tutorial-map.ts",
+    "site/src/styles/site.css",
 }
 
 
