@@ -1,5 +1,8 @@
+#include "discretization/dof_cell_bindings.h"
 #include "discretization/dof_support_points.templates.h"
+#include "discretization/fe_values_bindings.h"
 #include "discretization/native_bindings.templates.h"
+#include "discretization/triangulation_cell_bindings.h"
 #include "kernel/assembly_bindings.h"
 
 #include <cmath>
@@ -10,7 +13,7 @@ namespace py_dealii
   register_pair_3_3(nb::module_ &module)
   {
     using Volume = TriangulationHandle<3, 3>;
-    auto triangulation = register_discretization<3, 3>(module).first;
+    auto [triangulation, handler] = register_discretization<3, 3>(module);
     triangulation
       .def("has_affine_cells", &Volume::has_affine_cells)
       .def("hyper_cube", [](Volume &grid, double left, double right, bool colorize) {
@@ -20,6 +23,9 @@ namespace py_dealii
                                         colorize);
       }, nb::arg("left") = 0.0, nb::arg("right") = 1.0, nb::kw_only(),
          nb::arg("colorize") = false);
+    register_triangulation_cells(module, triangulation);
+    register_dof_cells(module, handler);
+    register_fe_values<3>(module);
     register_dof_support_points<3, 3>(module);
     register_assembly_3_3(module);
   }

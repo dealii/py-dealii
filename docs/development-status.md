@@ -148,7 +148,7 @@ their dimension pair.
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Scalar and one- or two-component Q1/Q2 tested | Adaptive step-6 and T5 planned | Tested |
 | `(2, 2)` triangle | Geometry and explicit DoF layouts tested | Scalar Lagrange P1/P2 tested through the UFL runtime | T5 planned | P1/P2 physical slots tested |
 | `(2, 3)` quadrilateral | Parallelogram and sphere generation, global refinement and three-coordinate DoF support points tested | Scalar Q1/Q2, default three-component and explicit two-component Q1 tested | Surface measure and tangential gradients tested through cell assembly. Public evaluators and normals deferred | Scalar values and ambient gradient slots tested for quadrilaterals and triangles |
-| `(3, 3)` hexahedron | Cube and tensor grids, global refinement, boundary markers and nodal support points tested | Scalar Q1/Q2 and three-component Q1 tested | Native cell and face measures, normals and local ordering tested. Public evaluators deferred | Tested through the installed runtime |
+| `(3, 3)` hexahedron | Cube and tensor grids, global refinement, all-level geometry and DoF traversal, boundary markers and nodal support points tested | Scalar Q1/Q2 and three-component Q1 tested | Public cell FEValues, physical gradients and snapshots tested. Native face measures and normals tested | Tested through the installed runtime |
 
 | Pair and reference cell | Global cell assembly and constrained solve | FEValues and MatrixFree action | Nonlinear solve | Adaptive traversal, estimator, transfer and output |
 | --- | --- | --- | --- | --- |
@@ -158,7 +158,7 @@ their dimension pair.
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Tested for scalar and one- or two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
 | `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues supports scalar P1/P2 cell action. Native MatrixFree supports scalar P1/P2 cell action with simplex Gauss orders 1–4. See [triangle action verification](#triangle-action-verification). | Deferred | [Local refinement, face and subface traversal, hanging constraints, Kelly and P1/P2 transfer](triangle-amr.md). Coarsening deferred |
 | `(2, 3)` quadrilateral | Scalar cell assembly, constrained planar solve and closed-sphere reaction–diffusion convergence tested. Two- and three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
-| `(3, 3)` hexahedron | Scalar Q1 convergence and Q2 polynomial reproduction tested. Three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
+| `(3, 3)` hexahedron | Scalar Q1 convergence and Q2 polynomial reproduction tested. Three-component Q1 mass assembly tested. Manual constrained Q1 assembly and solve match the independent [Step-4 reference](../tests/reference/README.md) | Cell FEValues available for manual integration. Operator actions deferred | Deferred | Global refinement and all-level traversal tested |
 
 D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
 T1–T7 refer to the [Triangulation and GridGenerator tracker](https://github.com/dealii/py-dealii/issues/48).

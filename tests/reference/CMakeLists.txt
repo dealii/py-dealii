@@ -15,6 +15,9 @@ deal_ii_setup_target(step1_reference)
 add_executable(step2_reference step2/step2_reference.cc)
 deal_ii_setup_target(step2_reference)
 
+add_executable(step4_reference step4/step4_reference.cc)
+deal_ii_setup_target(step4_reference)
+
 add_executable(step6_reference step6/step6_reference.cc)
 deal_ii_setup_target(step6_reference)
 add_test(NAME reference_step6_compact COMMAND step6_reference --compact)
@@ -54,6 +57,9 @@ if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
   add_test(NAME reference_step2_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step2/check_tutorial.py"
             $<TARGET_FILE:step2_reference>)
+  add_test(NAME reference_step4_manual_runtime
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step4/check_manual.py"
+            $<TARGET_FILE:step4_reference>)
   add_test(NAME reference_step6_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../integration/step6_acceptance.py"
             --oracle $<TARGET_FILE:step6_reference>)

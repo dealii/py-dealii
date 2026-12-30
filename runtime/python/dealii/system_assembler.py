@@ -3,6 +3,7 @@
 import numpy as np
 
 from .assembly import AssembledSystem, prepare_constraints
+from .dimensions import _check_dimensions
 from .model import FunctionSpace
 from .model.objects import _native
 
@@ -37,6 +38,8 @@ class SystemAssembler:
         Strided inputs are converted to contiguous doubles. Supplied arrays
         can be reused or modified as soon as the call returns.
         """
+        tria = self._space.triangulation
+        _check_dimensions("SystemAssembler.add", cell, expected=(tria.dim, tria.spacedim))
         self._builder.add(cell, _local_array(matrix), _local_array(rhs))
 
     def finalize(self):

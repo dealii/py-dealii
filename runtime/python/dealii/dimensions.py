@@ -179,6 +179,8 @@ def _lookup_operation(pair, name):
         return getattr(_native_backend(pair), name, None)
     if name in _LINEAR_OPERATIONS and _native_backend(pair) is not None:
         return _in_dimensions(_python_operation(name), pair)
+    if name in {"FEValues", "SystemAssembler"} and hasattr(_native_backend(pair), f"_{name}"):
+        return _in_dimensions(_python_operation(name), pair)
     if name in {"DataOut", "write_vtu"} and hasattr(
         _native_backend(pair), "_build_data_out_patches"
     ):

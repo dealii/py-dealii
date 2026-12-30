@@ -5,6 +5,7 @@
 
 namespace py_dealii
 {
+  template <int dim>
   void register_fe_values(nanobind::module_ &module);
 }
 

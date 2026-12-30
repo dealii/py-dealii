@@ -7,9 +7,10 @@
 
 namespace py_dealii
 {
+  template <int dim>
   void
   register_triangulation_cells(nanobind::module_ &module,
-                               nanobind::class_<Mesh> &triangulation);
+                               nanobind::class_<TriangulationHandle<dim, dim>> &triangulation);
 } // namespace py_dealii
 
 #endif

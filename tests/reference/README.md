@@ -25,3 +25,11 @@ CTest runs the [step-1 Python script](../../examples/step1/step1.py) in a clean
 working directory and compares it with a direct deal.II trace. It checks SVG
 exports, active and marked cells for the full five-pass case, both boundary
 radii (absolute tolerance `2e-14`) and cell and iterator lifetime after refinement.
+
+With `PY_DEALII_REFERENCE_RUNTIME_TESTS=ON`, `reference_step4_manual_runtime`
+compares the Python manual and UFL systems with direct deal.II solves on the
+full Step-4 grids in 2D and 3D. The C++ reference uses Q1, `QGauss(2)`, boundary
+elimination and identity-preconditioned CG. The comparison matches every
+nodal value by physical coordinates within `2e-11`, checks a free residual
+below `2e-12`, and verifies the raw load sum and the separate `QGauss(3)`
+integral within `1e-12`.

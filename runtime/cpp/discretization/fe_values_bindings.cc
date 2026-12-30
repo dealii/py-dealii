@@ -24,8 +24,6 @@ namespace py_dealii
   namespace
   {
     using namespace dealii;
-    using Mapping = dealii::Mapping<2>;
-    using NativeValues = FEValuesBase<2>;
     using Array = nb::ndarray<nb::numpy, const double, nb::c_contig>;
     using LocalValues = nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig>;
 
@@ -63,20 +61,26 @@ namespace py_dealii
       *out++ = value;
     }
 
-    template <int rank>
+    template <int rank, int dim>
     void
-    write(double *&out, const Tensor<rank, 2> &tensor)
+    write(double *&out, const Tensor<rank, dim> &tensor)
     {
-      for (unsigned int d = 0; d < 2; ++d)
+      for (unsigned int d = 0; d < dim; ++d)
         write(out, tensor[d]);
     }
 
-    template <class Evaluator>
+    template <int dim, class Evaluator>
     class Values
     {
-      static constexpr bool volume = std::is_same_v<Evaluator, dealii::FEValues<2>>;
-      static constexpr bool subface = std::is_same_v<Evaluator, dealii::FESubfaceValues<2>>;
+      static constexpr bool volume = std::is_same_v<Evaluator, dealii::FEValues<dim>>;
+      static constexpr bool subface = std::is_same_v<Evaluator, dealii::FESubfaceValues<dim>>;
       using Entity = ReferenceCell<Evaluator::integral_dimension>;
+      using Mapping = dealii::Mapping<dim>;
+      using Element = dealii::FiniteElement<dim>;
+      using DofLayout = DofLayoutHandle<dim, dim>;
+      using NativeValues = FEValuesBase<dim>;
+      using TriangulationCell = TriangulationCellHandle<dim>;
+      using DoFCell = DoFCellHandle<dim>;
 
       template <auto getter, UpdateFlags flag>
       auto
@@ -104,7 +108,7 @@ namespace py_dealii
         , layout_generation(this->layout ? this->layout->layout_generation() : 0)
         , rule(quadrature)
         , flags(checked_flags(requested_flags, volume ? default_flags : face_default_flags))
-        , vector(vector.value_or(dynamic_cast<const FESystem<2> *>(this->element.get()) != nullptr))
+        , vector(vector.value_or(dynamic_cast<const FESystem<dim> *>(this->element.get()) != nullptr))
       {
         if (this->layout && this->layout->finite_element() != this->element)
           throw std::invalid_argument("the finite element does not match the DoF layout");
@@ -197,24 +201,25 @@ namespace py_dealii
         return element->n_dofs_per_cell();
       }
 
-      std::array<double, 2>
+      std::array<double, dim>
       quadrature_point(const std::int64_t q) const
       {
         check_access(update_quadrature_points);
         const auto &point = values->quadrature_point(checked_index(q, values->n_quadrature_points));
-        return {point[0], point[1]};
+        std::array<double, dim> result;
+        for (unsigned int axis = 0; axis < dim; ++axis)
+          result[axis] = point[axis];
+        return result;
       }
 
       Array
       quadrature_points() const
       {
         check_access(update_quadrature_points);
-        return snapshot({values->n_quadrature_points, 2}, [&](double *out) {
+        return snapshot({values->n_quadrature_points, dim}, [&](double *out) {
           for (const auto &point : values->get_quadrature_points())
-            {
-              write(out, point[0]);
-              write(out, point[1]);
-            }
+            for (unsigned int axis = 0; axis < dim; ++axis)
+              write(out, point[axis]);
         });
       }
 
@@ -251,7 +256,7 @@ namespace py_dealii
       normal_vectors() const
       {
         check_access(update_normal_vectors);
-        return snapshot({values->n_quadrature_points, 2}, [&](double *out) {
+        return snapshot({values->n_quadrature_points, dim}, [&](double *out) {
           for (const auto &normal : values->get_normal_vectors())
             write(out, normal);
         });
@@ -264,13 +269,16 @@ namespace py_dealii
         return shape_at<&NativeValues::shape_value_component, update_values>(i, q, component);
       }
 
-      std::array<double, 2>
+      std::array<double, dim>
       shape_grad(const std::int64_t i, const std::int64_t q,
                  const std::optional<std::int64_t> component) const
       {
         const auto grad =
           shape_at<&NativeValues::shape_grad_component, update_gradients>(i, q, component);
-        return {grad[0], grad[1]};
+        std::array<double, dim> result;
+        for (unsigned int axis = 0; axis < dim; ++axis)
+          result[axis] = grad[axis];
+        return result;
       }
 
       template <auto getter, UpdateFlags flag, unsigned int rank>
@@ -321,7 +329,7 @@ namespace py_dealii
                 view.get_function_values_from_local_dof_values(local, samples);
               for (const auto q : values->quadrature_point_indices())
                 {
-                  auto *entry = out + (q * n_components + c) * (gradients ? 2 : 1);
+                  auto *entry = out + (q * n_components + c) * (gradients ? dim : 1);
                   write(entry, samples[q]);
                 }
             }
@@ -361,7 +369,7 @@ namespace py_dealii
       {
         if (vector)
           shape.push_back(element->n_components());
-        shape.insert(shape.end(), rank, 2);
+        shape.insert(shape.end(), rank, dim);
       }
 
       std::shared_ptr<Mapping> mapping;
@@ -375,12 +383,17 @@ namespace py_dealii
       std::shared_ptr<TriangulationCell> cell;
       std::unique_ptr<Evaluator> values;
     };
-    template <class Evaluator>
+    template <int dim, class Evaluator>
     void
     bind_evaluator(nb::module_ &module, const char *name)
     {
       using namespace nb::literals;
-      using Bound = Values<Evaluator>;
+      using Bound = Values<dim, Evaluator>;
+      using Mapping = dealii::Mapping<dim>;
+      using Element = dealii::FiniteElement<dim>;
+      using DofLayout = DofLayoutHandle<dim, dim>;
+      using NativeValues = FEValuesBase<dim>;
+      using TriangulationCell = TriangulationCellHandle<dim>;
       nb::class_<Bound> cls(module, name);
       cls.def(nb::init<std::shared_ptr<Mapping>, std::shared_ptr<Element>, const QuadratureRule &,
                        unsigned int,
@@ -407,9 +420,9 @@ namespace py_dealii
                      nb::rv_policy::reference)
         .def("get_function_values", &Bound::template sample<update_values, double>, "u"_a,
              nb::rv_policy::reference)
-        .def("get_function_gradients", &Bound::template sample<update_gradients, Tensor<1, 2>>, "u"_a,
+        .def("get_function_gradients", &Bound::template sample<update_gradients, Tensor<1, dim>>, "u"_a,
              nb::rv_policy::reference);
-      if constexpr (std::is_same_v<Evaluator, dealii::FEValues<2>>)
+      if constexpr (std::is_same_v<Evaluator, dealii::FEValues<dim>>)
         cls.def("reinit", [](Bound &self, std::shared_ptr<TriangulationCell> cell) {
           self.reinit(std::move(cell));
         }, "cell"_a)
@@ -418,7 +431,7 @@ namespace py_dealii
       else
         {
           cls.def_prop_ro("normal_vectors", &Bound::normal_vectors, nb::rv_policy::reference);
-          if constexpr (std::is_same_v<Evaluator, dealii::FESubfaceValues<2>>)
+          if constexpr (std::is_same_v<Evaluator, dealii::FESubfaceValues<dim>>)
             cls.def("reinit", &Bound::reinit, "cell"_a, "face_no"_a, "subface_no"_a);
           else
             cls.def("reinit", [](Bound &self, std::shared_ptr<TriangulationCell> cell,
@@ -429,6 +442,7 @@ namespace py_dealii
     }
   } // namespace
 
+  template <int dim>
   void
   register_fe_values(nb::module_ &module)
   {
@@ -441,12 +455,18 @@ namespace py_dealii
     module.attr("update_hessians") = nb::int_(static_cast<unsigned int>(update_hessians));
     module.attr("_fe_values_default_flags") = nb::int_(static_cast<unsigned int>(default_flags));
 
-    module.attr("update_normal_vectors") = nb::int_(static_cast<unsigned int>(update_normal_vectors));
-    module.attr("_fe_face_values_default_flags") =
-      nb::int_(static_cast<unsigned int>(face_default_flags));
-
-    bind_evaluator<dealii::FEValues<2>>(module, "_FEValues");
-    bind_evaluator<dealii::FEFaceValues<2>>(module, "_FEFaceValues");
-    bind_evaluator<dealii::FESubfaceValues<2>>(module, "_FESubfaceValues");
+    bind_evaluator<dim, dealii::FEValues<dim>>(module, "_FEValues");
+    if constexpr (dim == 2)
+      {
+        module.attr("update_normal_vectors") =
+          nb::int_(static_cast<unsigned int>(update_normal_vectors));
+        module.attr("_fe_face_values_default_flags") =
+          nb::int_(static_cast<unsigned int>(face_default_flags));
+        bind_evaluator<2, dealii::FEFaceValues<2>>(module, "_FEFaceValues");
+        bind_evaluator<2, dealii::FESubfaceValues<2>>(module, "_FESubfaceValues");
+      }
   }
+
+  template void register_fe_values<2>(nb::module_ &);
+  template void register_fe_values<3>(nb::module_ &);
 } // namespace py_dealii

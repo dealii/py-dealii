@@ -5,8 +5,9 @@
 
 namespace py_dealii
 {
+  template <int dim>
   void
-  check_dof_generation(const DofLayout &layout, const std::uint64_t generation)
+  check_dof_generation(const DofLayoutHandle<dim, dim> &layout, const std::uint64_t generation)
   {
     layout.native();
     if (layout.layout_generation() != generation)
@@ -16,9 +17,10 @@ namespace py_dealii
 
   namespace
   {
-    NativeTriangulation::cell_iterator
-    geometric_cell(const DofLayout &layout,
-                   const NativeDoFHandler::cell_iterator &cell,
+    template <int dim>
+    typename dealii::Triangulation<dim>::cell_iterator
+    geometric_cell(const DofLayoutHandle<dim, dim> &layout,
+                   const typename dealii::DoFHandler<dim>::cell_iterator &cell,
                    const std::uint64_t generation)
     {
       check_dof_generation(layout, generation);
@@ -26,51 +28,63 @@ namespace py_dealii
     }
   } // namespace
 
-  DoFCell::DoFCell(std::shared_ptr<DofLayout> layout,
-                   const NativeDoFHandler::cell_iterator &cell,
-                   const std::uint64_t layout_generation)
-    : TriangulationCell(layout->triangulation(),
-                        geometric_cell(*layout, cell, layout_generation),
-                        layout->triangulation()->generation())
+  template <int dim>
+  DoFCellHandle<dim>::DoFCellHandle(std::shared_ptr<Layout> layout,
+                                    const Iterator &cell,
+                                    const std::uint64_t layout_generation)
+    : Geometry(layout->triangulation(),
+               geometric_cell(*layout, cell, layout_generation),
+               layout->triangulation()->generation())
     , layout(std::move(layout))
     , dof_cell(cell)
     , generation(layout_generation)
   {}
 
+  template <int dim>
   void
-  DoFCell::validate_layout() const
+  DoFCellHandle<dim>::validate_layout() const
   {
     check_dof_generation(*layout, generation);
   }
 
-  const std::shared_ptr<DofLayout> &
-  DoFCell::dof_handler() const
+  template <int dim>
+  const std::shared_ptr<DofLayoutHandle<dim, dim>> &
+  DoFCellHandle<dim>::dof_handler() const
   {
     validate_layout();
     return layout;
   }
 
-  const NativeDoFHandler::cell_iterator &
-  DoFCell::native_dof_cell() const
+  template <int dim>
+  const typename DoFCellHandle<dim>::Iterator &
+  DoFCellHandle<dim>::native_dof_cell() const
   {
-    native();
+    this->native();
     return dof_cell;
   }
 
-  TriangulationCell
-  DoFCell::triangulation_cell() const
+  template <int dim>
+  TriangulationCellHandle<dim>
+  DoFCellHandle<dim>::triangulation_cell() const
   {
-    native();
-    return static_cast<const TriangulationCell &>(*this);
+    this->native();
+    return static_cast<const Geometry &>(*this);
   }
 
+  template <int dim>
   std::vector<dealii::types::global_dof_index>
-  DoFCell::dof_indices() const
+  DoFCellHandle<dim>::dof_indices() const
   {
-    if (!native()->is_active())
+    if (!this->native()->is_active())
       throw std::invalid_argument("DoF indices require an active cell");
     std::vector<dealii::types::global_dof_index> indices(dof_cell->get_fe().n_dofs_per_cell());
     dof_cell->get_dof_indices(indices);
     return indices;
   }
+
+  template class DoFCellHandle<2>;
+  template class DoFCellHandle<3>;
+
+  template void check_dof_generation(const DofLayoutHandle<2, 2> &, std::uint64_t);
+  template void check_dof_generation(const DofLayoutHandle<3, 3> &, std::uint64_t);
 } // namespace py_dealii

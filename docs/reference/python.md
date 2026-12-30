@@ -119,9 +119,12 @@ The triangulation supplies `n_active_cells()`, `boundary_ids()` and
 `refine_global(steps)`, and its `dim`, `spacedim` and `generation`
 properties are read-only. `tria.active_cells()` and `tria.cells()` return
 restartable traversals of `TriangulationCell` handles. `cells()` includes
-inactive parents. A cell's `faces()` returns its `TriangulationFace` handles
-in local order. For geometry, neighbor queries and a refinement-flag
-example, see the [adaptive contract](../adaptive-contract.md#public-surface).
+inactive parents. These traversals and `DoFHandler.active_cells()` and
+`DoFHandler.cells()` are available for planar and hexahedral grids. A cell's
+`dim` and `spacedim` identify its context. In the planar runtime, a cell's
+`faces()` returns its `TriangulationFace` handles in local order. See the
+[adaptive contract](../adaptive-contract.md#public-surface) for neighbor
+queries and a refinement-flag example.
 
 Use `V.active_cells()` to traverse the current DoF layout. A `DoFCell` has the
 geometric interface of a `TriangulationCell`. `cell.triangulation_cell()`
@@ -232,7 +235,9 @@ raises `TypeError`. Incomplete global index coverage raises `RuntimeError`.
 d.FEValues(space_or_mapping, element_or_rule=None, quadrature=None, *, mapping=None, flags=None)
 ```
 
-Construct with `d.FEValues(V, rule)` or `d.FEValues(mapping, element, rule)`.
+Construct with `s.FEValues(V, rule)` or `s.FEValues(mapping, element, rule)`
+in `d.Dimensions(2)` or `d.Dimensions(3)`. The module shorthand
+`d.FEValues` selects the planar context.
 The first form uses `V.triangulation.get_default_mapping()` by default.
 Pass `mapping=` to override it for one evaluator. The explicit form can bind
 any compatible active cell. On a DoF cell its element must be the element
@@ -248,7 +253,8 @@ updates to the field.
 Both constructors accept standard, iterated and explicit
 [quadrature prescriptions](#quadrature-constraints-and-assembly).
 `reinit` resolves the rule on the active cell's reference entity. In
-`Dimensions(2)`, an explicit rule has points of shape `(q, 2)`. A wrong
+`Dimensions(2)` and `Dimensions(3)`, an explicit cell rule has points of
+shape `(q, 2)` and `(q, 3)`, respectively. A wrong
 point dimension or a tensor-product rule on a triangle raises `ValueError`
 at reinitialization. Passing an object that is not a prescription raises
 `TypeError` at construction.
@@ -264,7 +270,7 @@ NumPy results are read-only `float64` snapshots and can be kept across
 reinitialization, mesh changes and deletion of the evaluator. Here `q` is
 the actual quadrature size, `i` counts local DoFs, `c` counts components,
 and `s` is the physical coordinate dimension. With `QGauss(3)`, for
-example, `q` is seven on triangles and nine on quadrilaterals.
+example, `q` is seven on triangles, nine on quadrilaterals and 27 on hexahedra.
 
 | Quantity | Scalar shape | Vector shape |
 | --- | --- | --- |
@@ -1575,6 +1581,13 @@ builder.add(cell, matrix, rhs)
 builder.finalize()
 d.AssembledSystem(matrix, rhs, constraints)
 ```
+
+Manual cell assembly with `s.SystemAssembler(V, bcs=...)` is available in
+`d.Dimensions(2)` and `d.Dimensions(3)`. Iterate over `V.active_cells()`
+and pass each DoF cell with its local matrix and load to `builder.add`. The
+builder validates the dimension pair, handler and layout and applies the
+prepared constraints during native scatter. `finalize()` returns an
+`AssembledSystem` for `s.solve`.
 
 `QGauss(n)` requests a Gauss-type reference-cell rule. Quadrilaterals
 use `n` points per axis and triangles use the native simplex rule of order
