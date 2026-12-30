@@ -64,9 +64,12 @@ start.cells.append(nbformat.v4.new_code_cell(
 ))
 nbformat.write(start, work / "Start.ipynb")
 poisson = nbformat.read("Poisson.ipynb", as_version=4)
+for cell_id in ("inline-plot-code", "inline-plot-q2"):
+    cell = next(cell for cell in poisson.cells if cell.id == cell_id)
+    assert any(output.get("data", {}).get("image/png") for output in cell.outputs), cell_id
 poisson.cells.append(nbformat.v4.new_code_cell(
-    'plot_grid.point_data["Solution u"][:] = 0.0\n'
-    'render_field(plot_grid, "Solution u", clim=(0.0, 0.07))',
+    'u_q2.assign(np.zeros(u_q2.function_space.n_dofs))\n'
+    'display(u_q2.plot(**preview), include=["image/png"])',
     id="inline-plot-reexecution",
 ))
 nbformat.write(poisson, work / "Poisson.ipynb")
@@ -128,7 +131,8 @@ for notebook in ("Start", "Poisson", "Poisson-vtk-first"):
     if notebook == "Start":
         decode_png(cells["triangulation-plot-inline"])
     else:
-        solution = decode_png(cells["inline-plot-code"], (600, 440))
+        decode_png(cells["inline-plot-code"], (600, 440))
+        solution = decode_png(cells["inline-plot-q2"], (600, 440))
         changed = decode_png(cells["inline-plot-reexecution"], (600, 440))
         assert not np.array_equal(solution, changed), "The PNG did not respond to changed DoF values"
 PY
