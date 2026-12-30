@@ -4,11 +4,14 @@
 #include "action/scalar_action.h"
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/matrix_free/fe_evaluation.h>
 #include <deal.II/matrix_free/matrix_free.h>
 
+#include <type_traits>
+
 namespace py_dealii::action {
-/** Serial FE_Q or repeated-FE_Q directional action, with reusable geometry/constraint setup.
+/** Serial cell action for FE_Q, repeated FE_Q, or scalar P1/P2 triangles.
  *
  * prepare(evaluation, batch, active_lanes) runs after gather/evaluate and may
  * sample state separately using another FEEvaluation on data(). evaluate(q,
@@ -20,8 +23,7 @@ namespace py_dealii::action {
  *
  * The callbacks are native callable boundaries for a future compiled kernel
  * adapter. Nonzero status throws with batch/point context; discard output on
- * failure. This does not silently fall back: apply_scalar_action remains the
- * explicit FEValues alternative for unsupported elements or kernel interfaces.
+ * failure. Use apply_scalar_action to select the FEValues path explicitly.
  * Rebuild this object after changing mesh, mapping, DoFs or constraints.
  */
 template <int dim, int n_components, typename Slot> class MatrixFreeAction {
@@ -36,23 +38,30 @@ public:
       const assembly::BasicCellFormLayout<Slot> &form,
       const dealii::UpdateFlags coefficient_flags = dealii::update_default)
       : form_(form), size_(dofs.n_dofs()) {
-    assembly::detail::validate<dim>(form);
-    assembly::detail::validate_components(form, dofs.get_fe().n_components());
     const auto &fe = dofs.get_fe();
-    if (form.rank != 2 || !state_constraints.is_closed() ||
-        fe.n_components() != n_components || fe.n_base_elements() != 1 ||
+    if (fe.n_base_elements() != 1 ||
         dynamic_cast<const dealii::FE_Q<dim> *>(&fe.base_element(0)) == nullptr)
       throw std::invalid_argument(
-          "MatrixFree action requires copies of FE_Q, rank two and closed constraints; "
-          "use an explicit FEValues action for unsupported elements");
-    increments_.copy_from(state_constraints);
-    for (const auto &line : state_constraints.get_lines())
-      increments_.set_inhomogeneity(line.index, 0.0);
-    typename dealii::MatrixFree<dim, double>::AdditionalData options;
-    options.tasks_parallel_scheme =
-        dealii::MatrixFree<dim, double>::AdditionalData::none;
-    options.mapping_update_flags = dealii::update_JxW_values | coefficient_flags;
-    data_.reinit(mapping, dofs, increments_, quadrature, options);
+          "MatrixFree action with line quadrature requires copies of FE_Q");
+    initialize(dofs, mapping, quadrature, state_constraints, coefficient_flags);
+  }
+
+  template <int qdim,
+            std::enable_if_t<qdim == 2 && dim == 2 && n_components == 1, int> = 0>
+  MatrixFreeAction(
+      const dealii::DoFHandler<dim> &dofs, const dealii::Mapping<dim> &mapping,
+      const dealii::Quadrature<qdim> &quadrature,
+      const dealii::AffineConstraints<double> &state_constraints,
+      const assembly::BasicCellFormLayout<Slot> &form,
+      const dealii::UpdateFlags coefficient_flags = dealii::update_default)
+      : form_(form), size_(dofs.n_dofs()) {
+    const auto &fe = dofs.get_fe();
+    if (dynamic_cast<const dealii::FE_SimplexP<dim> *>(&fe) == nullptr ||
+        (fe.degree != 1 && fe.degree != 2) || quadrature.is_tensor_product())
+      throw std::invalid_argument(
+          "Triangle MatrixFree action requires scalar FE_SimplexP of degree 1 or 2 "
+          "and simplex quadrature");
+    initialize(dofs, mapping, quadrature, state_constraints, coefficient_flags);
   }
 
   const dealii::MatrixFree<dim, double> &data() const { return data_; }
@@ -126,6 +135,28 @@ public:
   }
 
 private:
+  template <int qdim>
+  void initialize(
+      const dealii::DoFHandler<dim> &dofs, const dealii::Mapping<dim> &mapping,
+      const dealii::Quadrature<qdim> &quadrature,
+      const dealii::AffineConstraints<double> &state_constraints,
+      const dealii::UpdateFlags coefficient_flags) {
+    assembly::detail::validate<dim>(form_);
+    assembly::detail::validate_components(form_, dofs.get_fe().n_components());
+    if (form_.rank != 2 || !state_constraints.is_closed() ||
+        dofs.get_fe().n_components() != n_components)
+      throw std::invalid_argument(
+          "MatrixFree action requires rank two, matching components and closed constraints");
+    increments_.copy_from(state_constraints);
+    for (const auto &line : state_constraints.get_lines())
+      increments_.set_inhomogeneity(line.index, 0.0);
+    typename dealii::MatrixFree<dim, double>::AdditionalData options;
+    options.tasks_parallel_scheme =
+        dealii::MatrixFree<dim, double>::AdditionalData::none;
+    options.mapping_update_flags = dealii::update_JxW_values | coefficient_flags;
+    data_.reinit(mapping, dofs, increments_, quadrature, options);
+  }
+
   static unsigned int component(const assembly::BasisSlot &slot) {
     return slot.component;
   }

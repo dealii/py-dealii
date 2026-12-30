@@ -11,3 +11,7 @@ add_executable(vector_action_test vector_action.cc)
 target_include_directories(vector_action_test PRIVATE ../../runtime/cpp)
 deal_ii_setup_target(vector_action_test)
 add_test(NAME action_vector COMMAND vector_action_test)
+
+add_executable(triangle_action_test triangle_action.cc)
+deal_ii_setup_target(triangle_action_test)
+add_test(NAME action_triangle COMMAND triangle_action_test)

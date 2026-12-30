@@ -1,6 +1,6 @@
 // Included in the pair-specific assembly bindings to share its checked kernel loader,
-// layout and constraint types. Scalar and two-component 2D Q spaces share the
-// batch ABI, with component-aware slots for both state and direction.
+// layout and constraint types. Triangle P1/P2 and quadrilateral Q1/Q2 spaces
+// share the batch ABI, with component-aware slots for state and direction.
 template <int n_components>
 static std::vector<double>
 apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
@@ -17,7 +17,6 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
       direction_index >= form.coefficients.size())
     throw std::invalid_argument("MatrixFree adapter requires a compatible directional residual");
   assembly::detail::validate_components(form.layout, n_components);
-  const auto quadrature = checked_rule(dealii::ReferenceCells::Line, n);
   const auto batch_kernel = form.batch();
   CellFormLayout action_layout = form.layout;
   action_layout.rank = 2;
@@ -43,8 +42,17 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
   if (action_layout.trial_slots.empty())
     throw std::invalid_argument("directional residual has no direction inputs");
   using Action = action::MatrixFreeAction<dim, n_components, BasisSlot>;
-  Action op(dofs, mapping, quadrature, constraints.constraints,
-            action_layout, form.flags);
+  const auto op = [&]() {
+    if constexpr (n_components == 1)
+      {
+        const auto cell = layout.triangulation()->native_reference_cell();
+        if (cell == dealii::ReferenceCells::Triangle)
+          return Action(dofs, mapping, checked_rule(cell, n),
+                        constraints.constraints, action_layout, form.flags);
+      }
+    return Action(dofs, mapping, checked_rule(dealii::ReferenceCells::Line, n),
+                  constraints.constraints, action_layout, form.flags);
+  }();
   using Evaluation = typename Action::Evaluation;
   using Number = typename Action::Number;
   std::vector<Vector> fields;
@@ -135,10 +143,14 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
                   const std::vector<double> &source)
 {
   const auto &mesh = *layout.triangulation();
-  if (!mesh.native_reference_cell().is_hyper_cube())
-    throw std::invalid_argument("MatrixFree action requires quadrilateral cells");
+  const auto cell = mesh.native_reference_cell();
+  const auto components = layout.native().get_fe().n_components();
+  if (cell == dealii::ReferenceCells::Triangle && components != 1)
+    throw std::invalid_argument("Triangle MatrixFree action requires a scalar P1/P2 space");
+  if (!cell.is_hyper_cube() && cell != dealii::ReferenceCells::Triangle)
+    throw std::invalid_argument("MatrixFree action requires triangles or quadrilaterals");
   mesh.validate_mapping(mapping);
-  switch (layout.native().get_fe().n_components())
+  switch (components)
     {
       case 1:
         return apply_matrix_free_components<1>(layout, mapping, n, form,

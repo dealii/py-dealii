@@ -1,4 +1,4 @@
-"""Three real compiler/runtime paths for scalar and vector directional operators."""
+"""Three compiler/runtime paths for scalar and vector directional operators."""
 
 import dealii as d
 import numpy as np
@@ -7,6 +7,50 @@ import ufl
 
 from dealii.assembly import prepare_constraints
 from dealii._native import KernelDomainError
+
+
+@pytest.mark.parametrize("method", ["fe_values", "matrix_free"])
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("subdivisions", [1, 3])
+def test_triangle_action_matches_assembled(tmp_path, method, degree, subdivisions):
+    # Two or six cells exercise a partial batch on four-lane builds.
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle_with_simplices(
+        mesh, [subdivisions, 1], (0., 0.), (2.3, 0.8), colorize=True
+    )
+    space = d.FunctionSpace(mesh, "P", degree)
+    v, p = ufl.TestFunction(space), ufl.TrialFunction(space)
+    x = ufl.SpatialCoordinate(mesh)
+    state, direction = d.Function(space), d.Function(space)
+    scale = d.Constant(mesh, 1.3)
+    form = ((scale + state**2 + x[0])*v*p + 3*v*p.dx(0)
+            - 5*v.dx(1)*p + (7 + state.dx(0))*v.dx(0)*p.dx(1))*ufl.dx
+    rng = np.random.default_rng(815)
+    direction_values = rng.normal(size=space.n_dofs)
+    direction.assign(direction_values)
+    bcs = [d.DirichletBC(space, 4.2, 0)]
+    constraints = prepare_constraints(space, bcs)
+    fixed = np.array([constraints.is_constrained(i) for i in range(space.n_dofs)])
+    assert fixed.any() and (~fixed).any()
+    increment = constraints.homogeneous().distribute(direction_values.tolist())
+    options = dict(cache_dir=tmp_path)
+    if subdivisions == 3:
+        options.update(mapping=mesh.get_default_mapping(), quadrature=d.QGauss(degree + 2))
+    previous = None
+    for update in range(2):
+        state_values = np.asarray(constraints.distribute(rng.normal(size=space.n_dofs).tolist()))
+        state.assign(state_values)
+        scale.assign(1.3 + update)
+        actual = d.apply(form, direction, bcs, method=method, **options)
+        expected = np.asarray(d.assemble(form, **options).vmult(increment))
+        expected[fixed] = 0
+        np.testing.assert_allclose(actual, expected, rtol=1e-11, atol=1e-11)
+        np.testing.assert_array_equal(actual[fixed], 0)
+        np.testing.assert_array_equal(direction.snapshot()[1], direction_values)
+        np.testing.assert_array_equal(state.snapshot()[1], state_values)
+        if previous is not None:
+            assert np.linalg.norm(actual - previous) > 1e-5
+        previous = actual
 
 
 @pytest.mark.parametrize("degree", [1, 2])

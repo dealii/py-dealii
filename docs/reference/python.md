@@ -1990,8 +1990,10 @@ d.apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadratu
 ```
 
 `apply` evaluates the action of a bilinear form on a compatible
-`Function` increment on quadrilaterals without constructing a global matrix.
-Both paths use the selected map. Use the default
+`Function` increment without constructing a global matrix. Both paths support
+serial scalar P1/P2 triangle cell forms and scalar or one- or two-component
+Q1/Q2 quadrilateral cell forms. For triangles, `QGauss(n)` resolves to the
+native simplex rule of order `n`. Both paths use the selected map. Use the default
 `method="matrix_free"` for deal.II MatrixFree evaluation or
 `method="fe_values"` for a directly integrated directional residual. Both
 use homogeneous constraints for the increment, including when the supplied

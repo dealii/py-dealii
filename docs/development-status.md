@@ -156,9 +156,28 @@ their dimension pair.
 | `(1, 2)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Two-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 | `(1, 3)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Tested for scalar and one- or two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
-| `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues action and MatrixFree deferred | Deferred | [Local refinement, face and subface traversal, hanging constraints, Kelly and P1/P2 transfer](triangle-amr.md). Coarsening deferred |
+| `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues: scalar P1/P2 cell action. MatrixFree: native scalar P1/P2 cell action. See [triangle action verification](#triangle-action-verification). | Deferred | [Local refinement, face and subface traversal, hanging constraints, Kelly and P1/P2 transfer](triangle-amr.md). Coarsening deferred |
 | `(2, 3)` quadrilateral | Scalar cell assembly, constrained planar solve and closed-sphere reaction–diffusion convergence tested. Two- and three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 | `(3, 3)` hexahedron | Scalar Q1 convergence and Q2 polynomial reproduction tested. Three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 
 D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
 T1–T7 refer to the [Triangulation and GridGenerator tracker](https://github.com/dealii/py-dealii/issues/48).
+
+### Triangle action verification
+
+The [operator action tests](../tests/integration/test_operator_action.py)
+compare FEValues directional integration and native MatrixFree independently
+against the assembled product on free DoFs. They exercise P1 and P2 with the
+default linear simplex mapping, nonzero Dirichlet data, a spatially varying
+nonsymmetric form, and updated field and constant coefficients. The comparisons
+use absolute and relative tolerances of `1e-11`, with exactly zero constrained
+entries.
+
+The [standalone C++ check](../tests/action/triangle_action.cc) compares
+MatrixFree and FEValues physical points, JxW, basis values and gradients with
+the same `QGaussSimplex<2>` and `MappingFE<2>`. It checks affine constraint
+gather and scatter against a separately assembled matrix, including partially
+filled batches on SIMD builds. Both checks run in the
+[deal.II 9.8.0 runtime workflow](../.github/workflows/runtime.yml). This
+coverage is for serial scalar cell actions. Facet forms are rejected, and
+triangle vector spaces and distributed actions are outside this coverage.
