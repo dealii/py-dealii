@@ -126,3 +126,35 @@ integrals, mixed spaces and portable native-library distribution also remain
 outside this demonstration.
 
 The example checks equilibrium and finite-difference variations at quadrature points. Positivity between quadrature points, mesh-convergence of reactions, and direct performance comparisons with handwritten deal.II residuals are separate investigations. A release decision also requires a licensing review and an agreed distribution policy for native libraries.
+
+## Dimension capabilities
+
+The [dimension context API](dimensions-contract.md) is proposed. D1 and D2
+add the facade and parameterized registration while preserving the tested
+`(2, 2)` module shorthand. D4–D7 add pairs incrementally and D8 records
+installed evidence. The two `(2, 2)` cell families share a context.
+Planned and deferred runtime operations are unavailable at this baseline.
+UFL facet forms remain deferred for all rows.
+
+| Pair and reference cell | Grid and DoF layout | Field spaces | Public FEValues and facets | Standalone UFL and JIT for H¹ cell forms |
+| --- | --- | --- | --- | --- |
+| `(1, 1)` interval | D4 planned | D4 scalar and singleton vector planned | D4 checks endpoints | D3 planned |
+| `(1, 2)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | D3 gates until D7 |
+| `(1, 3)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | D3 gates until D7 |
+| `(2, 2)` quadrilateral | Tested on the prototype API, T1 migrates to Triangulation | Scalar and two-component Q1/Q2 tested | Adaptive step-6 and T5 planned | Tested |
+| `(2, 2)` triangle | T1 and T3 planned | T3–T5 P1/P2 scalar planned | T5 planned | T2 planned |
+| `(2, 3)` quadrilateral | D6 planned | D6 scalar, ambient vector and explicit component count planned | D6 checks surface geometry and normals | D3 gates until D6 |
+| `(3, 3)` hexahedron | D5 planned | D5 scalar and three-component vector planned | D5 checks face geometry | Tested with compiler only |
+
+| Pair and reference cell | Global cell assembly and constrained solve | FEValues and MatrixFree action | Nonlinear solve | Adaptive traversal, estimator, transfer and output |
+| --- | --- | --- | --- | --- |
+| `(1, 1)` interval | D4 scalar planned | Deferred | Deferred | Deferred |
+| `(1, 2)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
+| `(1, 3)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
+| `(2, 2)` quadrilateral | Tested on the prototype API, T4 and T5 verify the migration | Tested for scalar and two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
+| `(2, 2)` triangle | T4 and T5 scalar planned | MatrixFree in T7 follow-up, FEValues action deferred | Deferred | T6 follow-up |
+| `(2, 3)` quadrilateral | D6 scalar planned | Deferred | Deferred | Deferred |
+| `(3, 3)` hexahedron | D5 scalar planned | Deferred | Deferred | Deferred |
+
+D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
+T1–T7 refer to the [Triangulation and GridGenerator tracker](https://github.com/dealii/py-dealii/issues/48).

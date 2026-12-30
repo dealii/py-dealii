@@ -1,0 +1,280 @@
+# Proposed dimension context API
+
+[Component contracts](contracts.md) · [Adaptive step-6 contract](adaptive-contract.md) · [Capability matrix](development-status.md#dimension-capabilities) · [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35) · [Triangulation and GridGenerator decision](https://github.com/dealii/py-dealii/issues/48)
+
+The context API is a proposal. Step-6 stays serial and uses the `(2, 2)`
+quadrilateral path through the module-level API. Its implementation can
+proceed without the context facade or additional dimensions.
+
+## Context and compatibility
+
+`d.Dimensions(dim, spacedim=None)` selects a pair. `dim` is the topological
+dimension and `spacedim` is the physical coordinate dimension. When
+`spacedim` is omitted or `None`, it takes the value of `dim`. Both values
+are read-only integer properties. Two contexts compare and hash by pair.
+Creating a context for any of the six valid pairs is independent of native
+loading and of the operations built for the pair.
+
+A context owns no mesh or mutable configuration. Native objects retain their
+owners and stay usable after the context is destroyed. Multiple contexts,
+including separate instances for the same pair, can coexist. Each numerical
+call uses its receiver's pair. The module-level API remains the `(2, 2)`
+shorthand. Retain the compatible submodule imports, type checks, call
+signatures and numerical behaviour through the triangulation migration.
+That migration retires public `Mesh`, `V.mesh` and the convenience mesh
+factories. `V.triangulation` is the public space accessor.
+
+| Condition | Failure |
+| --- | --- |
+| An argument to `Dimensions` is nonintegral, including a Boolean or an integer-valued float | `TypeError`. Accept integer values such as NumPy integer scalars and normalize them to Python integers. |
+| Integer values violate `1 <= dim <= spacedim <= 3` | `ValueError` with the supplied pair and the allowed range. |
+| A valid pair lacks the requested operation, element, component count or backend | `NotImplementedError` with the operation, pair and unavailable capability. |
+| An operand has the wrong pair, reference cell, owner or generation | `ValueError` before JIT work, native dispatch or mutation. When pairs differ, include the operation and both expected and actual pairs. For equal pairs, identify the incompatible reference cell, owner or generation. |
+
+Use the existing exception contracts for malformed numerical inputs, invalid
+indices, lifecycle errors, failed kernels and failed solves. Validate every
+dimensional operand, including a form's domain, test and trial spaces,
+coefficients, constants, constraints and solution. A pair match only selects
+the specialization. Continue to require the same mesh or triangulation
+identity and current mesh generation, plus the same handler identity and
+layout generation for DoF-bound data. Counts and `CellId` values alone cannot
+establish compatibility. The reference cell is independent of the pair.
+Argument spaces, finite elements, geometry and rules must also match the
+populated grid's reference cells.
+
+The public grid owner is `Triangulation`. Populate it through `GridGenerator`
+before constructing a space, distributing DoFs or making symbolic expressions.
+A populated triangulation supplies a stable private UFL domain through
+`tria.ufl_domain()`. Its reference cell is derived from the native grid.
+Validate that the grid is homogeneous and supported before binding. Symbolic
+operations and default mapping lookup on an empty triangulation fail with an
+actionable diagnostic. The same domain identity survives compatible
+refinement while dependent layouts and samples become stale.
+
+## Public entry points
+
+Let `s = d.Dimensions(dim, spacedim)`. The names below keep their existing
+arguments unless the table specifies an addition. Native constructors validate
+the pair of every native argument. Object methods use the pair retained by
+their owner and validate arguments against it. Context-bound constructors and
+operations use the same implementations as their module-level equivalents.
+Existing module-level classes and lazy imports remain usable for type checks.
+
+| Surface | Entry points under `s` |
+| --- | --- |
+| Native-backed constructors | `s.Triangulation()`, `s.MappingQ1()`, `s.FE_Q(degree)`, `s.FE_SimplexP(degree)`, `s.FESystem(base_element, multiplicity)` and `s.DoFHandler(triangulation)`. Preserve lazy native loading. Retain mesh generation, `refine_global`, `boundary_ids`, `n_active_cells()`, `distribute_dofs(element)`, `n_dofs()` and `n_dofs_per_cell()` on their owners. |
+| Grid generation | `s.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)` for tensor cells and `s.GridGenerator.subdivided_hyper_rectangle_with_simplices(...)` for triangles. Step-6 uses `s.GridGenerator.hyper_ball(tria, ...)`. D4–D7 register generators appropriate for their pairs. |
+| Spaces and operands | `s.FunctionSpace(tria, "Lagrange", degree)` selects P on triangles or Q on tensor cells. Also accept explicit `"P"`, `"Q"` and `s.FunctionSpace(tria, element, handler)` with the supplied element already distributed on the handler. `s.VectorFunctionSpace(tria, family, degree, *, components=None)` uses `spacedim` components by default. `s.Function(space)` and `s.Constant(tria, value)` retain the existing `assign`, `snapshot` and controlled field `edit` methods. |
+| Quadrature and conditions | `s.QGauss(n)` and `d.QGauss(n)` construct the same pair-independent rule descriptor. `s.DirichletBC(space, value, boundary)` checks the pair and field shape. The boundary selector keeps numeric IDs and `"on_boundary"`. Vector values use one entry per component, including vectors of length one. |
+| Assembly, constraints and binding | `s.assemble`, `s.assemble_system`, `s.prepare_constraints`, `s.apply_constraints`, `s.update_constraints`, `s.assemble_residual`, `s.assemble_tangent`, `s.assemble_nonlinear_system` and `s.bind_form`. They retain their existing module or submodule signatures. Reused bound forms, constraints and systems retain pair and owner provenance. |
+| Action and solve | `s.apply(form, direction, bcs=(), *, method=..., mapping=None, quadrature=..., cache_dir=...)` and `s.solve(equation, u, bcs=(), ...)` keep the existing FEValues and MatrixFree method choices and linear and nonlinear equation forms where supported. The proposed adaptive overload `s.solve(system, u, ...)` checks the assembled system's provenance. `s.solve_nonlinear` also covers the direct submodule entry. |
+| Result and diagnostic types | `s.AssembledSystem`, `s.SolveReport`, `s.LinearSolveError`, `s.NewtonSolveError`, `s.InadmissibleStateError`, `s.BoundForm`, `s.PreparedForm` and `s.CoefficientSnapshot` name the shared types. Native-bearing results retain their originating pair. The array-only `newton_solve` controller can be shared as `s.newton_solve` without pair dispatch. |
+| Adaptive traversal | `tria.active_cells()` and `tria.cells()` yield geometric cells. `V.active_cells()` and handler traversal yield DoF cells. Cell and face methods expose flags, neighboring cells, coarse/fine navigation and DoF gathers. The triangulation owns adaptation preparation and execution. Cells, faces and iterators inherit the pair and validity of their owner. |
+| Adaptive evaluation and assembly | `s.FEValues`, `s.FEFaceValues` and `s.FESubfaceValues` accept `(V, rule, *, mapping=None, flags=...)` or `(mapping, element, rule, *, flags=...)`, then bind a cell on `reinit`. Update flags are shared values. `s.SystemAssembler(V, bcs=(), *, mapping=None)` and `s.LocalAssembler(form, *, mapping=None, quadrature=..., ...)` also support the step-6 local paths. |
+| Adaptive fields, transfer and output | `s.CellData(tria, values=None)`, `s.GridRefinement.refine_and_coarsen_fixed_number`, `s.GridRefinement.refine_and_coarsen_fixed_fraction`, `s.KellyErrorEstimator.estimate`, `s.SolutionTransfer` and `s.write_vtu` mirror the step-6 signatures where available. They check the pair of supplied fields, cells and layouts. |
+
+A vector component count is a positive integer independent of the context.
+Use `TypeError` for nonintegral counts, including Booleans, and
+`ValueError` for nonpositive counts.
+The available counts depend on the pair, element and operation. Scalar Q
+fields have UFL shape `()`. A one-component vector has UFL shape `(1,)`,
+including when it is the default in `(1, 1)`. `VectorFunctionSpace` carries
+the vector shape independently of the underlying element's component count.
+Explicit `FunctionSpace` construction keeps its scalar inference for an
+untagged one-component element. An ambient vector has Cartesian components.
+A tangency condition requires an explicit constraint.
+
+Require `V.ufl_domain() is tria.ufl_domain()` and
+`V.triangulation is V.dof_handler.triangulation is tria`. The space passes
+the private UFL domain to the UFL space constructor. The coordinate element
+describes the actual reference cell and physical coordinate width.
+`ufl.SpatialCoordinate(tria)` and `ufl.dx(domain=tria)` discover the same
+domain. Use the genuine UFL trial, test, gradient, derivative and action
+operators. A surface form is a cell form integrated with `ufl.dx`. Native
+face evaluation and symbolic facet form lowering are separate capabilities.
+
+Accept keyword-only `mapping=None` on geometry consumers, including
+evaluators, assembly, constraints and lifting, action, estimation and
+variational solve. Resolve an omitted mapping once per operation through
+`tria.get_default_mapping()`, and retain that mapping through all its
+geometry work. The initial defaults are linear simplex geometry on triangles
+and Q1 geometry on quadrilaterals. Validate explicit mappings against the
+pair, actual cell and UFL coordinate contract before sampling. Compatible
+affine or bilinear alternatives cannot share cached geometry samples across
+different mappings. A solve on an assembled system uses the stored
+constraints and provenance.
+
+## Geometry, quadrature and arrays
+
+For `QGauss(n)`, cells use `dim` reference axes. Faces and subfaces use
+`dim - 1` local reference axes, embedded into the parent reference cell
+by their face mapping. The integration reference cell constructs its
+Gauss-type rule. Tensor cells use tensor-product Gauss rules and triangles
+use simplex Gauss rules. Size every buffer from the actual rule, including
+an endpoint's single point of unit reference weight where supported.
+Subface evaluation requires an actual supported subface. Respect explicit
+`QGauss(n)` overrides and choose automatic rules from cell type, geometry
+and polynomial degree. Degree tuples run over tensor reference axes.
+Use a documented conservative fallback when exactness is unknown. In an
+embedding, cell measures and weights use the induced geometry.
+
+| Pair | Reference cell | Cell / facet reference widths | Cell / facet point counts | Physical point and scalar gradient width | Default vector shape |
+| --- | --- | --- | --- | --- | --- |
+| `(1, 1)` | Interval | 1 / 0 | `n` / 1 | 1 | `(1,)` |
+| `(1, 2)` | Interval | 1 / 0 | `n` / 1 | 2 | `(2,)` |
+| `(1, 3)` | Interval | 1 / 0 | `n` / 1 | 3 | `(3,)` |
+| `(2, 2)` | Quadrilateral | 2 / 1 | `n²` / `n` | 2 | `(2,)` |
+| `(2, 2)` | Triangle | 2 / 1 | Cell rule size / `n` | 2 | `(2,)` |
+| `(2, 3)` | Quadrilateral | 2 / 1 | `n²` / `n` | 3 | `(3,)` |
+| `(3, 3)` | Hexahedron | 3 / 2 | `n³` / `n²` | 3 | `(3,)` |
+
+The public evaluator returns physical points and derivatives. For a scalar
+field on an embedded cell, the gradient is tangent to the cell, expressed
+in ambient Cartesian coordinates. If `J` is the full-rank `(spacedim, dim)`
+mapping Jacobian, the gradient is `J (Jᵀ J)⁻¹ grad_ref`. The runtime supplies
+that physical gradient once. The UFL kernel neither projects it a second time
+nor applies quadrature weights.
+
+Here `q` counts quadrature points, `i` and `j` count local DoFs and `c` is
+the number of field components. Preserve the step-6 rules for indexing,
+native DoF ordering, independent read-only evaluation snapshots and writable
+local tensors. Evaluation arrays are real `float64`.
+
+| Quantity | Scalar shape | Vector shape |
+| --- | --- | --- |
+| Physical points or requested unit normals / co-normals | `(q, spacedim)` | `(q, spacedim)` |
+| Weights `JxW` | `(q,)` | `(q,)` |
+| Shape values and shape gradients | `(q, i)`, `(q, i, spacedim)` | `(q, i, c)`, `(q, i, c, spacedim)` |
+| Full-dimensional shape Hessians, when supported | `(q, i, spacedim, spacedim)` | `(q, i, c, spacedim, spacedim)` |
+| Field values and field gradients | `(q,)`, `(q, spacedim)` | `(q, c)`, `(q, c, spacedim)` |
+| Gathered DoF values and local contributions | `(i,)`, `(i,)` and `(i, j)` | Same shapes with component DoFs in native order |
+
+Every vector component axis stays present for `c = 1`. Embedded Hessians
+remain gated until their derivative convention is specified and validated.
+On a face or subface, `normal_vectors` means the outward unit vector tangent
+to the cell and orthogonal to the facet. It is the usual outward normal in
+full dimension and the outward co-normal on an embedded cell. At a curve's
+endpoint it is the outward unit tangent. A cell evaluator may expose an
+oriented ambient unit normal on a codimension-one mesh, where the orientation
+comes from the cell. This uses the same property with a distinct documented
+geometric meaning. Full-dimensional cells and codimension-two curves have no
+canonical cell normal. A request for an unavailable normal fails explicitly.
+
+## Construction and solve
+
+The [current 2D regression](../tests/integration/test_dimensions_legacy.py)
+exercises `d.solve(a == L, u, [bc], backend="gmres", quadrature=d.QGauss(2))`
+with both space construction paths. The Q1 square has one free DoF, whose
+value is `3 / 32`. The call and result remain a compatibility check after the
+triangulation migration.
+
+The following proposed replacement constructs either triangular P2 or
+quadrilateral Q2 fields through the same module API. The square has
+homogeneous boundary values. The exact solution is
+`x[0]*(1-x[0])*x[1]*(1-x[1])`. Compare the explicitly resolved default
+mapping with an omitted mapping for raw assembly.
+
+```python
+import dealii as d
+import ufl
+
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle_with_simplices(
+    tria, [4, 4], (0., 0.), (1., 1.), colorize=True
+)
+V = d.FunctionSpace(tria, "Lagrange", 2)
+x = ufl.SpatialCoordinate(tria)
+dx = ufl.dx(domain=tria)
+p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+a = ufl.inner(ufl.grad(p), ufl.grad(v)) * dx
+L = 2 * (x[0] * (1 - x[0]) + x[1] * (1 - x[1])) * v * dx
+u = d.Function(V)
+bc = d.DirichletBC(V, 0.0, "on_boundary")
+rule = d.QGauss(3)
+report = d.solve(a == L, u, [bc], quadrature=rule)
+mapping = tria.get_default_mapping()
+A = d.assemble(a, mapping=mapping, quadrature=rule)
+```
+
+For quadrilaterals use `d.GridGenerator.subdivided_hyper_rectangle` with the
+same arguments.
+
+In the proposed surface example, start with a populated quadrilateral
+triangulation from the surface context. The `+ p*v` term removes the
+constant nullspace. With natural boundary conditions, the exact solution
+for unit load is one.
+
+```python
+def solve_surface(s, tria):
+    V = s.FunctionSpace(tria, "Lagrange", 2)
+
+    fe = s.FE_Q(2)
+    dh = s.DoFHandler(tria)
+    dh.distribute_dofs(fe)
+    V_explicit = s.FunctionSpace(tria, fe, dh)
+    assert V_explicit.n_dofs == V.n_dofs
+    W = s.VectorFunctionSpace(tria, "Lagrange", 2)
+    assert W.ufl_element().reference_value_shape == (3,)
+
+    dx = ufl.dx(domain=tria)
+    p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    a = (ufl.inner(ufl.grad(p), ufl.grad(v)) + p * v) * dx
+    u = s.Function(V)
+    rule = d.QGauss(3)
+    matrix = s.assemble(a, quadrature=rule)
+    report = s.solve(a == v * dx, u, quadrature=rule)
+    return matrix, u, report
+```
+
+With `s = d.Dimensions(2, 3)` and `volume = d.Dimensions(3)`,
+`volume.DoFHandler(surface_tria)` raises `ValueError` even though both
+pairs have space dimension three. Likewise, `d.assemble(a)` given the
+surface form raises `ValueError` with expected `(2, 2)` and actual
+`(2, 3)`. An equal-pair context can dispatch work on the same mesh, while a
+handler from an unrelated surface mesh still fails owner validation.
+
+## Registration and versioned metadata
+
+- D1 ([#37](https://github.com/dealii/py-dealii/issues/37)) owns the Python
+  facade, legacy type and import compatibility, public validation, and lazy
+  lookup and builds on the public triangulation API in
+  [T1](https://github.com/dealii/py-dealii/issues/50).
+  D2 ([#38](https://github.com/dealii/py-dealii/issues/38)) owns the
+  native pair/operation registry, instantiation files and CMake wiring.
+  Keep one native module, unique registration per type and pair, and a
+  single inventory of built capabilities for lookup. A registry lookup
+  takes the pair and operation name. Validate the reference cell for
+  cell-specific operations. Coordinate feature-owned registrations with
+  [T3](https://github.com/dealii/py-dealii/issues/52) and step-6, retaining
+  lazy loading for the module shorthand.
+- D3 ([#39](https://github.com/dealii/py-dealii/issues/39)) owns the independent
+  compiler and manifest migration. T2 supplies the optional
+  `PointwiseForm.reference_cell` from the actual UFL cell and records it in
+  the version 2 manifest while retaining the scalar ABI v1. Extend this
+  metadata while preserving manually constructed pointwise forms. A missing
+  cell descriptor cannot establish native cell or quadrature compatibility.
+  Identify each artifact by its
+  `reference_cell`, `topological_dimension` and `geometric_dimension` in
+  addition to its inputs, expressions and existing cache identity. Record
+  physical derivative axes and vector components separately. Version
+  incompatible manifests and bypass legacy cache entries when their metadata
+  cannot validate the requested pair. Recompile safely under the new key.
+  Coordinate lowering with [piecewise forms](https://github.com/dealii/py-dealii/issues/16),
+  triangle kernels and cache metadata with [T2](https://github.com/dealii/py-dealii/issues/51),
+  and native manifest validation with D2.
+- D4 and D5 add separate interval and volume instantiations using that
+  registry. D6 and D7 own surface and curve acceptance. Promote specific
+  operations in the [capability matrix](development-status.md#dimension-capabilities)
+  only after installed-package evidence. Existing kernel tests alone
+  establish compiler behaviour.
+
+## Compatibility tests
+
+| Stage | Required checks |
+| --- | --- |
+| D0 baseline | Run the [legacy 2D regression](../tests/integration/test_dimensions_legacy.py) for direct and convenience construction, UFL forms, constrained solve and lazy import. The existing model tests cover retained owners and stale layouts, and the integration tests cover action and nonlinear solves. |
+| D1 and D2 | Parameterize all six context pairs plus invalid inputs. Check equality and hashing, immutable properties, lazy native loading, same-pair interoperability after context destruction, and unavailable-operation diagnostics. Reject mismatched pairs, reference cells, mappings and owners before JIT or mutation. Interleave context and module calls on triangular and quadrilateral grids and compare implicit and explicit mappings. |
+| D3 | Check reference and physical slot widths, scalar and singleton-vector ordering and supported or explicitly rejected forms for each pair and reference cell. Compare scalar and batch values, repeat cache hits and prove separate keys for `(2, 2)`, `(2, 3)` and `(3, 3)` and for triangle and square kernels on `(2, 2)` even for identical point expressions. Exercise legacy manifests. |
+| D4 and D5 | Compare small independent interval and hexahedral element integrals, boundary markers, measures, constraint lifting and manufactured solutions. Check Q2 polynomial reproduction and Q1 convergence. Keep a legacy 2D solve in the same interpreter. |
+| D6 and D7 | Compare a tilted surface patch with an isometric square and inclined embedded segments with the interval oracle. Check tangential gradient projections, orientation, Cartesian component counts, surface and endpoint measures and stale or foreign handles. Include the nonconstant sphere refinement study and reject any unsupported normals, actions or solves explicitly. |
+| D8 | Run the installed mixed-context tutorial and publish the verified operation-by-pair matrix. Record exact deal.II and compiler versions, revision, commands, tolerances, skips, and the current 2D adaptive result. |
