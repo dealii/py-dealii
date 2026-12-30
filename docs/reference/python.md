@@ -424,6 +424,67 @@ and UFL forms, and initialize its fields against the current DoF layout.
 Spaces on other handlers stay valid after renumbering a handler on their
 shared triangulation.
 
+## Spatial functions
+
+```text wrap
+d.SpatialFunction()
+d.SpatialFunction.value(self, x, component=0)
+d.SpatialFunction.value_list(self, X, component=0)
+d.vectorized(callback)
+```
+
+Use plain Python functions or callable objects for pointwise scalar data.
+For a reusable class, subclass `s.SpatialFunction` with
+`s = d.Dimensions(dim, spacedim)`. The base class is available for every valid
+pair, including contexts with no native mesh implementation. The module-level
+names select `(2, 2)`. Use `d.Function(V)` for a discrete UFL coefficient.
+
+Point evaluation receives a NumPy vector of shape `(spacedim,)` in physical
+coordinates and returns a scalar. The inherited `value_list` calls `value` once
+per row, passing along `component`. Override `value_list` to evaluate an entire
+batch of shape `(n, spacedim)` in one call. A standalone batch function can use
+`@s.vectorized` or `s.vectorized(callback)`. Both batch forms return one scalar
+per row in input order, with shape `(n,)` even for one point.
+
+```python
+import numpy as np
+import dealii as d
+
+s = d.Dimensions(2)
+
+def rhs(x):
+    return 4 * np.sum(x**4)
+
+@s.vectorized
+def rhs_batch(X):
+    return 4 * np.sum(X**4, axis=1)
+
+def g(x):
+    return x @ x
+
+class BoundaryValues(s.SpatialFunction):
+    def value(self, x, component=0):
+        return g(x)
+
+@s.vectorized
+def g_batch(X):
+    return np.sum(X**2, axis=1)
+```
+
+After reinitializing FEValues with quadrature points enabled, evaluate these
+functions directly with `rhs(fe.quadrature_points[0])`,
+`rhs_batch(fe.quadrature_points)`, `g_batch(fe.quadrature_points)` or
+`BoundaryValues().value_list(fe.quadrature_points)`.
+
+The batch adapter and the inherited `value_list` provide read-only
+`float64` snapshots of the points that callbacks can retain. Inputs and
+outputs must use real integer or floating dtypes and be finite as `float64`.
+Invalid dtypes raise `TypeError`, and invalid shapes or nonfinite values
+raise `ValueError`. A contextual evaluator also rejects mismatched pairs
+with `ValueError` before invoking the callback. Exceptions from user code
+propagate unchanged. See the [callback evaluator contract](../spatial-function-contract.md)
+for runtime integrations.
+
 ## Cell data and mesh marking
 
 ```text wrap

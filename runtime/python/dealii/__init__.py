@@ -18,6 +18,7 @@ from .model import (
 )
 from .vector_tools import VectorTools
 from .solution_transfer import SolutionTransfer
+from .spatial_function import SpatialFunction, vectorized
 
 __all__ = [
     "AssembledSystem",
@@ -49,6 +50,8 @@ __all__ = [
     "apply",
     "assemble_system",
     "solve",
+    "SpatialFunction",
+    "vectorized",
 ]
 
 
