@@ -3,6 +3,7 @@
 #include "kernel/assembly_bindings.h"
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/mapping_q1.h>
 
@@ -39,11 +40,17 @@ NB_MODULE(_native, module)
     .def("subdivided_hyper_rectangle", &Mesh::subdivided_hyper_rectangle,
          nb::arg("repetitions"), nb::arg("p1"), nb::arg("p2"),
          nb::arg("colorize") = false)
+    .def("subdivided_hyper_rectangle_with_simplices",
+         &Mesh::subdivided_hyper_rectangle_with_simplices,
+         nb::arg("repetitions"), nb::arg("p1"), nb::arg("p2"),
+         nb::arg("colorize") = false)
     .def("reference_cell", &Mesh::reference_cell)
     .def("get_default_mapping", [](const Mesh &mesh) -> const Mapping & {
-      mesh.reference_cell();
+      mesh.native_reference_cell();
+      // deal.II owns the shared default for this reference cell.
       return dealii::get_default_linear_mapping(mesh.native());
     }, nb::rv_policy::reference)
+    .def("validate_mapping", &Mesh::validate_mapping, nb::arg("mapping"))
     .def("refine_global", &Mesh::refine_global)
     .def("n_active_cells", [](const Mesh &mesh) {
       return mesh.native().n_active_cells();
@@ -71,6 +78,13 @@ NB_MODULE(_native, module)
       if (degree == 0)
         throw std::invalid_argument("FE_Q needs a positive degree");
       return std::make_unique<ScalarElement>(degree);
+    }), nb::arg("degree"));
+
+  nb::class_<dealii::FE_SimplexP<2>, Element>(module, "FE_SimplexP")
+    .def(nb::new_([](const unsigned int degree) {
+      if (degree != 1 && degree != 2)
+        throw std::invalid_argument("FE_SimplexP supports degrees 1 and 2");
+      return std::make_unique<dealii::FE_SimplexP<2>>(degree);
     }), nb::arg("degree"));
 
   nb::class_<SystemElement, Element>(module, "FESystem")

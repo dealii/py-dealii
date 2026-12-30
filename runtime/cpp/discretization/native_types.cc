@@ -1,8 +1,10 @@
 #include "native_types.h"
 
 #include <deal.II/base/point.h>
+#include <deal.II/fe/mapping.h>
 #include <deal.II/grid/grid_generator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -23,30 +25,74 @@ namespace py_dealii
                                   const std::array<double, 2> &p2,
                                   const bool colorize)
   {
+    generate_rectangle(repetitions, p1, p2, colorize, false);
+  }
+
+  void
+  Mesh::subdivided_hyper_rectangle_with_simplices(
+    const std::vector<unsigned int> &repetitions,
+    const std::array<double, 2> &p1,
+    const std::array<double, 2> &p2,
+    const bool colorize)
+  {
+    generate_rectangle(repetitions, p1, p2, colorize, true);
+  }
+
+  void
+  Mesh::generate_rectangle(const std::vector<unsigned int> &repetitions,
+                           const std::array<double, 2> &p1,
+                           const std::array<double, 2> &p2,
+                           const bool colorize,
+                           const bool with_simplices)
+  {
     if (repetitions.size() != 2 || repetitions[0] == 0 || repetitions[1] == 0)
       throw std::invalid_argument("the grid needs two positive subdivision counts");
     if (triangulation.n_cells() != 0)
       throw std::invalid_argument("the triangulation must be empty");
     for (unsigned int i = 0; i < p1.size(); ++i)
-      if (!std::isfinite(p1[i]) || !std::isfinite(p2[i]) || p1[i] == p2[i])
+      if (!std::isfinite(p2[i] - p1[i]) || p1[i] == p2[i])
         throw std::invalid_argument("the grid needs finite corners differing in each direction");
+    // Both generators take the same two opposite corners. The simplex
+    // generator expects the lower corner first to orient its triangles.
+    const dealii::Point<2> first(std::min(p1[0], p2[0]), std::min(p1[1], p2[1]));
+    const dealii::Point<2> last(std::max(p1[0], p2[0]), std::max(p1[1], p2[1]));
+    // Once native generation starts it may mutate the grid before throwing.
     ++mesh_generation;
-    dealii::GridGenerator::subdivided_hyper_rectangle(
-      triangulation, repetitions, dealii::Point<2>(p1[0], p1[1]),
-      dealii::Point<2>(p2[0], p2[1]), colorize);
+    if (with_simplices)
+      dealii::GridGenerator::subdivided_hyper_rectangle_with_simplices(
+        triangulation, repetitions, first, last, colorize);
+    else
+      dealii::GridGenerator::subdivided_hyper_rectangle(
+        triangulation, repetitions, first, last, colorize);
+    if (native_reference_cell().is_simplex() != with_simplices)
+      throw std::runtime_error("the grid generator produced an unexpected reference cell");
   }
 
-  std::string
-  Mesh::reference_cell() const
+  dealii::ReferenceCell<2>
+  Mesh::native_reference_cell() const
   {
     const auto &cells = triangulation.get_reference_cells();
     if (cells.empty())
       throw std::invalid_argument("the triangulation is empty; populate it with GridGenerator first");
     if (cells.size() != 1)
       throw std::invalid_argument("mixed reference cells are unsupported");
-    if (!cells.front().is_hyper_cube())
+    const auto cell = cells.front();
+    if (!cell.is_hyper_cube() && !cell.is_simplex())
       throw std::invalid_argument("the triangulation has an unsupported reference cell");
-    return "quadrilateral";
+    return cell;
+  }
+
+  std::string
+  Mesh::reference_cell() const
+  {
+    return native_reference_cell().is_simplex() ? "triangle" : "quadrilateral";
+  }
+
+  void
+  Mesh::validate_mapping(const dealii::Mapping<2> &mapping) const
+  {
+    if (!mapping.is_compatible_with(native_reference_cell()))
+      throw std::invalid_argument("the mapping does not match the triangulation reference cell");
   }
 
   void
@@ -101,10 +147,7 @@ namespace py_dealii
   {
     if (!new_element)
       throw std::invalid_argument("a finite element is required");
-    if (mesh->native().n_active_cells() == 0)
-      throw std::invalid_argument("the triangulation must contain cells");
-    if (mesh->native().get_reference_cells().size() != 1 ||
-        mesh->native().get_reference_cells().front() != new_element->reference_cell())
+    if (mesh->native_reference_cell() != new_element->reference_cell())
       throw std::invalid_argument("the finite element does not match the triangulation reference cell");
     ++distribution_count;
     distributed_mesh_generation.reset();

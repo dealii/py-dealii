@@ -104,6 +104,17 @@ class GridGenerator:
     @staticmethod
     def subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False):
         """Generate a 2D quadrilateral grid between opposite corners p1 and p2."""
+        counts = GridGenerator._subdivision_counts(tria, repetitions)
+        tria._handle.subdivided_hyper_rectangle(counts, p1, p2, colorize)
+
+    @staticmethod
+    def subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False):
+        """Split each rectangle in a structured grid into two triangles."""
+        counts = GridGenerator._subdivision_counts(tria, repetitions)
+        tria._handle.subdivided_hyper_rectangle_with_simplices(counts, p1, p2, colorize)
+
+    @staticmethod
+    def _subdivision_counts(tria, repetitions):
         if not isinstance(tria, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         repetitions = tuple(repetitions)
@@ -111,7 +122,7 @@ class GridGenerator:
             isinstance(n, bool) or not isinstance(n, Integral) or n < 1 for n in repetitions
         ):
             raise ValueError("Expected two positive integer subdivision counts")
-        tria._handle.subdivided_hyper_rectangle(tuple(map(int, repetitions)), p1, p2, colorize)
+        return tuple(map(int, repetitions))
 
 
 class DoFHandler:

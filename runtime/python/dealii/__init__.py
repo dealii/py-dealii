@@ -31,7 +31,7 @@ __all__ = [
 
 def __getattr__(name):
     """Expose native construction handles when the extension is needed."""
-    if name in {"Mapping", "MappingQ1", "FE_Q", "FESystem"}:
+    if name in {"Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem"}:
         from .model.objects import _native
 
         return getattr(_native(), name)

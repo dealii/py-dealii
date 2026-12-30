@@ -1,11 +1,12 @@
 """Check the native ABI bridge with independent pointwise fixtures."""
 
 import sys
+import subprocess
 import unittest
 
 import _native as native
 
-RANK0, RANK1, RANK2 = sys.argv[1:]
+RANK0, RANK1, RANK2, MOMENT, REFERENCE = sys.argv[1:]
 del sys.argv[1:]
 
 
@@ -81,6 +82,85 @@ class TestNativeAssembly(unittest.TestCase):
             native.KernelForm(RANK2, 1, [0], [], [])
         with self.assertRaisesRegex(ValueError, "input source"):
             native.KernelForm(RANK1, 1, [0], [], [("coordinate", 2)])
+
+    def test_reference_cell_dispatch(self):
+        rectangle = [2, 3], (1., 2.), (3., 5.)
+        reference = subprocess.check_output([REFERENCE], text=True)
+        for case in reference.splitlines():
+            name, *expected = case.split()
+            counts = tuple(map(int, expected[:3]))
+            moments = tuple(map(float, expected[3:7]))
+            boundary_ids = list(map(int, expected[7:]))
+            with self.subTest(reference_cell=name):
+                mesh = native.Triangulation()
+                if name == "triangle":
+                    mesh.subdivided_hyper_rectangle_with_simplices(*rectangle, colorize=True)
+                    element = native.FE_SimplexP
+                else:
+                    mesh.subdivided_hyper_rectangle(*rectangle, colorize=True)
+                    element = native.FE_Q
+                self.assertEqual(mesh.reference_cell(), name)
+                self.assertEqual(mesh.n_active_cells(), counts[0])
+                self.assertEqual(mesh.boundary_ids(), boundary_ids)
+                self.assertEqual(boundary_ids, [0, 1, 2, 3])
+                layout = native.DoFHandler(mesh)
+                for degree, expected_dofs in enumerate(counts[1:], 1):
+                    layout.distribute_dofs(element(degree))
+                    self.assertEqual(layout.n_dofs(), expected_dofs)
+                mapping = mesh.get_default_mapping()
+                self.assertIsInstance(mapping, native.Mapping)
+                self.assertEqual((mapping.dim, mapping.spacedim), (2, 2))
+                one, x, y = ("constant", 0), ("coordinate", 0), ("coordinate", 1)
+                for inputs, actual_cpp, exact in zip(
+                    ([one] * 4, [x, one, one, one], [y, one, one, one], [x, x, y, one]),
+                    moments, (6., 12., 21., 91.),
+                ):
+                    form = native.KernelForm(MOMENT, 0, [], [], inputs, [1.])
+                    result = native.assemble_form(layout, mapping, 3, form)
+                    self.assertAlmostEqual(result, actual_cpp, delta=2e-13)
+                    self.assertAlmostEqual(result, exact, delta=2e-13)
+                with self.assertRaisesRegex(ValueError, "quadrature order"):
+                    native.assemble_form(layout, mapping, 0, form)
+
+    def test_simplex_constraints_and_reference_cell_mismatches(self):
+        mesh = native.Triangulation()
+        mesh.subdivided_hyper_rectangle_with_simplices([2, 3], (3., 2.), (1., 5.),
+                                                     colorize=True)
+        layout = native.DoFHandler(mesh)
+        element = native.FE_SimplexP(2)
+        layout.distribute_dofs(element)
+        generation = layout.layout_generation
+        with self.assertRaisesRegex(ValueError, "finite element.*reference cell"):
+            layout.distribute_dofs(native.FE_Q(2))
+        self.assertEqual(layout.layout_generation, generation)
+        self.assertIs(layout.finite_element, element)
+        with self.assertRaisesRegex(ValueError, "finite element.*reference cell"):
+            self.layout.distribute_dofs(element)
+        mapping = mesh.get_default_mapping()
+        bilinear = native.KernelForm(RANK2, 2, [1, 2], [1, 2], [])
+        zero = native.KernelForm(RANK1, 1, [0], [], [("constant", 0)], [0])
+        for layout_with_wrong_mapping, wrong in ((layout, self.mapping), (self.layout, mapping)):
+            with self.assertRaisesRegex(ValueError, "mapping.*reference cell"):
+                native.assemble_form(layout_with_wrong_mapping, wrong, 3, bilinear)
+            with self.assertRaisesRegex(ValueError, "mapping.*reference cell"):
+                native.prepare_constraints(layout_with_wrong_mapping, wrong, [])
+
+        matrix, rhs, constraints = native.assemble_system(
+            layout, mapping, 3, bilinear, zero, [(None, 2.)]
+        )
+        self.assertEqual(matrix.shape, (35, 35))
+        status, values, residual, message = native.solve_serial(
+            matrix, rhs, constraints, "gmres"
+        )
+        self.assertEqual(status, "solved", message)
+        self.assertLess(residual, 1e-10)
+        self.assertTrue(all(abs(value - 2.) < 1e-11 for value in values))
+        for form, assemble in ((zero, native.assemble_residual), (bilinear, native.assemble_tangent)):
+            assemble(layout, mapping, 3, form, constraints)
+            with self.assertRaisesRegex(ValueError, "mapping.*reference cell"):
+                assemble(layout, self.mapping, 3, form, constraints)
+        with self.assertRaisesRegex(ValueError, "MatrixFree.*quadrilateral"):
+            native.apply_matrix_free(layout, mapping, 3, zero, constraints, 0, values)
 
 
 if __name__ == "__main__":

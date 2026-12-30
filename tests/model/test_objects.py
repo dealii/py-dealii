@@ -258,3 +258,22 @@ def test_public_owners_are_collected_after_domain_and_handler_release(backend):
     del handler, domain
     gc.collect()
     assert tria_ref() is domain_ref() is None
+
+
+def test_public_simplex_grid_and_explicit_elements():
+    pytest.importorskip("dealii._native")
+    tria = d.Triangulation()
+    generate = d.GridGenerator.subdivided_hyper_rectangle_with_simplices
+    with pytest.raises(ValueError, match="positive integer"):
+        generate(tria, [True, 1], (0., 0.), (1., 1.))
+    generate(tria, [2, 1], (0., 0.), (1., 1.), colorize=True)
+    assert tria.n_active_cells() == 4
+    assert tria.boundary_ids() == [0, 1, 2, 3]
+    assert isinstance(tria.get_default_mapping(), d.Mapping)
+    handler = d.DoFHandler(tria)
+    for degree, expected_dofs in ((1, 6), (2, 15)):
+        element = d.FE_SimplexP(degree)
+        handler.distribute_dofs(element)
+        assert handler.triangulation is tria
+        assert handler.finite_element is element
+        assert handler.n_dofs() == expected_dofs

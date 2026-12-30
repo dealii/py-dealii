@@ -3,6 +3,7 @@
 
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/fe/fe.h>
+#include <deal.II/grid/reference_cell.h>
 #include <deal.II/grid/tria.h>
 
 #include <array>
@@ -28,8 +29,21 @@ namespace py_dealii
                                const std::array<double, 2> &p2,
                                bool colorize);
 
+    void
+    subdivided_hyper_rectangle_with_simplices(
+      const std::vector<unsigned int> &repetitions,
+      const std::array<double, 2> &p1,
+      const std::array<double, 2> &p2,
+      bool colorize);
+
+    dealii::ReferenceCell<2>
+    native_reference_cell() const;
+
     std::string
     reference_cell() const;
+
+    void
+    validate_mapping(const dealii::Mapping<2> &mapping) const;
 
     void
     refine_global(unsigned int steps);
@@ -45,6 +59,13 @@ namespace py_dealii
     boundary_ids() const;
 
   private:
+    void
+    generate_rectangle(const std::vector<unsigned int> &repetitions,
+                       const std::array<double, 2> &p1,
+                       const std::array<double, 2> &p2,
+                       bool colorize,
+                       bool with_simplices);
+
     dealii::Triangulation<2> triangulation;
     std::uint64_t mesh_generation = 0;
   };

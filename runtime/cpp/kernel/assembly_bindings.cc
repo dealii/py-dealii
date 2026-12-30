@@ -6,7 +6,7 @@
 #include "linear/serial_system.h"
 
 #include <deal.II/base/function_lib.h>
-#include <deal.II/base/quadrature_lib.h>
+#include <deal.II/base/quadrature.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
@@ -399,12 +399,14 @@ namespace py_dealii
       const dealii::FEValues<2> *values = nullptr;
     };
 
-    dealii::QGauss<2>
-    checked_rule(const unsigned int n)
+    template <int dim>
+    dealii::Quadrature<dim>
+    checked_rule(const dealii::ReferenceCell<dim> &integration_cell,
+                 const unsigned int n)
     {
       if (n == 0)
-        throw std::invalid_argument("quadrature needs at least one point per direction");
-      return dealii::QGauss<2>(n);
+        throw std::invalid_argument("quadrature order must be positive");
+      return integration_cell.get_gauss_type_quadrature(n);
     }
 
     using FormResult = std::variant<double, std::vector<double>,
@@ -417,7 +419,9 @@ namespace py_dealii
                   const KernelForm &form)
     {
       const auto &dofs = layout.native();
-      const auto quadrature = checked_rule(quadrature_order);
+      const auto &mesh = *layout.triangulation();
+      mesh.validate_mapping(mapping);
+      const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
       const auto rank = form.layout.rank;
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
         throw std::invalid_argument("scalar assembly requires a scalar finite element");
@@ -470,6 +474,7 @@ namespace py_dealii
                      const BoundaryValues &conditions)
     {
       const auto &dofs = layout->native();
+      layout->triangulation()->validate_mapping(mapping);
       auto result = std::make_shared<SystemConstraints>();
       result->size = dofs.n_dofs();
       result->layout = layout;
@@ -542,7 +547,8 @@ namespace py_dealii
         throw std::invalid_argument("A system requires one bilinear and one linear form");
       assembly::detail::validate_components(bilinear.layout, dofs.get_fe().n_components());
       assembly::detail::validate_components(linear.layout, dofs.get_fe().n_components());
-      const auto quadrature = checked_rule(quadrature_order);
+      const auto quadrature =
+        checked_rule(layout->triangulation()->native_reference_cell(), quadrature_order);
       const auto constraints = make_constraints(layout, mapping, conditions);
       auto matrix = std::make_shared<SparseOperator>(dofs, constraints->constraints);
       Vector rhs(dofs.n_dofs());
@@ -613,12 +619,14 @@ namespace py_dealii
       if (form.layout.rank != rank)
         throw std::invalid_argument("unexpected constrained form rank");
       const auto &dofs = layout.native();
+      const auto &mesh = *layout.triangulation();
+      mesh.validate_mapping(mapping);
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
         throw std::invalid_argument("vector assembly requires component-aware kernels");
       assembly::detail::validate_components(form.layout, dofs.get_fe().n_components());
+      const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
       const auto homogeneous = constraints.homogeneous();
       const auto &increments = homogeneous->constraints;
-      const auto quadrature = checked_rule(quadrature_order);
       Vector residual(rank == 1 ? dofs.n_dofs() : 0);
       std::shared_ptr<SparseOperator> matrix;
       if (rank == 2)
