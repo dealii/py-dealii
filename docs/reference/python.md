@@ -268,6 +268,34 @@ out.write_svg(tria, "grid.svg")
 out.write_gnuplot(tria, Path("grid.gnuplot"))
 ```
 
+## Boundary interpolation
+
+```text wrap
+d.VectorTools.interpolate_boundary_values(dh, boundary_id, value, *, mapping=None)
+```
+
+Use a distributed serial scalar Q1 or Q2 handler in two dimensions. The
+default mapping comes from `dh.triangulation.get_default_mapping()`. A
+compatible `mapping=` overrides it for one call. The same operation is
+available as `d.Dimensions(2).VectorTools.interpolate_boundary_values`.
+
+The result is a read-only mapping from global DoF indices to prescribed
+values. It supports `len(values)`, iteration, `values[index]` and `dict(values)`.
+Boundary ID `0` selects every side of an uncolored square. A colored face
+includes its corner DoFs and, for Q2, its edge DoFs. An absent boundary ID
+raises `ValueError`. The prescribed value must be a finite real number.
+
+The result retains the exact handler and its triangulation and layout
+generations. Access after mesh adaptation or DoF redistribution raises
+`ValueError`. Undistributed handlers and incompatible elements or mappings
+also raise `ValueError`. Interpolation only reads the mesh and DoF layout.
+
+The [explicit step-3 boundary elimination](https://github.com/dealii/py-dealii/issues/93)
+requires a mesh without hanging nodes. Its elimination applies known values
+at individual DoFs, while a hanging DoF is tied to other DoFs by an affine
+relation. Use the [constrained assembly path](https://github.com/dealii/py-dealii/issues/19)
+to incorporate those relations when scattering and reconstructing the field.
+
 ## Fields and mutation
 
 ```text wrap

@@ -1,3 +1,4 @@
+#include "assembly/constant_boundary_values.h"
 #include "discretization/dof_cell_bindings.h"
 #include "discretization/dof_support_points.h"
 #include "discretization/fe_values_bindings.h"
@@ -26,6 +27,7 @@ namespace py_dealii
     register_dof_cells(module, handler);
     register_fe_values(module);
     register_dof_support_points(module);
+    register_constant_boundary_values(module);
     register_assembly_2_2(module);
     register_grid_out(module);
   }

@@ -13,6 +13,7 @@ from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
     VectorFunctionSpace,
 )
+from .vector_tools import VectorTools
 
 __all__ = [
     "AssembledSystem",
@@ -32,6 +33,7 @@ __all__ = [
     "SystemAssembler",
     "Triangulation",
     "VectorFunctionSpace",
+    "VectorTools",
     "assemble",
     "apply",
     "assemble_system",
