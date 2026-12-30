@@ -1,6 +1,7 @@
 """Plan and guard publication from upstream main using the deployed Git tree."""
 
 import argparse
+from dataclasses import dataclass
 import json
 import os
 import re
@@ -26,6 +27,17 @@ def api(path, *, paginate=False):
     if paginate:
         return [item for page in result for item in page]
     return result
+
+
+@dataclass(frozen=True)
+class Deployment:
+    sha: str
+    run: str
+    attempt: int | None
+
+    @property
+    def artifact(self):
+        return f"pages-reuse-{self.attempt}" if self.attempt else ""
 
 
 def last_publication(request=api):
@@ -56,7 +68,7 @@ def last_publication(request=api):
                 step["name"] == DEPLOY_STEP and step["conclusion"] == "success"
                 for step in job["steps"]
             ):
-                return sha
+                return Deployment(sha, run_id, job.get("run_attempt"))
     return None
 
 
@@ -106,27 +118,47 @@ def publication(candidate, latest, baseline, *, manual):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("plan", "fresh", "deploy"))
+    parser.add_argument("action", choices=("plan", "seed", "fresh", "deploy"))
     args = parser.parse_args()
     candidate = os.environ["GITHUB_SHA"]
     manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
-    if args.action in {"plan", "deploy"}:
-        baseline = last_publication()
+    outputs = {}
+    if args.action == "seed":
+        deployment = last_publication()
+        explanation = "PR preview can read only the last successful upstream Pages artifact."
+        if deployment and deployment.artifact:
+            outputs.update(seed_run=deployment.run, seed_artifact=deployment.artifact)
+    elif args.action == "plan":
+        deployment = last_publication()
+        baseline = deployment.sha if deployment else None
         result, explanation = publication(candidate, latest_main(), baseline, manual=manual)
-        output = "build" if args.action == "plan" else "current"
+        outputs["build"] = str(result).lower()
+        if result:
+            outputs["digest"] = digest(snapshot(candidate))
+            if deployment and deployment.artifact and not manual:
+                outputs.update(seed_run=deployment.run, seed_artifact=deployment.artifact)
     else:
+        target = snapshot(candidate)
+        if target is None or digest(target) != os.environ["EXPECTED_TUTORIAL_DIGEST"]:
+            raise ValueError("Pages build inputs disagree with the planned tutorial digest")
         latest = latest_main()
-        result = freshness(candidate, latest, snapshot(candidate), manual=manual)
-        explanation = (
-            "Pages artifact matches the current publication inputs."
-            if result else "Skipping stale Pages artifact."
-        )
-        output = "current"
+        if args.action == "deploy":
+            deployment = last_publication()
+            baseline = deployment.sha if deployment else None
+            result, explanation = publication(candidate, latest, baseline, manual=manual)
+        else:
+            result = freshness(candidate, latest, target, manual=manual)
+            explanation = (
+                "Pages artifact matches the current publication inputs."
+                if result else "Skipping stale Pages artifact."
+            )
+        outputs["current"] = str(result).lower()
     print(explanation)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(explanation, file=summary)
-    with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
-        print(f"{output}={str(result).lower()}", file=outputs)
+    with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
+        for name, value in outputs.items():
+            print(f"{name}={value}", file=handle)
 
 
 if __name__ == "__main__":

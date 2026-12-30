@@ -51,28 +51,51 @@ select `main`, or run this command.
 gh workflow run pages.yml -R dealii/py-dealii --ref main
 ```
 
-The current pipeline renders a complete static site whenever a publication is
-needed. Numerical notebook execution runs in its separate workflow. Builds
-start from a clean site when no comparable successful deployment exists. GitHub's successful Pages
-deployment records identify the baseline using the published commit. The
-workflow compares tutorial inputs again before upload and deploy. Manual
-builds also check the full `main` revision so they include updates elsewhere
-in the manual.
+Pages compares tutorial inputs to the Git tree of the last successful
+upstream Pages deployment. Unchanged inputs skip execution, build and deploy.
+The workflow serializes eligible builds and rechecks the planned tutorial digest
+before uploading the site and again before deploying. An unrelated push can
+carry a pending tutorial change without invalidating an eligible build. If the
+tutorial inputs change again, the next eligible run includes all changes since
+the last successful deployment. The live `tutorial-publication.json` records
+the deployed commit and tutorial digest.
 
-The Pages run summary lists the baseline, tutorial digest, affected entries,
-changed inputs and navigation changes. The PR selection job logs the same
-entry and path comparison against the PR base. To inspect two local commits,
-run this command from the repository root.
+The offline execution job uses the pinned notebook runtime built from the
+checkout and stages complete short-profile bundles for published chapters.
+An execution key covers the code cells, staged input bytes and paths, profile,
+verification settings, execution tools and native environment. The build always
+converts the current chapter and validates reused outputs against it. Edits to
+Markdown captions, notes or original links update the notebook and downloads
+without a numerical rerun. Captions produced by Python are part of the code.
+Automated Pages publication uses the short profile. Run a chapter's declared full
+profile separately when verifying a long reference calculation.
+
+The static job reuses cached chapter body and download rendering when the current
+presentation inputs, verified bundle, renderer and URL prefix match. Astro
+assembles the complete site, including navigation, assets and a fresh Pagefind
+index, from the current catalog. Removed entries and renamed download paths
+fall out of the new artifact. A PR preview and an automatic Pages run can start
+from the same last successful upstream Pages artifact. Each stages its own
+current outputs. Only the successful upstream deployment makes its reuse
+artifact eligible for later builds.
+
+The plan summary lists the baseline, tutorial digest, affected entries and
+navigation changes. Execution and static build jobs report chapter hits,
+misses and wall times. The PR selection job logs the same entry and path
+comparison against the PR base. To inspect two local commits, run this
+command from the repository root.
 
 ```sh
 python3 .github/tutorial_changes.py BASE HEAD
 ```
 
-If a build or deployment fails, check the failing step and the `github-pages`
-environment. Dispatch on the current upstream `main` to rebuild from Git when
-a Pages artifact has expired or a manual run is stale. After a successful
-deployment, verify the [public home page](https://dealii.github.io/py-dealii/)
-and a deep link such as the [Poisson chapter](https://dealii.github.io/py-dealii/tutorials/poisson/).
+A missing or expired reuse artifact starts a cold build. A corrupt or stale
+chapter result is rebuilt and checked. A failed stage leaves the deployed
+baseline in place. To recover, inspect the failing job and dispatch on current
+upstream `main`. Manual dispatch ignores the cache and requires the exact
+current revision, so it also picks up changes elsewhere in the manual. Verify
+the deployed digest, the [public home page](https://dealii.github.io/py-dealii/)
+and a changed and unchanged chapter after deployment.
 
 ## Add a chapter
 

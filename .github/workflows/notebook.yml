@@ -13,6 +13,7 @@ on:
       - scripts/generate_notebooks.py
       - scripts/notebook_execution.py
       - scripts/notebook_kernel.py
+      - scripts/notebook_reuse.py
       - examples/**
       - compiler/**
       - runtime/**

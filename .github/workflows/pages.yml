@@ -25,6 +25,9 @@ jobs:
       deployments: read
     outputs:
       build: ${{ steps.plan.outputs.build }}
+      digest: ${{ steps.plan.outputs.digest }}
+      seed_run: ${{ steps.plan.outputs.seed_run }}
+      seed_artifact: ${{ steps.plan.outputs.seed_artifact }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -40,14 +43,22 @@ jobs:
     needs: plan
     if: needs.plan.outputs.build == 'true'
     uses: ./.github/workflows/docs.yml
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+      packages: read
     with:
       pages: true
+      digest: ${{ needs.plan.outputs.digest }}
+      seed_run: ${{ needs.plan.outputs.seed_run }}
+      seed_artifact: ${{ needs.plan.outputs.seed_artifact }}
 
   deploy:
     if: >-
       github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' &&
       needs.build.outputs.publish == 'true'
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -67,6 +78,7 @@ jobs:
         id: revision
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_TUTORIAL_DIGEST: ${{ needs.plan.outputs.digest }}
         run: python3 .github/pages_publication.py deploy
       - name: Deploy to GitHub Pages
         if: steps.revision.outputs.current == 'true'
