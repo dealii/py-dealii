@@ -147,7 +147,7 @@ integrals.
 | `(1, 2)` interval | T · inclined segment, reversal and global refinement | T · Q1/Q2, two-coordinate support points | T · two-component Q1 | U | T · endpoint IDs and traces. U · face evaluation |
 | `(1, 3)` interval | T · inclined segment, reversal and global refinement | T · Q1/Q2, three-coordinate support points | T · three-component Q1 | U | T · endpoint IDs and traces. U · face evaluation and unique cell normal |
 | `(2, 2)` quadrilateral | T · square, disk and active-cell traversal | T · Q1/Q2, support points and local indices | T · one- and two-component Q1/Q2 | T · scalar and vector cell values and gradients | T · edge normals and measures, hanging faces and subfaces |
-| `(2, 2)` triangle | T · simplex grid and active-cell traversal | T · P1/P2, local indices and field gathering | U · scalar elements only | T · scalar cell values and gradients | T · edge normals and measures. — · subfaces |
+| `(2, 2)` triangle | T · simplex grid and active-cell traversal | T · P1/P2, local indices and field gathering | U · scalar elements only | T · scalar cell values and gradients | T · edge normals and measures, hanging faces and subfaces |
 | `(2, 3)` quadrilateral | T · tilted patch, sphere and global refinement | T · Q1/Q2, three-coordinate support points | T · two- and three-component Q1 | U · tangent gradients tested through assembly | T · boundary traces on a patch. U · face evaluation and UFL cell normals |
 | `(3, 3)` hexahedron | T · cube, tensor grid and global refinement | T · Q1/Q2, three-coordinate support points | T · three-component Q1 | U · manual Python path tracked by [#220](https://github.com/dealii/py-dealii/issues/220) | T · boundary IDs and traces in Python, face measures and normals in C++. U · public face evaluation |
 
@@ -158,8 +158,11 @@ and cache separation across all six pairs. The
 scalar and batch results, including compiler-only surface triangles. The
 [exterior facet compiler tests](../tests/jit/test_exterior_facets.py) exercise
 scalar triangle `ds` groups with caller-supplied geometry. Public runtime
-assembly of `ds` is unavailable across the six pairs. Public face evaluation
-and Dirichlet traces are reported above.
+assembly of `ds` is unavailable across the six pairs. The
+[local exterior tensor tests](../tests/integration/test_local_exterior_assembly.py)
+verify `LocalAssembler.face` on planar quadrilaterals, including grouped
+`dx` and `ds` forms. Public face evaluation and Dirichlet traces are reported
+above.
 
 | Pair and reference cell | UFL lowering and JIT for H¹ cell forms | Global cell assembly and constrained solve | FEValues action | MatrixFree action | Nonlinear solve |
 | --- | --- | --- | --- | --- | --- |
@@ -167,7 +170,7 @@ and Dirichlet traces are reported above.
 | `(1, 2)` interval | T · scalar derivatives in two axes, ambient vector mass | T · Q1/Q2 scalar diffusion and reaction–diffusion with endpoint lifting | U | U | U |
 | `(1, 3)` interval | T · scalar derivatives in three axes, ambient vector mass | T · Q1/Q2 scalar diffusion and reaction–diffusion with endpoint lifting | U | U | U |
 | `(2, 2)` quadrilateral | T · scalar and vector Q1/Q2 | T · scalar Poisson, adaptive constrained assembly and singleton-vector lifting | T · scalar and vector Q1/Q2 | T · scalar and vector Q1/Q2 | T · vector hyperelasticity |
-| `(2, 2)` triangle | T · scalar P1/P2 | T · scalar P1/P2 Poisson with inhomogeneous lifting | U · [#56](https://github.com/dealii/py-dealii/issues/56) | U · [#56](https://github.com/dealii/py-dealii/issues/56) | T · scalar P2 reaction–diffusion |
+| `(2, 2)` triangle | T · scalar P1/P2 | T · scalar P1/P2 Poisson with inhomogeneous lifting and hanging-node constraints | U · [#56](https://github.com/dealii/py-dealii/issues/56) | U · [#56](https://github.com/dealii/py-dealii/issues/56) | T · scalar P2 reaction–diffusion |
 | `(2, 3)` quadrilateral | T · scalar tangent gradients in three axes, ambient vector mass | T · scalar planar lifting and sphere reaction–diffusion convergence | U | U | U |
 | `(3, 3)` hexahedron | T · scalar derivatives in three axes, ambient vector mass | T · scalar Q1 convergence and constrained Q2 reproduction | U | U | U |
 
@@ -176,8 +179,8 @@ and Dirichlet traces are reported above.
 | `(1, 1)` interval | U | — | — | — | T · scalar Q1 |
 | `(1, 2)` interval | U | — | — | — | U |
 | `(1, 3)` interval | U | — | — | — | U |
-| `(2, 2)` quadrilateral | T · explicit cell tensors and local UFL | T · marking and execution | T · scalar Q1/Q2 | T · Q1/Q2 | T · scalar and vector fields |
-| `(2, 2)` triangle | T · fixed-mesh scalar local UFL | U · [#55](https://github.com/dealii/py-dealii/issues/55) | U · [#55](https://github.com/dealii/py-dealii/issues/55) | — · [#55](https://github.com/dealii/py-dealii/issues/55) | T · scalar P1/P2 |
+| `(2, 2)` quadrilateral | T · explicit cell tensors, local `dx` and exterior `ds` | T · marking and execution | T · scalar Q1/Q2 | T · Q1/Q2 | T · scalar and vector fields |
+| `(2, 2)` triangle | T · scalar local `dx`. — · local `ds` | T · [local refinement](triangle-amr.md). U · [coarsening #230](https://github.com/dealii/py-dealii/issues/230) | T · scalar P1/P2 | T · scalar P1/P2 across one local refinement | T · scalar P1/P2 |
 | `(2, 3)` quadrilateral | U | — | — | — | — |
 | `(3, 3)` hexahedron | U · [#220](https://github.com/dealii/py-dealii/issues/220) | — | — | — | T · scalar Q1 |
 
