@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from itertools import product
 from math import isfinite
+from numbers import Integral
 
 import ufl
 from ufl import classes
@@ -371,11 +372,13 @@ def _check_integral(integral, domain, arguments):
         if selector != "everywhere":
             raise FormLoweringError("Only whole-domain cell integrals are supported")
     elif kind == "exterior_facet":
-        if selector != "everywhere" and (type(selector) is not int or selector < 0):
-            raise FormLoweringError(
-                f"Unsupported exterior facet selector {selector!r}; "
-                "expected everywhere or a nonnegative integer boundary ID"
-            )
+        if selector != "everywhere":
+            if not isinstance(selector, Integral) or isinstance(selector, bool) or selector < 0:
+                raise FormLoweringError(
+                    f"Unsupported exterior facet selector {selector!r}; "
+                    "expected everywhere or a nonnegative integer boundary ID"
+                )
+            selector = int(selector)
         if len(arguments) not in (1, 2) or any(arg.ufl_shape for arg in arguments):
             raise FormLoweringError("Exterior facets require a scalar H1 linear or bilinear form")
     else:
@@ -455,7 +458,8 @@ def lower_form(form):
         raise FormLoweringError("Expected an unsplit form of rank zero, one or two")
 
     keys = {_check_integral(integral, domain, arguments) for integral in form.integrals()}
-    if sum(kind == "cell" for kind, _, _ in keys) > 1:
+    cell_keys = [key for key in keys if key[0] == "cell"]
+    if len(cell_keys) > 1:
         raise FormLoweringError("Cell integrals must use consistent quadrature metadata")
     coefficients, constants = tuple(form.coefficients()), tuple(form.constants())
     _check_fields(arguments + coefficients)
@@ -477,14 +481,16 @@ def lower_form(form):
     except (ArityMismatch, ValueError, NotImplementedError) as error:
         raise FormLoweringError(f"Could not normalize UFL form. {error}") from error
 
-    groups = {}
+    # Keep the legacy cell descriptor even when UFL simplifies its integrand
+    # to zero and drops the integral.
+    groups = {key: [] for key in cell_keys} if len(keys) == 1 else {}
     for integral in integrals:
         # UFL can combine distinct selectors with identical integrands into
         # one tuple. Each must still have its own runtime dispatch entry.
         for selector in integral.subdomain_id():
             key = (
                 integral.integral_type(),
-                "everywhere" if selector == "otherwise" else selector,
+                "everywhere" if selector == "otherwise" else int(selector),
                 integral.metadata().get("quadrature_degree"),
             )
             groups.setdefault(key, []).append(integral)

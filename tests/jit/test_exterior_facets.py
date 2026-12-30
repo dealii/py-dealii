@@ -6,6 +6,7 @@ import os
 import subprocess
 
 import basix.ufl
+import numpy as np
 import pytest
 import ufl
 
@@ -145,7 +146,7 @@ def test_cache_separates_selectors_and_quadrature_plans(space, tmp_path):
     v = ufl.TestFunction(space)
     dx, ds = ufl.dx, ufl.ds
     # UFL can combine these identical integrands into one selector tuple.
-    measures = (ds, ds(0), ds(2), ds(0, metadata={"quadrature_degree": 3}))
+    measures = (ds, ds(0), ds(np.int64(2)), ds(0, metadata={"quadrature_degree": 3}))
     exterior = lower_form(sum(v * measure for measure in measures))
     pointwise = [lower_form(v * dx).pointwise, *(g.pointwise for g in exterior.groups)]
     assert len(pointwise) == 5
@@ -154,6 +155,7 @@ def test_cache_separates_selectors_and_quadrature_plans(space, tmp_path):
     assert len({kernel.path for kernel in kernels}) == len(pointwise)
     assert json.loads(kernels[0].manifest_path.read_text())["version"] == 3
     for p, kernel in zip(pointwise[1:], kernels[1:]):
+        assert p.subdomain_id == "everywhere" or type(p.subdomain_id) is int
         manifest = json.loads(kernel.manifest_path.read_text())
         assert (manifest["version"], manifest["integral"]) == (5, "exterior_facet")
         assert (manifest["subdomain_id"], manifest["quadrature_degree"]) == (
