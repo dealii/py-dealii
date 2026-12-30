@@ -6,6 +6,7 @@ import weakref
 
 import numpy as np
 import pytest
+import ufl
 
 
 pytest.importorskip("dealii._native")
@@ -132,7 +133,7 @@ def test_unsupported_element(element):
         d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
 
 
-def test_undistributed_handler_unsupported_cell_and_incompatible_mapping():
+def test_undistributed_handler_and_incompatible_mapping():
     triangles = d.Triangulation()
     undistributed = d.DoFHandler(triangles)
     with pytest.raises(ValueError, match="distribute the degrees of freedom"):
@@ -141,8 +142,8 @@ def test_undistributed_handler_unsupported_cell_and_incompatible_mapping():
     d.GridGenerator.subdivided_hyper_rectangle_with_simplices(triangles, [1, 1], (0., 0.), (1., 1.))
     dh = d.DoFHandler(triangles)
     dh.distribute_dofs(d.FE_SimplexP(1))
-    with pytest.raises(ValueError, match="scalar Q1 or Q2"):
-        d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
+    with pytest.raises(ValueError, match="mapping does not match the triangulation reference cell"):
+        d.VectorTools.interpolate_boundary_values(dh, 0, 0., mapping=d.MappingQ1())
     with pytest.raises(ValueError, match="mapping does not match the triangulation reference cell"):
         d.VectorTools.interpolate_boundary_values(
             square_layout(), 0, 0., mapping=triangles.get_default_mapping(),
@@ -171,4 +172,27 @@ def test_invalid_arguments_and_unavailable_dimension_context():
     with pytest.raises(ValueError, match=r"expects dimensions \(3, 3\), got \(2, 2\)"):
         d.Dimensions(3).VectorTools.interpolate_boundary_values(dh, 0, 0.)
     with pytest.raises(NotImplementedError, match="interpolate_boundary_values is unavailable"):
-        d.Dimensions(3).VectorTools.interpolate_boundary_values(object(), 0, 0.)
+        d.Dimensions(2, 3).VectorTools.interpolate_boundary_values(object(), 0, 0.)
+
+
+def test_coordinate_snapshot_rejects_foreign_domains_and_renumbering():
+    dh = square_layout()
+    other = square_layout()
+    assert dh.n_dofs() == other.n_dofs()
+    x = ufl.SpatialCoordinate(dh.triangulation)
+    interpolate = d.VectorTools.interpolate_boundary_values
+    with pytest.raises(ValueError, match="space's triangulation"):
+        interpolate(other, 0, ufl.dot(x, x))
+    with pytest.raises(ValueError, match="operation Sin"):
+        interpolate(dh, 0, ufl.sin(x[0]))
+    values = interpolate(dh, 0, ufl.dot(x, x))
+    with pytest.raises(ValueError, match="different DoF handler"):
+        values._validate_layout(other)
+    d.DoFRenumbering.Cuthill_McKee(dh)
+    with pytest.raises(ValueError, match="DoF layout changed"):
+        dict(values)
+    points = d.DoFTools.map_dofs_to_support_points(dh)
+    renumbered = interpolate(dh, 0, ufl.dot(x, x))
+    assert dict(renumbered) == {
+        i: p @ p for i, p in enumerate(points) if np.any(np.abs(p) == 1.)
+    }

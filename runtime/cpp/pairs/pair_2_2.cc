@@ -1,4 +1,3 @@
-#include "assembly/constant_boundary_values.h"
 #include "discretization/dof_cell_bindings.h"
 #include "discretization/dof_support_points.h"
 #include "discretization/cell_data_bindings.h"
@@ -32,7 +31,6 @@ namespace py_dealii
     register_kelly_estimator(module);
     register_fe_values(module);
     register_dof_support_points(module);
-    register_constant_boundary_values(module);
     register_assembly_2_2(module);
     register_grid_out(module);
     register_solution_transfer(module);

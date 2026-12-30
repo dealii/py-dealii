@@ -78,6 +78,17 @@ The point function reads field samples, constants and requested coordinates. It 
 
 **Boundary selection.** Use integer `boundary_id` values assigned by the mesh generator or `"on_boundary"` for all boundary faces. The mesh generator is responsible for marking faces. Future `ds(id)` integrals should use the same numbering.
 
+**Scalar boundary trace.** The internal
+`assembly::scalar_boundary_support_points` in
+[`boundary_trace.h`](../runtime/cpp/assembly/boundary_trace.h) returns one
+physical point for each selected global DoF in ascending DoF order. The
+selector is a numeric boundary ID or an empty optional for the exterior.
+The points use the operation's mapping and the handler's current numbering.
+Batch evaluation can use the points in iteration order and scatter to the
+corresponding keys. Discrete data can be gathered using those keys on the
+same layout. The trace includes hanging DoFs. Constraint preparation
+applies hanging-node precedence when installing prescribed values.
+
 **Boundary conditions.** Define the mathematical reference through u = C y + g, where C injects free DoFs and g carries prescribed data. Raw `assemble` returns the unconstrained functional, vector or matrix. The free system for a linear problem is Cᵀ A C y = Cᵀ (b − A g). Use joint matrix and right-hand-side assembly for inhomogeneous data. The equations above describe the free part of the system. The public `A, b = d.assemble_system(a, L, bcs)` retains all DoFs and follows the deal.II `AffineConstraints` convention for constrained rows. Make the constraint object available to callers. After solving, distribute the constraints to reconstruct the physical field, including prescribed values and hanging nodes.
 
 **Linear solver.** Use serial UMFPACK by default for Poisson and Newton

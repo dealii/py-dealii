@@ -4,7 +4,9 @@ from collections.abc import Mapping
 from numbers import Integral
 
 import numpy as np
+from ufl.core.expr import Expr
 
+from ._boundary_expression import CoordinateBoundaryValue
 from .dimensions import _check_dimensions
 from .model.objects import DoFHandler, _native, _real_scalar
 
@@ -44,7 +46,7 @@ class VectorTools:
 
     @staticmethod
     def interpolate_boundary_values(dh, boundary_id, value, *, mapping=None):
-        """Return a read-only mapping from boundary DoF indices to scalar values."""
+        """Snapshot a scalar constant or coordinate expression on one boundary ID."""
         _check_dimensions("VectorTools.interpolate_boundary_values", dh, mapping)
         if not isinstance(dh, DoFHandler):
             raise TypeError("Expected a dealii DoFHandler")
@@ -52,23 +54,26 @@ class VectorTools:
             raise TypeError("boundary_id must be an integer")
         if not 0 <= boundary_id < np.iinfo(np.uintc).max:
             raise ValueError("boundary_id is outside the native boundary ID range")
-        try:
-            value = _real_scalar(value, "value")
-        except OverflowError:
-            raise ValueError("the prescribed boundary value must be finite") from None
+        native = _native()
+        if isinstance(value, Expr):
+            value = CoordinateBoundaryValue(value, dh.triangulation.ufl_domain())
+            interpolate = native._interpolate_coordinate_boundary_values
+        else:
+            try:
+                value = _real_scalar(value, "value")
+            except OverflowError:
+                raise ValueError("the prescribed boundary value must be finite") from None
+            interpolate = native._interpolate_constant_boundary_values
 
         # Check distribution before negotiating a mapping, even on an empty mesh.
         dh.n_dofs()
         if mapping is None:
             mapping = dh.triangulation.get_default_mapping()
-        native = _native()
         if not isinstance(mapping, native.Mapping):
             raise TypeError("Expected a dealii Mapping")
         mesh_generation = dh.triangulation.generation
         layout_generation = dh.layout_generation
-        values = native._interpolate_constant_boundary_values(
-            dh._handle, int(boundary_id), value, mapping,
-        )
+        values = interpolate(dh._handle, int(boundary_id), value, mapping)
         result = _BoundaryValues(dh, values, mesh_generation, layout_generation)
         result._validate_layout(dh)
         return result

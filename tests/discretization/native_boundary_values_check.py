@@ -1,5 +1,6 @@
 """Compare native interpolation with the same cases set up directly in deal.II."""
 
+from math import isclose
 import subprocess
 import sys
 
@@ -7,8 +8,8 @@ import _native as native
 
 
 cases = subprocess.check_output([sys.argv[1]], text=True).splitlines()
-assert len(cases) == 10
-for case in cases:
+assert len(cases) == 26
+for case in cases[:10]:
     degree, refinements, colorize, boundary, value, n_dofs, *values = case.split()
     expected = {int(index): float(prescribed)
                 for index, prescribed in zip(values[::2], values[1::2], strict=True)}
@@ -25,3 +26,38 @@ for case in cases:
     if refinements == "5":
         assert layout.n_dofs() == 1089
         assert len(expected) == 128
+
+
+def coordinate_value(point):
+    x, y = point
+    return 2 * x**2 + y**2 - y
+
+
+for case in cases[10:]:
+    family, degree, boundary, n_dofs, *values = case.split()
+    degree, boundary, n_dofs = int(degree), int(boundary), int(n_dofs)
+    expected = {int(index): float(prescribed)
+                for index, prescribed in zip(values[::2], values[1::2], strict=True)}
+    tria = native.Triangulation()
+    if family == "P":
+        tria.subdivided_hyper_rectangle_with_simplices(
+            [2, 3], (-1., -2.), (2., 1.), colorize=True,
+        )
+        element = native.FE_SimplexP(degree)
+        mapping = tria.get_default_mapping()
+    else:
+        tria.subdivided_hyper_rectangle([2, 3], (-1., -2.), (2., 1.), colorize=True)
+        element = native.FE_Q(degree)
+        mapping = native.MappingQ1()
+    layout = native.DoFHandler(tria)
+    layout.distribute_dofs(element)
+    assert layout.n_dofs() == n_dofs
+    actual = native._interpolate_coordinate_boundary_values(
+        layout, boundary, coordinate_value, mapping,
+    )
+    constraints = native.prepare_constraints(layout, mapping, [(boundary, coordinate_value)])
+    assert list(actual) == list(expected)
+    assert {i for i in range(n_dofs) if constraints.is_constrained(i)} == expected.keys()
+    for i, value in expected.items():
+        assert isclose(actual[i], value, rel_tol=0, abs_tol=1e-13)
+        assert isclose(constraints.inhomogeneity(i), value, rel_tol=0, abs_tol=1e-13)
