@@ -122,6 +122,20 @@ class DataOut:
                 raise OSError(f"Could not write VTU output to {destination}") from error
             os.replace(temporary, destination)
 
+    def to_pyvista(self):
+        """Return an independent PyVista UnstructuredGrid from the native patches."""
+        try:
+            import pyvista
+        except ImportError as error:
+            raise ImportError(
+                "DataOut.to_pyvista() requires PyVista. Install it with pip install pyvista."
+            ) from error
+
+        cells, cell_types, points, point_data = self._patches_for_output().vtk_arrays()
+        grid = pyvista.UnstructuredGrid(cells, cell_types, points)
+        grid.point_data.update(point_data)
+        return grid
+
 
 def write_vtu(path, **fields):
     """Write named Functions on a single DoF layout to a VTU file."""

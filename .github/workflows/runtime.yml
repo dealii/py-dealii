@@ -65,7 +65,7 @@ jobs:
           time uv build --wheel --no-build-isolation --out-dir wheels ./runtime
           time uv pip install --strict wheels/*.whl
 
-          python -m pytest -q tests examples/hyperelastic/test_acceptance.py
+          PY_DEALII_REQUIRE_PYVISTA=1 python -m pytest -q tests examples/hyperelastic/test_acceptance.py
 
           python examples/hyperelastic/hyperelastic.py --cells 4 --degree 2 \
             --cache-dir build/hyperelastic-cache

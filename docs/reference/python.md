@@ -459,6 +459,7 @@ d.DataOut.attach_dof_handler(self, dh)
 d.DataOut.add_data_vector(self, field, name)
 d.DataOut.build_patches(self, n_subdivisions=None, *, mapping=None)
 d.DataOut.write_vtu(self, path)
+d.DataOut.to_pyvista(self)
 d.write_vtu(path, **fields)
 ```
 
@@ -495,8 +496,8 @@ write_vtu("solution.vtu", solution=u)
 `build_patches()` captures the current field values and mapped points.
 After `u.assign(...)` or an edit, call `build_patches()` again to update an
 explicitly built output. An output that has no explicit build samples current
-values on each write. Adding a field invalidates the previous build. Active
-field edits, incompatible handlers, and layouts invalidated by refinement,
+values on each write or conversion. Adding a field invalidates the previous
+build. Active field edits, incompatible handlers, and layouts invalidated by refinement,
 redistribution or renumbering raise an error. Create a fresh output with the
 current fields after a layout change.
 
@@ -519,6 +520,24 @@ Create the parent directory before writing. The destination is replaced
 after a successful write and close. File failures raise `OSError`. The
 writer works without PyVista or Python VTK. Open the file in ParaView or use
 `pyvista.read("solution.vtu")` with PyVista installed separately.
+
+`to_pyvista()` works on both the explicit and named-field forms. It returns an
+independent `pyvista.UnstructuredGrid` directly from the native patches without
+creating files. It preserves the VTU cell types, connectivity, Float32 mapped
+points and named `point_data` arrays. Samples at coincident coordinates keep their
+cell-local point IDs and values. The grid remains valid after field updates,
+mesh refinement or destruction of the output and source objects. It can be
+edited independently of the source.
+
+```python
+grid = compact.to_pyvista()
+grid.plot(scalars="solution", show_edges=True)
+```
+
+Install PyVista separately to use this method. If PyVista cannot be imported,
+`to_pyvista()` raises `ImportError`. A new conversion requires a current DoF
+layout and raises `ValueError` on a stale layout or `RuntimeError` during an
+active field edit.
 
 ## Boundary interpolation
 

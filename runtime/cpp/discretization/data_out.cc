@@ -1,4 +1,5 @@
 #include "data_out.h"
+#include "data_out_vtk.h"
 #include "native_types.h"
 
 #include <deal.II/lac/vector.h>
@@ -89,6 +90,12 @@ namespace py_dealii
         stream.close();
       }
 
+      nb::tuple
+      vtk_arrays() const
+      {
+        return output.vtk_arrays();
+      }
+
     private:
       void
       add_function(const std::string &name,
@@ -116,7 +123,7 @@ namespace py_dealii
       std::shared_ptr<Layout> layout;
       std::shared_ptr<const Mapping> mapping;
       std::deque<dealii::Vector<double>> function_values;
-      dealii::DataOut<dim, spacedim> output;
+      detail::DataOutWithVtkArrays<dim, spacedim> output;
     };
   }
 
@@ -126,7 +133,8 @@ namespace py_dealii
   {
     using Patches = DataOutPatches<dim, spacedim>;
     nb::class_<Patches>(module, "_DataOutPatches")
-      .def("write_vtu", &Patches::write_vtu, nb::arg("path"));
+      .def("write_vtu", &Patches::write_vtu, nb::arg("path"))
+      .def("vtk_arrays", &Patches::vtk_arrays);
     module.def("_build_data_out_patches",
                [](std::shared_ptr<typename Patches::Layout> layout,
                   std::shared_ptr<const typename Patches::Mapping> mapping,
