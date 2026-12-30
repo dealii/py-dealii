@@ -70,3 +70,44 @@ Out-of-scope changes and open design questions
 ```
 
 At handoff, add the commit, changed paths, commands, observed results, skipped configurations, remaining risks and the next consumer to notify. Report local tests and hosted CI separately. A completed component test is evidence for its own package. Closing a milestone also requires the integrated checks in the verification plan.
+
+## M6 adaptive step-6 and the manual
+
+The [adaptive runtime contract](adaptive-contract.md) is the common interface
+for [M6](https://github.com/dealii/py-dealii/issues/11). The earlier package
+table records the initial implementation plan. The table here assigns M6 file
+ownership and lists the direct prerequisites at planning time. Check the
+linked issues for current status and dependency changes.
+
+| Package | Owner paths and integration | Direct prerequisites |
+| --- | --- | --- |
+| [C0](https://github.com/dealii/py-dealii/issues/12) | `docs/adaptive-contract.md`, cross-links and this table | |
+| [REF](https://github.com/dealii/py-dealii/issues/13) | `tests/reference/step6/` and its CTest registration | |
+| [P12](https://github.com/dealii/py-dealii/issues/14) | Geometric accessors and traversal under `runtime/cpp/discretization/`, `tests/discretization/test_cells.py`, Mesh traversal delegates | C0 |
+| [P18](https://github.com/dealii/py-dealii/issues/15) | Disk generation, mesh operations and associated generations in `native_types.{h,cc}`; adaptation tests and Mesh delegates | C0 |
+| [P22](https://github.com/dealii/py-dealii/issues/16) | `compiler/src/dealii_ufl/{forms,jit}/`, compiler regression tests and piecewise quadrature fallback in `assembly.py` | |
+| [P13](https://github.com/dealii/py-dealii/issues/17) | DoF accessors, `DofLayout` and FunctionSpace traversal; `tests/discretization/test_dof_cells.py` | P12 |
+| [P14](https://github.com/dealii/py-dealii/issues/18) | Volume evaluator, native bindings, Python adapter and evaluation tests | P13 |
+| [P15](https://github.com/dealii/py-dealii/issues/19) | System and constraint storage in `runtime/cpp/assembly/`, constrained scatter and the assembled solve entry point | P13, P18 |
+| [P16](https://github.com/dealii/py-dealii/issues/20) | Raw cell evaluation and local Python assembly, with shared kernel extraction coordinated with P15 | P13 |
+| [P17a](https://github.com/dealii/py-dealii/issues/21) | CellData and grid marking implementation and tests | P12, P18 |
+| [P17b](https://github.com/dealii/py-dealii/issues/22) | Native Kelly implementation, Python facade and estimator tests | P17a, P13 |
+| [P19](https://github.com/dealii/py-dealii/issues/23) | Face/subface additions to the evaluator and cell adjacency, flux example and tests | P14, P18 |
+| [P20](https://github.com/dealii/py-dealii/issues/24) | Transfer implementation and its adaptation hooks, example and tests | P13, P18 |
+| [P21a](https://github.com/dealii/py-dealii/issues/25) | Native VTU output, Python facade and independent reader regression | P17a, P13 |
+| [P23](https://github.com/dealii/py-dealii/issues/26) | `runtime/cpp/linear/serial_system.h`, linear solver bindings and `linear.py` options and tests | P15 |
+| [INT](https://github.com/dealii/py-dealii/issues/27) | `examples/step6/` and four-path comparisons under `tests/integration/` | REF, P14, P15, P16, P17b, P22, P23 |
+| [P21b](https://github.com/dealii/py-dealii/issues/28) | `notebooks/Step6.ipynb`, Start link, image allowlists and adaptive CI coverage | INT, P21a, VIS |
+| [D1](https://github.com/dealii/py-dealii/issues/29) | `site/` foundation, styling, brand assets and guide adapter | |
+| [D2](https://github.com/dealii/py-dealii/issues/30) | Guide publication and tested API reference in `site/` | D1 |
+| [D3](https://github.com/dealii/py-dealii/issues/31) | Documentation workflow and Pages validation and deployment | D1 |
+| [D4](https://github.com/dealii/py-dealii/issues/32) | Adaptive step-6 manual chapter and runnable manual example checks | D2, P21b, P19, P20 |
+| [VIS](https://github.com/dealii/py-dealii/issues/33) | Notebook image visualization dependencies and PyVista smoke check | |
+
+Feature owners wire their own entries in `runtime/CMakeLists.txt`,
+`runtime/cpp/discretization/native_bindings.cc` and `dealii/__init__.py`.
+Coordinate those edits in M6 before rebasing. P12 and P18 share the mesh
+wrapper and `model/objects.py`. P15, P16 and P23 share
+`runtime/cpp/kernel/assembly_bindings.cc` and the Python assembly or solve
+adapters. REF and P21b coordinate the oracle build in runtime CI. VIS owns the
+initial image plotting setup and P21b adds adaptive notebook execution.
