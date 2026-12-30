@@ -46,10 +46,20 @@ def test_installed_poisson_example(tmp_path):
             assert row["h1_rate"] == pytest.approx(degree, abs=0.2)
 
 
-def test_migration_guide(tmp_path):
+@pytest.mark.parametrize("with_preview", [False, True], ids=["solve", "preview"])
+def test_migration_guide(tmp_path, with_preview):
     guide = Path(__file__).resolve().parents[2] / "docs/tutorials/poisson.md"
     migration = guide.read_text().split("## Migrate a Poisson solve to Triangulation", 1)[1]
+    if with_preview:
+        image = pytest.importorskip("PIL.Image")
+        pytest.importorskip("pyvista")
+    else:
+        migration = migration.split("## Preview the computed field", 1)[0]
     examples = [block.split("```", 1)[0] for block in migration.split("```python\n")[1:]]
     code = "\n".join([*examples, "assert report.converged"])
     run = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
+    if with_preview:
+        with image.open(tmp_path / "poisson-warped.png") as preview:
+            assert preview.format == "PNG"
+            assert any(low < high for low, high in preview.convert("RGB").getextrema())

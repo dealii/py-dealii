@@ -171,6 +171,26 @@ for failures and report fields.
 
 The example uses homogeneous 2D grids and serial assembled systems.
 
+## Preview the computed field
+
+Put `uh.plot(show_edges=True)` last in a notebook cell for a static
+preview of the current scalar field. The Poisson notebook renders the
+manufactured solution on four Q1 cells and on one Q2 cell with a
+nonzero interior value. The two images share a color scale.
+
+Use the native FE grid in PyVista to change the view. This example
+saves a surface whose height is the computed solution.
+
+```python
+grid = d.DataOut(solution=uh).to_pyvista()
+grid.warp_by_scalar("solution").plot(
+    show_edges=True, cmap="viridis", off_screen=True, screenshot="poisson-warped.png"
+)
+```
+
+See the [Python reference](../reference/python.md#fields-and-mutation)
+for the static preview options.
+
 ## Run the notebook headlessly
 
 The notebook image includes PyVista and the OSMesa software renderer.
@@ -187,14 +207,15 @@ VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow PYVISTA_OFF_SCREEN=true \
 
 Choose the installed environment's Python kernel. Set `POISSON_CXX` to a
 C++ compiler wrapper when the default compiler is unsuitable. The downloadable
-notebook already includes the verified table and field image. Run the cells to
+notebook already includes the verified table and field images. Run the cells to
 reproduce the results in your environment.
 
 ## Verification record
 
-The table and image below come from the same Poisson notebook run with
-deal.II 9.8.0 and explicit `QGauss(4)`. Subdivisions are counted along
-each axis before a square is split into two triangles.
+The table records the Poisson notebook convergence run with deal.II 9.8.0
+and explicit `QGauss(4)`. Subdivisions are counted along each axis before
+a square is split into two triangles. The field image is the notebook's
+Q1 preview.
 
 | Mesh | Space | Solution | Subdivisions per axis | DoFs | L² error | Rate | H¹ seminorm error | Rate | Residual | Boundary error |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

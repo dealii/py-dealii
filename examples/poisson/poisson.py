@@ -252,58 +252,52 @@ if __name__ == "__main__" and "__file__" not in globals():
 # %% [markdown] id="inline-plot-intro"
 # ## Plot the computed field inline
 #
-# Show the same manufactured problem on a Q1 mesh with two subdivisions
-# per axis. The mesh edges and the color bar identify the grid and the
-# solution values. Match the nodal values to the plot using the native
-# DoF support coordinates.
+# Show the manufactured solution on a 2 by 2 Q1 mesh and on one Q2 cell.
+# Both plots use the same color scale and show the element edges. The
+# Q2 field has zero values along its boundary and a nonzero interior
+# value that the preview retains. The PyVista grid comes directly from
+# the finite element field and can be reused for a custom view.
+
 
 # %% id="inline-plot-code"
-def render_field(grid, scalars, *, clim):
-    from IPython.display import display
-    import pyvista as pv
-
-    plotter = pv.Plotter(off_screen=True, window_size=(600, 440))
-    try:
-        plotter.set_background("white")
-        plotter.add_mesh(grid, scalars=scalars, show_edges=True, clim=clim, lighting=False,
-                         scalar_bar_args={"title": scalars, "color": "black"})
-        plotter.add_text("Quadrilateral Q1, 2 × 2", color="black", font_size=12)
-        plotter.view_xy()
-        plotter.enable_parallel_projection()
-        figure = plotter.show(jupyter_backend="static", return_viewer=True)
-        display(figure, metadata={"image/png": {
-            "alt": "Four Q1 cells with zero boundary values and a positive center value",
-            "caption": "Computed Poisson solution on a 2 by 2 quadrilateral Q1 mesh.",
-        }})
-    finally:
-        plotter.close()
-
-
-def poisson_plot_grid(*, cache_dir, compiler):
-    import pyvista as pv
-
-    n = 2
-    V, a, L = setup_case(n, 1, "quadrilateral")
+def solve_for_preview(n, degree, *, cache_dir, compiler):
+    V, a, L = setup_case(n, degree, "quadrilateral")
     u = d.Function(V)
-    d.solve(a == L, u, bcs=[d.DirichletBC(V, 0.0, "on_boundary")],
-            cache_dir=cache_dir, compiler=compiler, quadrature=d.QGauss(4))
-    dof_xy = d.DoFTools.map_dofs_to_support_points(V.dof_handler)
-    lattice = np.rint(n * dof_xy).astype(int)
-    point_ids = lattice[:, 0] + (n + 1) * lattice[:, 1]
-    order = np.argsort(point_ids)
-
-    grid = pv.ImageData(dimensions=(n + 1, n + 1, 1), spacing=(1/n, 1/n, 1))
-    np.testing.assert_array_equal(point_ids[order], np.arange(grid.n_points))
-    np.testing.assert_allclose(dof_xy[order], grid.points[:, :2], rtol=0, atol=1e-12)
-    grid.point_data["Solution u"] = u.snapshot()[1][order]
-    return grid
+    report = d.solve(a == L, u, bcs=[d.DirichletBC(V, 0.0, "on_boundary")],
+                     cache_dir=cache_dir, compiler=compiler, quadrature=d.QGauss(4))
+    check(report.converged, "Linear solve failed")
+    return u
 
 
 if __name__ == "__main__" and "__file__" not in globals():
+    from IPython.display import display
+
+    preview = dict(show_edges=True, clim=(0.0, 0.08), title="Solution u")
     with TemporaryDirectory(prefix="poisson-plot-") as cache:
-        plot_grid = poisson_plot_grid(cache_dir=Path(cache), compiler=compiler)
-    print(f"Solution extrema: {plot_grid['Solution u'].min():.6f}, {plot_grid['Solution u'].max():.6f}")
-    render_field(plot_grid, "Solution u", clim=(0.0, 0.07))
+        u = solve_for_preview(2, 1, cache_dir=Path(cache), compiler=compiler)
+    grid = d.DataOut(solution=u).to_pyvista()
+    values = grid.point_data["solution"]
+    np.testing.assert_allclose([values.min(), values.max()], [0., 5/64], rtol=0, atol=1e-8)
+    print(f"Solution extrema: {values.min():.6f}, {values.max():.6f}")
+    display(u.plot(**preview), include=["image/png"], metadata={"image/png": {
+        "alt": "Four Q1 cells with zero boundary values and a positive center value",
+        "caption": "Computed Poisson solution on a 2 by 2 quadrilateral Q1 mesh.",
+    }})
+
+
+# %% id="inline-plot-q2"
+if __name__ == "__main__" and "__file__" not in globals():
+    with TemporaryDirectory(prefix="poisson-plot-q2-") as cache:
+        u_q2 = solve_for_preview(1, 2, cache_dir=Path(cache), compiler=compiler)
+    q2_grid = d.DataOut(solution=u_q2).to_pyvista()
+    interior = np.all(q2_grid.points[:, :2] == 0.5, axis=1)
+    check(interior.sum() == 1, "Expected one Q2 interior sample")
+    np.testing.assert_allclose(q2_grid["solution"][interior], 1/16, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(q2_grid["solution"][~interior], 0, rtol=0, atol=1e-12)
+    display(u_q2.plot(**preview), include=["image/png"], metadata={"image/png": {
+        "alt": "One Q2 cell with a positive interior value and zero boundary values",
+        "caption": "Computed Poisson solution on a single quadrilateral Q2 cell.",
+    }})
 
 
 # %% id="poisson-cli"
