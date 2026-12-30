@@ -69,7 +69,7 @@ class _Domain(ufl.Mesh):
 
 
 class Triangulation:
-    """Own the native grid and its stable symbolic domain. Populate with GridGenerator."""
+    """Own the native grid and its stable symbolic domain."""
 
     def __init__(self):
         self._handle = _native().Triangulation()

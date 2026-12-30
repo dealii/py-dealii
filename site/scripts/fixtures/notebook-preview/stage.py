@@ -13,7 +13,7 @@ from nbclient import NotebookClient
 HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[3]
 sys.path.insert(0, str(REPOSITORY))
-from scripts.generate_notebooks import build_bundle, bundle_path, file_record, json_bytes
+from scripts.generate_notebooks import build_bundle, bundle_path, file_record, json_bytes, read_file
 
 
 def write(root, filename, data):
@@ -112,6 +112,11 @@ def stage(root, *, published_fixture=False):
         )
         write(bundle, notebook_name, notebook_bytes)
         write(bundle, "manifest.json", json_bytes(manifest))
+    for entry in catalog["entries"]:
+        for record in entry["inputs"]:
+            filename = record["path"]
+            if not (root / filename).is_file():
+                write(root, filename, read_file(REPOSITORY, filename, "examples"))
     write(root, catalog_path, json_bytes(catalog))
 
 
