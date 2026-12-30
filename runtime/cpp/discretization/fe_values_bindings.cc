@@ -220,6 +220,25 @@ namespace py_dealii
         });
       }
 
+      nb::object
+      evaluate(const nb::object &expression) const
+      {
+        check_access();
+        if ((flags & update_quadrature_points) == 0)
+          throw std::runtime_error("FEValues.evaluate requires the update_quadrature_points flag");
+        const auto bound = cell;
+        const auto points = quadrature_points();
+        auto result = nb::module_::import_("dealii.binding.expressions")
+                        .attr("evaluate_coordinate_expression")(
+                          expression, nb::cast(bound->triangulation()),
+                          nb::cast(points, nb::rv_policy::reference));
+        // JIT compilation and execution can release the GIL.
+        check_access();
+        if (bound != cell)
+          throw std::runtime_error("FEValues was reinitialized during expression evaluation");
+        return result;
+      }
+
       Array
       JxW() const
       {
@@ -401,7 +420,9 @@ namespace py_dealii
       if constexpr (std::is_same_v<Evaluator, dealii::FEValues<2>>)
         cls.def("reinit", [](Bound &self, std::shared_ptr<TriangulationCell> cell) {
           self.reinit(std::move(cell));
-        }, "cell"_a);
+        }, "cell"_a)
+          .def("evaluate", &Bound::evaluate, "expression"_a,
+               "Sample a real scalar coordinate UFL expression at the current quadrature points.");
       else
         {
           cls.def_prop_ro("normal_vectors", &Bound::normal_vectors, nb::rv_policy::reference);

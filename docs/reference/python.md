@@ -253,6 +253,7 @@ example, `q` is seven on triangles and nine on quadrilaterals.
 | `fe.shape_hessians` | `(q, i, s, s)` | `(q, i, c, s, s)` |
 | `fe.get_function_values(u)` | `(q,)` | `(q, c)` |
 | `fe.get_function_gradients(u)` | `(q, s)` | `(q, c, s)` |
+| `fe.evaluate(expression)` | `(q,)` | `(q,)` |
 
 Points and derivatives use physical coordinates. `JxW` includes the mapping
 Jacobian and quadrature weight, so its sum integrates cell measure. Indices
@@ -293,6 +294,39 @@ phi, grad = fe.shape_values, fe.shape_gradients
 np.testing.assert_allclose(mass, phi.T @ (weights[:, None] * phi), atol=1e-12)
 np.testing.assert_allclose(stiffness, np.einsum("q,qid,qjd->ij", weights, grad, grad), atol=1e-12)
 np.testing.assert_allclose(load, phi.T @ weights, atol=1e-12)
+```
+
+### Evaluate a UFL coordinate expression
+
+Call `fe.evaluate(expression)` after `fe.reinit(cell)` with
+`d.update_quadrature_points` enabled. The result is a read-only
+`float64` snapshot of shape `(q,)` in `fe.quadrature_points` row order,
+using the evaluator's current mapping and cell. The expression must use the
+active cell's UFL mesh domain or be a domain-free UFL scalar literal.
+Real scalar coordinate arithmetic, dot products and supported UFL
+conditionals use the checked pointwise JIT. Vector and tensor expressions,
+free indices, discrete fields, UFL constants, test and trial arguments,
+and integrals are unsupported. Invalid expressions raise `ValueError`.
+Invalid values during evaluation raise `FloatingPointError` with the
+failing quadrature row. Apply weights and basis contractions separately.
+
+```python
+import dealii as d
+import numpy as np
+import ufl
+
+s = d.Dimensions(2)
+tria = s.Triangulation()
+s.GridGenerator.hyper_cube(tria)
+V = s.FunctionSpace(tria, "Q", 1)
+x = ufl.SpatialCoordinate(tria)
+k = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
+fe = s.FEValues(V, s.QGauss(2))
+fe.reinit(next(iter(V.active_cells())))
+
+kq = fe.evaluate(k)
+G = fe.shape_gradients
+A_cell = np.einsum("q,qid,qjd->ij", kq * fe.JxW, G, G)
 ```
 
 ## Face and subface evaluation
