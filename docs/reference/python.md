@@ -484,6 +484,43 @@ concentrated indicator in Python and runs both strategies.
 python examples/adaptation/mark_cells.py
 ```
 
+## Kelly error indicators
+
+```text wrap
+d.KellyErrorEstimator.estimate(u, *, mapping=None, quadrature=None)
+```
+
+Pass a constraint-distributed scalar Q1 or Q2 `Function` on a two-dimensional
+quadrilateral mesh. The operation reads one snapshot of `u` and returns
+`CellData` owned by the current triangulation. Use `eta[cell]` to read the
+indicator for an active DoF cell, or `np.asarray(eta)` to copy all indicators
+in active-cell index order. Native float precision is preserved through
+grid marking. The operation is also available on `d.Dimensions(2)`.
+
+The mapping defaults to the triangulation's linear mapping. Pass a compatible
+`mapping=` to override it. The default face rule is `QGauss(degree + 1)` and
+the optional `quadrature=` sets the number of points on each face or subface.
+The native estimator handles hanging interfaces directly. After a solve,
+pass the reconstructed solution so the values on hanging DoFs obey their
+constraints. For manually assigned values, distribute the appropriate
+constraints before estimating.
+
+The step-6 configuration uses the jump of the normal derivative, default
+cell-diameter weighting and an empty Neumann boundary map. A flux indicator
+for variable diffusion can instead jump the coefficient-weighted normal
+derivative. An exact error norm compares the discrete field with a reference
+solution. Stale layouts raise `ValueError`, active edits raise `RuntimeError`
+and unsupported elements or cells raise `NotImplementedError`.
+
+The [Kelly refinement example](../../examples/adaptation/kelly_refine.py)
+prints the indicators, marks the active mesh and executes refinement. Its
+indicator vector norm is approximately `1.097738` and refinement increases
+the active-cell count from four to ten.
+
+```sh
+python examples/adaptation/kelly_refine.py
+```
+
 ## Quadrature, constraints and assembly
 
 ```text wrap

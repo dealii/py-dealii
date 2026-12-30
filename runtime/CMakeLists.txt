@@ -37,6 +37,7 @@ nanobind_add_module(_native
   cpp/discretization/triangulation_cell_bindings.cc
   cpp/discretization/triangulation_manifold_bindings.cc
   ${pair_sources})
+target_sources(_native PRIVATE cpp/discretization/kelly_estimator.cc)
 target_include_directories(_native PRIVATE cpp "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
 set_target_properties(_native PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
@@ -81,6 +82,16 @@ if(BUILD_TESTING)
   target_include_directories(test_native_cell_data PRIVATE cpp)
   target_link_libraries(test_native_cell_data PRIVATE dealii::dealii)
   add_test(NAME native_cell_data COMMAND test_native_cell_data)
+
+  add_executable(test_reference_kelly ../tests/discretization/reference_kelly.cc)
+  target_link_libraries(test_reference_kelly PRIVATE dealii::dealii)
+  add_test(
+    NAME native_kelly
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_kelly_check.py"
+            "$<TARGET_FILE:test_reference_kelly>"
+  )
 
   add_test(
     NAME native_discretization
