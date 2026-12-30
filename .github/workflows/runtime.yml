@@ -8,6 +8,7 @@ on:
       - runtime/**
       - tests/**
       - examples/**
+      - docs/adaptive-contract.md
   push:
     branches: [main]
     paths:
