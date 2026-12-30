@@ -144,6 +144,88 @@ an element without primitive nodal support points, or an incompatible
 mapping raises `ValueError`. A non-handler or a non-mapping argument
 raises `TypeError`. Incomplete global index coverage raises `RuntimeError`.
 
+## Cell evaluation
+
+```text wrap
+d.FEValues(space_or_mapping, element_or_rule=None, quadrature=None, *, mapping=None, flags=None)
+```
+
+Construct with `d.FEValues(V, rule)` or `d.FEValues(mapping, element, rule)`.
+The first form uses `V.triangulation.get_default_mapping()` by default.
+Pass `mapping=` to override it for one evaluator. The explicit form can bind
+any compatible active cell. On a DoF cell its element must be the element
+used to distribute the layout. The space form also checks the triangulation
+and, for a DoF cell, the handler and layout of `V`.
+
+Call `fe.reinit(cell)` before accessing data. Both geometric cells and DoF
+cells provide points, weights and shapes. For `fe.get_function_values(u)`
+or `fe.get_function_gradients(u)`, bind a DoF cell from the current layout of
+`u`. Each call reads the current cell's coefficients and reflects committed
+updates to the field.
+
+The default flags are `d.update_values | d.update_gradients |
+d.update_quadrature_points | d.update_JxW_values`. Pass a subset when only a
+few quantities are needed. For example, `flags=d.update_JxW_values` enables
+weights alone. Include `d.update_hessians` to enable `fe.shape_hessians`.
+Reading a disabled quantity or accessing an evaluator before reinit raises
+`RuntimeError`. A stale cell or incompatible layout raises `ValueError`.
+
+NumPy results are read-only `float64` snapshots and can be kept across
+reinitialization, mesh changes and deletion of the evaluator. Here `q` is
+the actual quadrature size, `i` counts local DoFs, `c` counts components,
+and `s` is the physical coordinate dimension. With `QGauss(3)`, for
+example, `q` is seven on triangles and nine on quadrilaterals.
+
+| Quantity | Scalar shape | Vector shape |
+| --- | --- | --- |
+| `fe.quadrature_points` | `(q, s)` | `(q, s)` |
+| `fe.JxW` | `(q,)` | `(q,)` |
+| `fe.shape_values` | `(q, i)` | `(q, i, c)` |
+| `fe.shape_gradients` | `(q, i, s)` | `(q, i, c, s)` |
+| `fe.shape_hessians` | `(q, i, s, s)` | `(q, i, c, s, s)` |
+| `fe.get_function_values(u)` | `(q,)` | `(q, c)` |
+| `fe.get_function_gradients(u)` | `(q, s)` | `(q, c, s)` |
+
+Points and derivatives use physical coordinates. `JxW` includes the mapping
+Jacobian and quadrature weight, so its sum integrates cell measure. Indices
+are zero-based. `fe.dof_indices()` iterates local basis indices in deal.II
+order. Use `cell.dof_indices` on a DoF cell for the corresponding global
+numbers. `fe.quadrature_point(q)`, `fe.shape_value(i, q)`, and
+`fe.shape_grad(i, q)` provide individual entries. For vector shapes, supply
+`component=c` to the shape accessors, including for a one-component vector.
+An out-of-range index raises `IndexError`.
+
+This example computes the mass matrix, Laplace stiffness matrix and
+unit-source load on a single cell, first in loops and then with NumPy.
+
+```python
+import dealii as d
+import numpy as np
+
+tria = d.Triangulation()
+d.GridGenerator.hyper_cube(tria)
+V = d.FunctionSpace(tria, "Q", 2)
+fe = d.FEValues(V, d.QGauss(3))
+fe.reinit(next(iter(V.active_cells())))
+
+n = len(fe.dof_indices())
+mass, stiffness, load = np.zeros((n, n)), np.zeros((n, n)), np.zeros(n)
+weights = fe.JxW
+for q in fe.quadrature_point_indices():
+    for i in fe.dof_indices():
+        phi_i = fe.shape_value(i, q)
+        grad_i = fe.shape_grad(i, q)
+        load[i] += weights[q] * phi_i
+        for j in fe.dof_indices():
+            mass[i, j] += weights[q] * phi_i * fe.shape_value(j, q)
+            stiffness[i, j] += weights[q] * np.dot(grad_i, fe.shape_grad(j, q))
+
+phi, grad = fe.shape_values, fe.shape_gradients
+np.testing.assert_allclose(mass, phi.T @ (weights[:, None] * phi), atol=1e-12)
+np.testing.assert_allclose(stiffness, np.einsum("q,qid,qjd->ij", weights, grad, grad), atol=1e-12)
+np.testing.assert_allclose(load, phi.T @ weights, atol=1e-12)
+```
+
 ## Mesh export
 
 ```text wrap

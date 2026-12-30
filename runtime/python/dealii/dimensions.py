@@ -18,6 +18,11 @@ _NATIVE_EXPORTS = {
 
 _SHARED_EXPORTS = {
     "QGauss": "assembly",
+    "update_values": "fe_values",
+    "update_gradients": "fe_values",
+    "update_quadrature_points": "fe_values",
+    "update_JxW_values": "fe_values",
+    "update_hessians": "fe_values",
     "AssembledSystem": "assembly",
     "LinearSolveError": "linear",
     "SolveReport": "nonlinear",
@@ -41,7 +46,7 @@ _SUBMODULE_OPERATIONS = {
 }
 
 _PLANNED_OPERATIONS = {
-    "FEValues", "FEFaceValues", "FESubfaceValues",
+    "FEFaceValues", "FESubfaceValues",
     "SystemAssembler", "LocalAssembler", "CellData", "SolutionTransfer", "write_vtu",
 }
 

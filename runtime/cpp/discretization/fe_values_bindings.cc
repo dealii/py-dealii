@@ -1,0 +1,372 @@
+#include "fe_values_bindings.h"
+#include "dof_cells.h"
+
+#include <deal.II/fe/fe_system.h>
+#include <deal.II/fe/fe_values.h>
+
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/shared_ptr.h>
+
+#include <algorithm>
+#include <functional>
+#include <limits>
+#include <numeric>
+#include <stdexcept>
+
+namespace nb = nanobind;
+
+namespace py_dealii
+{
+  namespace
+  {
+    using namespace dealii;
+    using Mapping = dealii::Mapping<2>;
+    using NativeValues = dealii::FEValues<2>;
+    using Array = nb::ndarray<nb::numpy, const double, nb::c_contig>;
+    using LocalValues = nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig>;
+
+    const auto default_flags =
+      update_values | update_gradients | update_quadrature_points | update_JxW_values;
+    const auto allowed_flags = static_cast<unsigned int>(default_flags | update_hessians);
+
+    UpdateFlags
+    checked_flags(const unsigned int flags)
+    {
+      if ((flags & ~allowed_flags) != 0)
+        throw std::invalid_argument("unsupported FEValues update flags");
+      return static_cast<UpdateFlags>(flags);
+    }
+
+    Quadrature<2>
+    checked_rule(const Mapping &mapping, const Element &element, const unsigned int order)
+    {
+      const auto cell = element.reference_cell();
+      if (!mapping.is_compatible_with(cell))
+        throw std::invalid_argument("the mapping does not match the element reference cell");
+      if (order == 0 || order > std::numeric_limits<unsigned int>::max() / order)
+        throw std::invalid_argument("invalid FEValues quadrature order");
+      return cell.get_gauss_type_quadrature(order);
+    }
+
+    template <class Fill>
+    Array
+    snapshot(const std::vector<std::size_t> &shape, const Fill &fill)
+    {
+      const auto size = std::accumulate(
+        shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>{});
+      auto storage = std::make_unique<double[]>(size);
+      fill(storage.get());
+      const nb::capsule owner(storage.get(), [](void *ptr) noexcept {
+        delete[] static_cast<double *>(ptr);
+      });
+      const auto data = storage.release();
+      return Array(data, shape.size(), shape.data(), owner);
+    }
+
+    void
+    write(double *&out, const double value)
+    {
+      *out++ = value;
+    }
+
+    template <int rank>
+    void
+    write(double *&out, const Tensor<rank, 2> &tensor)
+    {
+      for (unsigned int d = 0; d < 2; ++d)
+        write(out, tensor[d]);
+    }
+
+    class CellValues
+    {
+      template <auto getter, UpdateFlags flag>
+      auto
+      shape_at(const std::int64_t i, const std::int64_t q,
+               const std::optional<std::int64_t> component) const
+      {
+        check_access(flag);
+        if (vector && !component)
+          throw std::invalid_argument("vector shape access requires a component index");
+        return (values.get()->*getter)(checked_index(i, element->n_dofs_per_cell()),
+                                checked_index(q, values->n_quadrature_points),
+                                checked_index(component.value_or(0), element->n_components()));
+      }
+
+    public:
+      CellValues(std::shared_ptr<Mapping> mapping,
+                 std::shared_ptr<Element> element,
+                 const unsigned int quadrature_order,
+                 const unsigned int requested_flags,
+                 std::shared_ptr<DofLayout> layout,
+                 std::optional<bool> vector)
+        : mapping(std::move(mapping))
+        , element(std::move(element))
+        , layout(std::move(layout))
+        , layout_generation(this->layout ? this->layout->layout_generation() : 0)
+        , order(quadrature_order)
+        , flags(checked_flags(requested_flags))
+        , vector(vector.value_or(dynamic_cast<const FESystem<2> *>(this->element.get()) != nullptr))
+      {
+        if (this->layout && this->layout->finite_element() != this->element)
+          throw std::invalid_argument("the finite element does not match the DoF layout");
+        if (!this->vector && this->element->n_components() != 1)
+          throw std::invalid_argument("a scalar evaluator requires a single-component element");
+        values = make_values();
+      }
+
+      void
+      reinit(std::shared_ptr<TriangulationCell> next)
+      {
+        check_layout();
+        const auto &geometry = next->native();
+        if (!geometry->is_active())
+          throw std::invalid_argument("FEValues requires an active cell");
+        if (geometry->reference_cell() != element->reference_cell())
+          throw std::invalid_argument("the cell does not match the element reference cell");
+        if (layout && &geometry->get_triangulation() != &layout->triangulation()->native())
+          throw std::invalid_argument("the cell belongs to a different triangulation");
+
+        const auto *dof_cell = dynamic_cast<const DoFCell *>(next.get());
+        if (dof_cell)
+          {
+            const auto &handler = dof_cell->dof_handler();
+            if (layout && handler != layout)
+              throw std::invalid_argument("the cell belongs to a different DoF handler");
+            if (element != handler->finite_element())
+              throw std::invalid_argument("the finite element does not match the DoF cell");
+          }
+
+        if (!values)
+          values = make_values();
+        try
+          {
+            // Hold both cell owners while deal.II disconnects from the previous mesh.
+            if (dof_cell)
+              values->reinit(dof_cell->native_dof_cell());
+            else
+              values->reinit(geometry);
+          }
+        catch (...)
+          {
+            values.reset();
+            cell.reset();
+            throw;
+          }
+        cell = std::move(next);
+      }
+
+      std::size_t
+      n_quadrature_points() const
+      {
+        check_access();
+        return values->n_quadrature_points;
+      }
+
+      std::size_t
+      n_local_dofs() const
+      {
+        check_access();
+        return element->n_dofs_per_cell();
+      }
+
+      std::array<double, 2>
+      quadrature_point(const std::int64_t q) const
+      {
+        check_access(update_quadrature_points);
+        const auto &point = values->quadrature_point(checked_index(q, values->n_quadrature_points));
+        return {point[0], point[1]};
+      }
+
+      Array
+      quadrature_points() const
+      {
+        check_access(update_quadrature_points);
+        return snapshot({values->n_quadrature_points, 2}, [&](double *out) {
+          for (const auto &point : values->get_quadrature_points())
+            {
+              write(out, point[0]);
+              write(out, point[1]);
+            }
+        });
+      }
+
+      Array
+      JxW() const
+      {
+        check_access(update_JxW_values);
+        return snapshot({values->n_quadrature_points}, [&](double *out) {
+          const auto &weights = values->get_JxW_values();
+          std::copy(weights.begin(), weights.end(), out);
+        });
+      }
+
+      double
+      shape_value(const std::int64_t i, const std::int64_t q,
+                  const std::optional<std::int64_t> component) const
+      {
+        return shape_at<&NativeValues::shape_value_component, update_values>(i, q, component);
+      }
+
+      std::array<double, 2>
+      shape_grad(const std::int64_t i, const std::int64_t q,
+                 const std::optional<std::int64_t> component) const
+      {
+        const auto grad =
+          shape_at<&NativeValues::shape_grad_component, update_gradients>(i, q, component);
+        return {grad[0], grad[1]};
+      }
+
+      template <auto getter, UpdateFlags flag, unsigned int rank>
+      Array
+      shapes() const
+      {
+        check_access(flag);
+        std::vector<std::size_t> shape{values->n_quadrature_points, element->n_dofs_per_cell()};
+        append_axes(shape, rank);
+        return snapshot(shape, [&](double *out) {
+          for (const auto q : values->quadrature_point_indices())
+            for (const auto i : values->dof_indices())
+              for (unsigned int c = 0; c < element->n_components(); ++c)
+                write(out, (values.get()->*getter)(i, q, c));
+        });
+      }
+
+      template <UpdateFlags flag, class Sample>
+      Array
+      sample(const nb::object &u) const
+      {
+        check_access(flag);
+        const auto bound = std::dynamic_pointer_cast<DoFCell>(cell);
+        if (!bound)
+          throw std::invalid_argument("field evaluation requires a DoFCell");
+
+        const LocalValues coefficients =
+          nb::cast<LocalValues>(nb::cast(bound).attr("get_dof_values")(u));
+        check_access(flag);
+        if (bound != cell || coefficients.shape(0) != element->n_dofs_per_cell())
+          throw std::invalid_argument("the field coefficients do not match the bound cell");
+
+        const auto n_points = values->n_quadrature_points;
+        const auto n_components = element->n_components();
+        constexpr bool gradients = flag == update_gradients;
+        constexpr unsigned int rank = gradients ? 1 : 0;
+        std::vector<std::size_t> shape{n_points};
+        append_axes(shape, rank);
+        const ArrayView<double> local(coefficients.data(), coefficients.shape(0));
+        return snapshot(shape, [&](double *out) {
+          std::vector<Sample> samples(n_points);
+          for (unsigned int c = 0; c < n_components; ++c)
+            {
+              const auto &view = (*values)[FEValuesExtractors::Scalar(c)];
+              if constexpr (gradients)
+                view.get_function_gradients_from_local_dof_values(local, samples);
+              else
+                view.get_function_values_from_local_dof_values(local, samples);
+              for (const auto q : values->quadrature_point_indices())
+                {
+                  auto *entry = out + (q * n_components + c) * (gradients ? 2 : 1);
+                  write(entry, samples[q]);
+                }
+            }
+        });
+      }
+
+    private:
+      std::unique_ptr<NativeValues>
+      make_values() const
+      {
+        return std::make_unique<NativeValues>(
+          *mapping, *element, checked_rule(*mapping, *element, order), flags);
+      }
+
+      void
+      check_layout() const
+      {
+        if (layout)
+          check_dof_generation(*layout, layout_generation);
+      }
+
+      void
+      check_access(const UpdateFlags required = update_default) const
+      {
+        if (!cell)
+          throw std::runtime_error("call FEValues.reinit before accessing cell data");
+        check_layout();
+        cell->native();
+        if ((flags & required) != required)
+          throw std::runtime_error("the requested FEValues quantity requires its update flag");
+      }
+
+      static unsigned int
+      checked_index(const std::int64_t index, const unsigned int size)
+      {
+        if (index < 0 || static_cast<std::uint64_t>(index) >= size)
+          throw std::out_of_range("FEValues index is out of range");
+        return static_cast<unsigned int>(index);
+      }
+
+      void
+      append_axes(std::vector<std::size_t> &shape, const unsigned int rank) const
+      {
+        if (vector)
+          shape.push_back(element->n_components());
+        shape.insert(shape.end(), rank, 2);
+      }
+
+      std::shared_ptr<Mapping> mapping;
+      std::shared_ptr<Element> element;
+      std::shared_ptr<DofLayout> layout;
+      std::uint64_t layout_generation;
+      unsigned int order;
+      UpdateFlags flags;
+      bool vector;
+      std::shared_ptr<TriangulationCell> cell;
+      std::unique_ptr<NativeValues> values;
+    };
+  } // namespace
+
+  void
+  register_fe_values(nb::module_ &module)
+  {
+    using namespace dealii;
+    using namespace nb::literals;
+    module.attr("update_values") = nb::int_(static_cast<unsigned int>(update_values));
+    module.attr("update_gradients") = nb::int_(static_cast<unsigned int>(update_gradients));
+    module.attr("update_quadrature_points") =
+      nb::int_(static_cast<unsigned int>(update_quadrature_points));
+    module.attr("update_JxW_values") = nb::int_(static_cast<unsigned int>(update_JxW_values));
+    module.attr("update_hessians") = nb::int_(static_cast<unsigned int>(update_hessians));
+    module.attr("_fe_values_default_flags") = nb::int_(static_cast<unsigned int>(default_flags));
+
+    nb::class_<CellValues>(module, "_FEValues")
+      .def(nb::init<std::shared_ptr<Mapping>, std::shared_ptr<Element>, unsigned int, unsigned int,
+                    std::shared_ptr<DofLayout>, std::optional<bool>>(),
+           "mapping"_a, "element"_a, "order"_a, "flags"_a, "layout"_a.none(), "vector"_a.none())
+      .def("reinit", &CellValues::reinit, "cell"_a)
+      .def("quadrature_point_indices", [](const CellValues &fe) {
+        return nb::module_::import_("builtins").attr("range")(fe.n_quadrature_points());
+      })
+      .def("dof_indices", [](const CellValues &fe) {
+        return nb::module_::import_("builtins").attr("range")(fe.n_local_dofs());
+      })
+      .def("quadrature_point", &CellValues::quadrature_point, "q"_a)
+      .def("shape_value", &CellValues::shape_value, "i"_a, "q"_a, "component"_a = nb::none())
+      .def("shape_grad", &CellValues::shape_grad, "i"_a, "q"_a, "component"_a = nb::none())
+      .def_prop_ro("quadrature_points", &CellValues::quadrature_points, nb::rv_policy::reference)
+      .def_prop_ro("JxW", &CellValues::JxW, nb::rv_policy::reference)
+      .def_prop_ro("shape_values", &CellValues::shapes<&NativeValues::shape_value_component,
+                                                      update_values, 0>, nb::rv_policy::reference)
+      .def_prop_ro("shape_gradients", &CellValues::shapes<&NativeValues::shape_grad_component,
+                                                         update_gradients, 1>,
+                   nb::rv_policy::reference)
+      .def_prop_ro("shape_hessians", &CellValues::shapes<&NativeValues::shape_hessian_component,
+                                                        update_hessians, 2>,
+                   nb::rv_policy::reference)
+      .def("get_function_values", &CellValues::sample<update_values, double>, "u"_a,
+           nb::rv_policy::reference)
+      .def("get_function_gradients", &CellValues::sample<update_gradients, Tensor<1, 2>>, "u"_a,
+           nb::rv_policy::reference);
+  }
+} // namespace py_dealii

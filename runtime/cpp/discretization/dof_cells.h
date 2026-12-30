@@ -18,6 +18,7 @@ namespace py_dealii
             std::uint64_t layout_generation);
 
     const std::shared_ptr<DofLayout> &dof_handler() const;
+    const NativeDoFHandler::cell_iterator &native_dof_cell() const;
     TriangulationCell triangulation_cell() const;
     std::vector<dealii::types::global_dof_index> dof_indices() const;
 

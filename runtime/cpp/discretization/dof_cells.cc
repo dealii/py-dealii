@@ -49,6 +49,13 @@ namespace py_dealii
     return layout;
   }
 
+  const NativeDoFHandler::cell_iterator &
+  DoFCell::native_dof_cell() const
+  {
+    native();
+    return dof_cell;
+  }
+
   TriangulationCell
   DoFCell::triangulation_cell() const
   {

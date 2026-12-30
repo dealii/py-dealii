@@ -4,6 +4,7 @@ from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_s
 from .action import apply
 from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_tools import DoFTools
+from .fe_values import FEValues, _UPDATE_FLAGS
 from .grid_out import GridOut
 from .linear import LinearSolveError, solve
 from .nonlinear import SolveReport
@@ -19,6 +20,7 @@ __all__ = [
     "DirichletBC",
     "DoFHandler",
     "DoFTools",
+    "FEValues",
     "Function",
     "FunctionSpace",
     "GridGenerator",
@@ -37,7 +39,7 @@ __all__ = [
 
 def __getattr__(name):
     """Expose native construction handles when the extension is needed."""
-    if name in _NATIVE_EXPORTS:
+    if name in _NATIVE_EXPORTS or name in _UPDATE_FLAGS:
         from .model.objects import _native
 
         return getattr(_native(), name)
