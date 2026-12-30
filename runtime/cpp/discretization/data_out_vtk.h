@@ -105,24 +105,33 @@ namespace py_dealii::detail
       nb::dict point_data;
       for (unsigned int row = 0; row < names.size();)
         {
-          const bool is_vector = range != ranges.end() && row == std::get<0>(*range);
-          const unsigned int components = is_vector ? std::get<1>(*range) + 1 - row : 1;
-          const unsigned int width = is_vector ? 3 : 1;
-          if (components > width)
-            throw std::logic_error("DataOut expects scalar and vector point fields");
-          const auto &name = is_vector ? std::get<2>(*range) : names[row];
+          const bool grouped = range != ranges.end() && row == std::get<0>(*range);
+          const bool is_tensor = grouped && std::get<3>(*range) ==
+            dealii::DataComponentInterpretation::component_is_part_of_tensor;
+          const unsigned int components = grouped ? std::get<1>(*range) + 1 - row : 1;
+          const unsigned int width = is_tensor ? 9 : (grouped ? 3 : 1);
+          if (is_tensor ? (components != 1 && components != 4 && components != 9) :
+                          components > width)
+            throw std::logic_error("DataOut point field has an unsupported component count");
+          const auto &name = grouped ? std::get<2>(*range) : names[row];
           auto values = std::make_unique<float[]>(n_points * width);
+          const unsigned int tensor_dim = components == 9 ? 3 : (components == 4 ? 2 : 1);
           std::size_t point = 0;
           for (const auto &patch : patches)
             for (unsigned int sample = 0; sample < patch.data.n_cols(); ++sample, ++point)
               for (unsigned int c = 0; c < components; ++c)
-                values[point * width + c] = patch.data(row + c, sample);
+                {
+                  // Match deal.II's writer by embedding the intrinsic tensor
+                  // in the upper-left block of a row-major 3x3 tensor.
+                  const auto index = is_tensor ? 3 * (c / tensor_dim) + c % tensor_dim : c;
+                  values[point * width + index] = patch.data(row + c, sample);
+                }
 
           point_data[nb::str(name.c_str())] =
-            is_vector ? own_vtk_array(std::move(values), {n_points, width}).cast() :
-                        own_vtk_array(std::move(values), {n_points}).cast();
+            grouped ? own_vtk_array(std::move(values), {n_points, width}).cast() :
+                      own_vtk_array(std::move(values), {n_points}).cast();
           row += components;
-          if (is_vector)
+          if (grouped)
             ++range;
         }
 

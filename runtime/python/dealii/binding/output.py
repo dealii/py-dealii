@@ -1,4 +1,4 @@
-"""Bind DataOut expressions to one scalar DoF layout."""
+"""Bind DataOut expressions to one DoF layout."""
 
 import os
 from dataclasses import dataclass
@@ -37,14 +37,14 @@ class OutputExpression:
             if entry.source == "constant":
                 constant = self.lowered.constants[entry.number]
                 constant_inputs[i] = snapshots[id(constant)][1][slot.component]
-                inputs.append(("constant", 0, 0))
+                inputs.append(("constant", 0, 0, 0))
             elif entry.source == "coordinate":
-                inputs.append(("coordinate", 0, slot.component[0]))
+                inputs.append(("coordinate", 0, 0, slot.component[0]))
             else:
-                # The binder has checked that every coefficient is scalar.
-                inputs.append((slot.quantity, entry.number, slot.axis or 0))
+                component = slot.component[0] if slot.component else 0
+                inputs.append((slot.quantity, entry.number, component, slot.axis or 0))
         return (
-            str(self.kernel.path), len(pointwise.outputs),
+            str(self.kernel.path), pointwise.output_shape,
             [snapshots[id(field)][1] for field in self.lowered.coefficients],
             inputs, constant_inputs,
         )
@@ -63,15 +63,16 @@ def bind_output_expression(expression, handler, pair):
 
     lowered = lower_expression(expression, domain=domain)
     _check_dimensions("DataOut.add_data_vector", lowered.domain, expected=pair)
-    if lowered.pointwise.output_shape not in ((), (pair[1],)):
+    spacedim = pair[1]
+    shape = lowered.pointwise.output_shape
+    if shape not in ((), (spacedim,), (spacedim, spacedim)):
         raise FormLoweringError(
-            f"Expected a scalar or a vector with {pair[1]} physical components"
+            f"Unsupported DataOut expression shape {shape}: expected a scalar, "
+            f"a vector with {spacedim} physical components, or a {spacedim}x{spacedim} tensor"
         )
     for field in lowered.coefficients:
         if not isinstance(field, Function):
             raise FormLoweringError("Unbound coefficient; expression fields must be dealii Functions")
-        if field.ufl_shape:
-            raise FormLoweringError("DataOut expressions require scalar Function coefficients")
         if field.function_space.ufl_domain() is not lowered.domain:
             raise FormLoweringError("Expression coefficient belongs to a different triangulation")
         field._assembly_revision()
@@ -87,6 +88,6 @@ def bind_output_expression(expression, handler, pair):
             raise FormLoweringError("Expression constant belongs to a different triangulation")
     if handler is None:
         raise FormLoweringError("Attach a DoF handler before adding an expression without Functions")
-    if handler.finite_element.n_components != 1:
-        raise FormLoweringError("DataOut expressions require a scalar DoF layout")
+    if handler.finite_element.n_components not in (1, spacedim):
+        raise FormLoweringError("DataOut expressions require a scalar or spatial vector DoF layout")
     return OutputExpression(lowered), handler

@@ -1,5 +1,7 @@
 """Verify pointwise expression samples in native VTU and PyVista output."""
 
+import sys
+
 import numpy as np
 import pytest
 import ufl
@@ -19,11 +21,150 @@ from test_data_out import (
 
 # VTU stores samples and points in Float32.
 ATOL = 2e-6
+MU, LAMBDA = 1.7, 2.4
 
 
 @pytest.fixture(autouse=True)
 def isolate_kernels(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+
+def vector_samples(space, values):
+    components = np.empty(space.n_dofs, dtype=int)
+    for cell in space.active_cells():
+        # FESystem interleaves copies of the scalar basis in local DoF order.
+        components[cell.dof_indices[::2]] = 0
+        components[cell.dof_indices[1::2]] = 1
+    return values[np.arange(space.n_dofs), components]
+
+
+def finite_strain_fields(u):
+    tria = u.function_space.triangulation
+    mu, lam = d.Constant(tria, MU), d.Constant(tria, LAMBDA)
+    F = ufl.Identity(2) + ufl.grad(u)
+    J = ufl.det(F)
+    log_j = ufl.ln(J)
+    P = mu * F + (lam * log_j - mu) * ufl.inv(F).T
+    sigma = ufl.dot(P, F.T) / J
+    psi = mu / 2 * (ufl.inner(F, F) - 2) - mu * log_j + lam / 2 * log_j**2
+    return dict(displacement=u, F=F, J=J, P=P, sigma=sigma, psi=psi)
+
+
+def check_tensor(samples, expected):
+    assert samples.shape == (len(expected), 9)
+    assert samples.dtype.kind == "f" and samples.dtype.itemsize == 4
+    padded = samples.reshape(-1, 3, 3)
+    np.testing.assert_array_equal(padded[:, 2, :], 0)
+    np.testing.assert_array_equal(padded[:, :, 2], 0)
+    np.testing.assert_allclose(padded[:, :2, :2], expected, atol=ATOL, rtol=0)
+
+
+def check_finite_strain(samples, F):
+    J = np.linalg.det(F)
+    log_j = np.log(J)
+    P = MU * F + (LAMBDA * log_j - MU)[:, None, None] * np.linalg.inv(F).swapaxes(1, 2)
+    sigma = (P @ F.swapaxes(1, 2)) / J[:, None, None]
+    psi = MU / 2 * ((F**2).sum(axis=(1, 2)) - 2) - MU * log_j + LAMBDA / 2 * log_j**2
+    for name, expected in (("F", F), ("P", P), ("sigma", sigma)):
+        check_tensor(samples[name], expected)
+    for name, expected in (("J", J), ("psi", psi)):
+        assert samples[name].shape == J.shape
+        np.testing.assert_allclose(samples[name], expected, atol=ATOL, rtol=0)
+
+
+@pytest.mark.parametrize("deformed", [False, True])
+def test_finite_strain_vtu_without_pyvista(tmp_path, monkeypatch, deformed):
+    monkeypatch.setitem(sys.modules, "pyvista", None)
+    tria = make_mesh(False, 1)
+    space = d.VectorFunctionSpace(tria, "Q", 1)
+    support = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    # Use the nonsymmetric affine deformation from the #133 compiler test.
+    F = np.array([[1.2, 0.25], [0.0, 0.9]]) if deformed else np.eye(2)
+    u = d.Function(space).assign(vector_samples(space, support @ (F - np.eye(2)).T))
+    # Derived fields can infer the handler before displacement is registered.
+    fields = finite_strain_fields(u)
+    fields["displacement"] = fields.pop("displacement")
+    path = check_entry_points(tmp_path, space, fields)
+    points, cells, samples = read_vtu(path)
+    assert samples.keys() == fields.keys()
+    list(check_topology(tria, False, 1, points, cells))
+    np.testing.assert_allclose(samples["displacement"][:, :2], points[:, :2] @ (F - np.eye(2)).T,
+                               atol=ATOL, rtol=0)
+    np.testing.assert_array_equal(samples["displacement"][:, 2], 0)
+    check_finite_strain(samples, np.broadcast_to(F, (len(points), 2, 2)))
+    if not deformed:
+        np.testing.assert_array_equal(samples["J"], 1)
+        np.testing.assert_array_equal(np.linalg.det(samples["F"].reshape(-1, 3, 3)), 0)
+
+
+def test_finite_strain_pyvista_matches_vtu_and_q2_cell_traces(tmp_path, pyvista):
+    tria = make_mesh(False, 2)
+    space = d.VectorFunctionSpace(tria, "Q", 2)
+    mapping = d.MappingQ1()
+
+    def displacement(x, y):
+        return np.column_stack((.2*x + .25*y + .2*x*x + .1*x*y + .08*abs(x - .5),
+                                -.1*y - .07*x*y + .15*y*y))
+
+    x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler, mapping=mapping).T
+    u = d.Function(space).assign(vector_samples(space, displacement(x, y)))
+    v = d.Function(space).assign(vector_samples(space, np.column_stack((2*y, x - y))))
+    fields = finite_strain_fields(u)
+    X = ufl.SpatialCoordinate(tria)
+    fields["coupled"] = ufl.outer(u, v) + ufl.grad(v).T + X[1] * ufl.Identity(2)
+    fields["identity"] = ufl.Identity(2)
+    out = d.DataOut(**fields)
+    out.build_patches(mapping=mapping)
+    path = tmp_path / "strain.vtu"
+    out.write_vtu(path)
+    grid = out.to_pyvista()
+    check_pyvista_grid(grid, pyvista.read(path))
+    points, cells, samples = read_vtu(path)
+    assert samples.keys() == fields.keys()
+    check_tensor(samples["identity"], np.broadcast_to(np.eye(2), (len(points), 2, 2)))
+    for indices, vertices in check_topology(tria, False, 2, points, cells):
+        x, y = points[indices, :2].astype(float).T
+        side = -1 if vertices[:, 0].mean() < .5 else 1
+        F = np.empty((len(indices), 2, 2))
+        F[:, 0, 0] = 1.2 + .4*x + .1*y + .08*side
+        F[:, 0, 1] = .25 + .1*x
+        F[:, 1, 0] = -.07*y
+        F[:, 1, 1] = .9 - .07*x + .3*y
+        check_finite_strain({name: values[indices] for name, values in samples.items()}, F)
+        expected_u = displacement(x, y)
+        np.testing.assert_allclose(samples["displacement"][indices, :2], expected_u,
+                                   atol=ATOL, rtol=0)
+        expected_v = np.column_stack((2*y, x - y))
+        coupled = (expected_u[:, :, None] * expected_v[:, None, :]
+                   + [[0, 1], [2, -1]] + y[:, None, None] * np.eye(2))
+        check_tensor(samples["coupled"][indices], coupled)
+
+    interface = np.all(grid.points == [.5, .5, 0], axis=1)
+    assert interface.sum() == 2
+    traces = np.sort(grid.point_data["F"][interface, 0])
+    np.testing.assert_allclose(np.diff(traces), [.16], atol=ATOL, rtol=0)
+
+
+@pytest.mark.parametrize("dim", [1, 3])
+def test_tensor_readback_in_other_dimension_contexts(tmp_path, pyvista, dim):
+    ctx = d.Dimensions(dim)
+    tria = ctx.Triangulation()
+    ctx.GridGenerator.subdivided_hyper_rectangle(
+        tria, [1] * dim, (0.,) * dim, (1.,) * dim
+    )
+    space = ctx.FunctionSpace(tria, "Q", 1)
+    tensor = np.arange(1, dim**2 + 1).reshape(dim, dim)
+    out = ctx.DataOut()
+    out.attach_dof_handler(space.dof_handler)
+    out.add_data_vector(ufl.as_matrix(tensor.tolist()), "tensor")
+    path = tmp_path / "tensor.vtu"
+    out.write_vtu(path)
+    grid = out.to_pyvista()
+    check_pyvista_grid(grid, pyvista.read(path))
+    expected = np.zeros((3, 3))
+    expected[:dim, :dim] = tensor
+    np.testing.assert_array_equal(grid.point_data["tensor"],
+                                  np.broadcast_to(expected.ravel(), (grid.n_points, 9)))
 
 
 @pytest.mark.parametrize("triangle", [False, True])
@@ -246,13 +387,10 @@ def test_expression_validation_and_atomic_failure(tmp_path):
     out = d.DataOut(solution=u)
     foreign = d.Function(d.FunctionSpace(make_mesh(False, 1), "Q", 2))
     mixed = d.Function(d.FunctionSpace(tria, "Q", 2))
-    vector = d.Function(d.VectorFunctionSpace(tria, "Q", 2))
     with pytest.raises(ValueError, match="different triangulation"):
         out.add_data_vector(ufl.grad(foreign), "foreign")
     with pytest.raises(ValueError, match="share one DoF handler"):
         out.add_data_vector(mixed*ufl.grad(u), "mixed")
-    with pytest.raises(ValueError, match="scalar Function"):
-        d.DataOut(vector_component=vector[0])
     with pytest.raises(ValueError, match="Unbound coefficient"):
         out.add_data_vector(ufl.grad(ufl.Coefficient(space)), "unbound")
     with pytest.raises(ValueError, match="Unbound constant"):
@@ -261,8 +399,10 @@ def test_expression_validation_and_atomic_failure(tmp_path):
         out.add_data_vector(ufl.grad(ufl.TrialFunction(space)), "trial")
     with pytest.raises(ValueError, match="without a measure"):
         out.add_data_vector(u*ufl.dx, "form")
-    with pytest.raises(ValueError, match="scalar or a vector with 2 physical components"):
-        out.add_data_vector(ufl.outer(ufl.grad(u), ufl.grad(u)), "tensor")
+    with pytest.raises(ValueError, match=r"Unsupported DataOut expression shape \(3, 3\)"):
+        out.add_data_vector(ufl.Identity(3), "wrong_size")
+    with pytest.raises(ValueError, match="square matrix expression"):
+        out.add_data_vector(ufl.zero((2, 3)), "rectangular")
     path = tmp_path / "protected.vtu"
     out.add_data_vector(ufl.ln(k), "material")
     k.assign(np.ones(space.n_dofs))
