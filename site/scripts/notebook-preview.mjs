@@ -138,6 +138,8 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
             port.upstream.documentation, port.upstream.source, download + 'data/value.txt', '#interpretation',
           ])
           assert.ok(interpretation.some((node) => attrs(node).id === 'interpretation'))
+          assert.ok(links.includes('#rendered-notebook'))
+          assert.equal(attrs(cells[1]).id, 'rendered-notebook')
           assert.ok(links.includes(download + 'bundle.zip'))
           assert.match(text(intro[0]), /Recorded profile:\s*short/)
           assert.ok(intro.some((node) => node.tagName === 'code' && text(node) === port.run_profile.command))
