@@ -52,8 +52,8 @@ start.cells.append(nbformat.v4.new_code_cell(
 nbformat.write(start, work / "Start.ipynb")
 poisson = nbformat.read("Poisson.ipynb", as_version=4)
 poisson.cells.append(nbformat.v4.new_code_cell(
-    'plot_grid.point_data["Solution u"][:] = 1.0\n'
-    'render_field(plot_grid, "Solution u", clim=(1.0, 1.1))',
+    'plot_grid.point_data["Solution u"][:] = 0.0\n'
+    'render_field(plot_grid, "Solution u", clim=(0.0, 0.07))',
     id="inline-plot-reexecution",
 ))
 nbformat.write(poisson, work / "Poisson.ipynb")
@@ -195,6 +195,7 @@ try:
         code = "\n\n".join([
             "import os, tempfile\nassert os.geteuid() != 0\ntempfile.TemporaryFile(dir='.').close()",
             cells["poisson-01"],
+            cells["poisson-06"],
             cells["inline-plot-code"],
         ])
         message = session.msg("execute_request", {

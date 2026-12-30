@@ -1,28 +1,27 @@
 # Reproducible scalar Poisson
 
 Install both distributions as described in the
-[tutorial](../../docs/tutorials/poisson.md), then run:
+[tutorial](../../docs/tutorials/poisson.md), then run
 
 ```bash
 .venv/bin/python examples/poisson/poisson.py
-.venv/bin/python examples/poisson/poisson.py --quadrature 5 --json build/poisson.json
+.venv/bin/python examples/poisson/poisson.py --cells 8 16 32 --quadrature 4 --json build/poisson.json
 ```
 
-The script uses installed packages and can run from any directory. It
-requires UMFPACK and a C++17 compiler (`--compiler` selects its executable).
-The default kernel cache is temporary; `--cache-dir` preserves it.
-No output files are written unless `--json` is supplied; its parent
-directory must already exist.
+The example runs against installed packages from any working directory.
+It requires UMFPACK and a C++17 compiler. Use `--compiler` to select an
+executable and `--cache-dir` to retain generated kernels. The JSON
+output is optional and its parent directory must exist.
 
-Both Q1 and Q2 use the manufactured solution
-`1 + sin(pi*x)*sin(pi*y)` on 8, 16, 32 and 64 cells per direction.
-The script checks error quadrature stability, convergence rates, boundary
-values, algebraic residuals, numeric IDs and assignment into existing forms.
-Use `--cells 8 16 32` for a shorter run. Errors raise exceptions and produce
-a nonzero exit status.
+The four spaces use the manufactured solution `x*(1-x)*y*(1-y)` on
+uniform grids built independently with `GridGenerator`. Q2 reproduces
+that polynomial, so the example also measures Q2 convergence for a
+sine solution. It verifies the L² and H¹ seminorm errors, refinement
+rates, residuals, boundary values, and an affine patch with nonzero
+Dirichlet data.
 
-The self-contained [notebook](../../notebooks/Poisson.ipynb) presents the
-same verification on three meshes, including an explicit quadrature solve.
+The [Poisson notebook](../../notebooks/Poisson.ipynb) uses the same
+percent cells with a three-grid run and an inline field plot.
 
 ## Interval Poisson
 

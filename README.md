@@ -23,7 +23,7 @@ docker run --rm -it -p 127.0.0.1:8888:8888 py-dealii:local
 
 The `-p` option connects port 8888 on your computer to port 8888 in the container. If you omitted it, stop the container and run the command above. Each new server prints a fresh login link.
 
-Open the **127.0.0.1** link printed by Jupyter, including its generated token. Keep the token private. Choose **Run → Run All Cells** in [Start.ipynb](notebooks/Start.ipynb) to solve a small Poisson problem with a nonzero Dirichlet condition. Use [Poisson.ipynb](notebooks/Poisson.ipynb) to check Q1 and Q2 convergence and experiment with quadrature.
+Open the **127.0.0.1** link printed by Jupyter, including its generated token. Keep the token private. Choose **Run → Run All Cells** in [Start.ipynb](notebooks/Start.ipynb) to solve a small Poisson problem with a nonzero Dirichlet condition. Use [Poisson.ipynb](notebooks/Poisson.ipynb) to compare Poisson on P1/P2 triangles and Q1/Q2 quadrilaterals.
 
 Start also lists implemented and published tutorials and Code Gallery entries.
 The image build executes them with the catalog's short profile, saves verified
@@ -155,7 +155,7 @@ To supply the layout explicitly, create `fe = d.FE_Q(2)`, `dh = d.DoFHandler(tri
 call `dh.distribute_dofs(fe)` and construct `d.FunctionSpace(tria, fe, dh)`.
 Updating a field with `u.assign(u_new)` preserves existing forms.
 
-See the [Poisson tutorial](docs/tutorials/poisson.md) for wheel installation, numeric boundary IDs and an independent convergence check. The [compiler tutorial](docs/tutorials/compiler.md) runs the UFL compiler on its own and builds a C++ consumer for the generated header.
+See the [Poisson tutorial](docs/tutorials/poisson.md) for wheel installation, migration to Triangulation and an independent convergence check. The [compiler tutorial](docs/tutorials/compiler.md) runs the UFL compiler on its own and builds a C++ consumer for the generated header.
 
 ## Hyperelasticity and operator actions
 
