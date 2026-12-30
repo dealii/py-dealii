@@ -237,16 +237,19 @@ def test_complete_siblings_and_same_count_topology_change():
         mark(tria, eta, refine_fraction=0.2, coarsen_fraction=0.7)
 
 
-def test_triangle_cell_data_and_local_marking_restriction():
+def test_triangle_cell_data_and_refinement_marking():
     tria = d.Triangulation()
     d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, [1, 1], (0, 0), (1, 1))
     eta = d.CellData(tria)
-    for cell in tria.active_cells():
+    cells = list(tria.active_cells())
+    for cell in cells:
         eta[cell] = cell.measure
     np.testing.assert_array_equal(np.asarray(eta), [0.5, 0.5])
-    grid = d.GridRefinement
-    with pytest.raises(ValueError, match="quadrilateral cells"):
-        grid.refine_and_coarsen_fixed_number(tria, eta, refine_fraction=0.5, coarsen_fraction=0)
+    eta[cells[1]] = 1.
+    d.GridRefinement.refine_and_coarsen_fixed_number(
+        tria, eta, refine_fraction=0.5, coarsen_fraction=0
+    )
+    assert [cell.refine_flag for cell in cells] == [False, True]
 
 
 def test_dof_cell_access_follows_layout_generation():
