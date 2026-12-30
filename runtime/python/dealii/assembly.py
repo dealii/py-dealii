@@ -14,9 +14,10 @@ from ufl.core.expr import Expr
 from dealii_ufl.forms import FormLoweringError
 
 from ._boundary_expression import CoordinateBoundaryValue
+from ._boundary_function import gather_function_boundary_values
 from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
-from .model import FunctionSpace
+from .model import Function, FunctionSpace
 from .model.objects import _Domain, _native
 
 
@@ -34,7 +35,7 @@ class QGauss:
 
 @dataclass(frozen=True)
 class DirichletBC:
-    """Prescribe scalar values, scalar coordinate expressions, or component values."""
+    """Prescribe constants, scalar coordinate expressions or a same-space Function."""
 
     space: FunctionSpace
     value: float | tuple[float, ...] | Expr
@@ -48,7 +49,12 @@ class DirichletBC:
         if not isinstance(self.space, FunctionSpace):
             raise TypeError("DirichletBC expects a deal.II function space")
         shape = self.space.ufl_element().reference_value_shape
-        if shape:
+        if isinstance(self.value, Function):
+            if self.value.function_space is not self.space:
+                raise ValueError("The boundary Function must use the exact DirichletBC space")
+            if shape:
+                raise ValueError("A boundary Function requires a scalar nodal space")
+        elif shape:
             if isinstance(self.value, Expr):
                 raise ValueError("Vector DirichletBC expects one finite value per component")
             try:
@@ -289,7 +295,7 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
     prepared = bilinear.prepare(), linear.prepare()
     for form in prepared:
         _check_spaces(form, space, allow_vector=True)
-    constraints = _boundary_values(space, bcs)
+    constraints = _boundary_values(space, bcs, mapping)
     n = _quadrature_size((bilinear, linear), space, quadrature)
     a_kernel, L_kernel = (
         _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
@@ -300,18 +306,30 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
     matrix, rhs, affine_constraints = _native().assemble_system(
         space.dof_handler._handle, mapping, n, a_kernel, L_kernel, constraints
     )
+    space.validate_layout()
     return AssembledSystem._from_space(matrix, np.asarray(rhs), affine_constraints, space)
 
 
-def _boundary_values(space, bcs):
+def _boundary_values(space, bcs, mapping):
     space.validate_layout()
     conditions = []
+    discrete_conditions = {}
     for bc in bcs:
         if not isinstance(bc, DirichletBC) or bc.space.dof_handler is not space.dof_handler:
             raise ValueError("Boundary conditions must use the system's DoF handler")
         bc.space.validate_layout()
+        boundary = None if bc.boundary == "on_boundary" else bc.boundary
         value = bc._expression if bc._expression is not None else bc.value
-        conditions.append((None if bc.boundary == "on_boundary" else bc.boundary, value))
+        if isinstance(value, Function):
+            if bc.space is not space:
+                raise ValueError("The boundary Function must use the exact system space")
+            discrete_conditions.setdefault(value, []).append((len(conditions), boundary))
+        conditions.append((boundary, value))
+    for source, entries in discrete_conditions.items():
+        positions, boundaries = zip(*entries)
+        traces = gather_function_boundary_values(space.dof_handler, boundaries, source, mapping)
+        for position, boundary, values in zip(positions, boundaries, traces):
+            conditions[position] = (boundary, values)
     return conditions
 
 
@@ -319,9 +337,11 @@ def prepare_constraints(space, bcs=(), *, mapping=None):
     """Prepare state constraints and keep the selected mapping for subsequent assembly."""
     bcs = tuple(bcs)
     _check_dimensions("prepare_constraints", space, bcs, mapping)
-    conditions = _boundary_values(space, bcs)
     mapping = _resolve_mapping(space.triangulation, mapping)
-    return _native().prepare_constraints(space.dof_handler._handle, mapping, conditions)
+    conditions = _boundary_values(space, bcs, mapping)
+    constraints = _native().prepare_constraints(space.dof_handler._handle, mapping, conditions)
+    space.validate_layout()
+    return constraints
 
 
 def apply_constraints(constraints, values):
