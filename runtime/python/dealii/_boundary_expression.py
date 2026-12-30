@@ -14,7 +14,7 @@ from ufl.utils.stacks import StackDict
 _LITERALS = (classes.Zero, classes.IntValue, classes.FloatValue)
 _SCALAR_NODES = (
     *_LITERALS, classes.SpatialCoordinate, classes.Indexed, classes.MultiIndex,
-    classes.Sum, classes.Product, classes.Division, classes.Power, classes.Conj,
+    classes.Sum, classes.Product, classes.Division, classes.Power, classes.Conj, classes.Exp,
 )
 
 

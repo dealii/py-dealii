@@ -681,6 +681,7 @@ shared triangulation.
 
 ```text wrap
 d.SpatialFunction()
+d.SpatialFunction.from_ufl(expression, *, cache_dir=None, compiler="c++")
 d.SpatialFunction.value(self, x, component=0)
 d.SpatialFunction.value_list(self, X, component=0)
 d.SpatialFunction.gradient(self, x, component=0)
@@ -781,6 +782,52 @@ checks above. A requested derivative without an implementation raises
 method supplies that batch operation. Value-only data remain valid for
 consumers that request values. Evaluating a derivative uses the explicit
 implementation and works without a mesh or a JIT compiler.
+
+### Compile a UFL scalar field
+
+Use `s.SpatialFunction.from_ufl(expression)` to evaluate a scalar UFL
+expression and its physical derivatives at arbitrary points. The adapter
+accepts spatial coordinates, real literals and `d.Constant` objects bound
+to the expression's domain. A domain-free UFL literal such as `ufl.as_ufl(2)`
+uses the dimensions of `s`. For an expression with a domain, its dimensions
+must match `s` and every term must use the same domain.
+
+```python
+import dealii as d
+import ufl
+
+s = d.Dimensions(2)
+tria = s.Triangulation()
+s.GridGenerator.hyper_cube(tria, -1.0, 1.0)
+x = ufl.SpatialCoordinate(tria)
+y = x - ufl.as_vector((-0.5, 0.5))
+u = ufl.exp(-ufl.dot(y, y) / (1 / 8)**2)
+exact = s.SpatialFunction.from_ufl(u)
+forcing = s.SpatialFunction.from_ufl(u - ufl.div(ufl.grad(u)))
+points = [[-0.5, 0.5], [-0.44, 0.53]]
+gradients = exact.gradient_list(points)
+hessians = exact.hessian_list(points)
+rhs = forcing.value_list(points)
+```
+
+The first nonempty call for each operation compiles or loads its own
+kernel and later calls reuse it. Requesting the value of `forcing` lowers
+the second derivatives in its expression. Each batch uses the native
+pointwise entry point and preserves point order and physical output shape.
+Only component `0` is valid. `cache_dir` defaults to `py-dealii` under the
+user's cache directory and `compiler` names the C++17 compiler. A kernel
+domain or floating-point failure raises `FloatingPointError`.
+
+Form arguments, measures, free indices, nonscalar outputs and unbound UFL
+constants raise `ValueError`. Discrete coefficients require cell-based
+sampling, and quantities such as `FacetNormal` require a real cell or face.
+Pass the symbolic Gaussian `u` directly to a coordinate `DirichletBC`.
+
+The adapter retains its UFL expression and domain. It samples current
+`d.Constant` values once per batch. Refining the same triangulation keeps
+analytic point evaluation valid. When replacing the triangulation, recreate
+the coordinates and any constants from the new domain and call `from_ufl`
+again. Rebuild any discrete spaces and boundary conditions after adaptation.
 
 ## Cell data and mesh marking
 
@@ -982,7 +1029,8 @@ builder and prevents solving its previously assembled systems.
 On a scalar nodal space, `DirichletBC` also accepts expressions such as
 `ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(space.triangulation)`.
 The supported subset is real literals, indexed physical coordinates, sums,
-products, quotients, powers and real `dot` or `inner` contractions. Coordinates
+products, quotients, powers, exponentials and real `dot` or `inner`
+contractions. Coordinates
 must use the space's triangulation. Expressions containing arguments,
 coefficients, symbolic constants or other unsupported terminals raise
 `ValueError`, as do tensor-valued expressions.

@@ -27,6 +27,15 @@ def _point_snapshot(points, spacedim):
     return snapshot
 
 
+def _single_point_snapshot(x, spacedim, label):
+    array = np.asarray(x)
+    if array.shape != (spacedim,):
+        raise ValueError(f"{label} must have shape ({spacedim},), got {array.shape}")
+    point = _real_snapshot(array, label)
+    point.setflags(write=False)
+    return point
+
+
 def _callback_output(values, shape, label="SpatialFunction callback result"):
     array = np.asarray(values)
     if array.shape != shape:
@@ -46,13 +55,13 @@ _DERIVATIVE_RANKS = {"gradient": 1, "hessian": 2}
 
 def _scalar_component(component):
     if isinstance(component, (bool, np.bool_)):
-        raise TypeError("SpatialFunction derivative component must be an integer")
+        raise TypeError("SpatialFunction component must be an integer")
     try:
         component = index(component)
     except TypeError as exc:
-        raise TypeError("SpatialFunction derivative component must be an integer") from exc
+        raise TypeError("SpatialFunction component must be an integer") from exc
     if component != 0:
-        raise ValueError("SpatialFunction derivative component must be 0")
+        raise ValueError("SpatialFunction component must be 0")
     return component
 
 
@@ -71,14 +80,7 @@ def _checked_derivative(method, operation, rank, *, batched):
     @wraps(method)
     def evaluate(self, x, component=0):
         component = _scalar_component(component)
-        array = np.asarray(x)
-        if array.shape != (self.spacedim,):
-            raise ValueError(
-                f"SpatialFunction {operation} point must have shape "
-                f"({self.spacedim},), got {array.shape}"
-            )
-        point = _real_snapshot(array, f"SpatialFunction {operation} point")
-        point.setflags(write=False)
+        point = _single_point_snapshot(x, self.spacedim, f"SpatialFunction {operation} point")
         result = method(self, point, component=component)
         shape = (self.spacedim,) * rank
         return _callback_output(result, shape, f"SpatialFunction {operation} result")
@@ -109,6 +111,11 @@ class _SpatialFunction:
     @property
     def spacedim(self):
         return self._pair[1]
+
+    @classmethod
+    def from_ufl(cls, expression, *, cache_dir=None, compiler="c++"):
+        """Adapt a scalar UFL expression to physical values and derivatives."""
+        return _UFL_SPATIAL_FUNCTION_TYPES[cls._pair](expression, cache_dir, compiler)
 
     def value(self, x, component=0):
         """Evaluate one component at a physical point of shape (spacedim,)."""
@@ -148,6 +155,35 @@ class _SpatialFunction:
         return result
 
 
+class _UFLSpatialFunction(_SpatialFunction):
+    def __init__(self, expression, cache_dir, compiler):
+        from .binding.spatial_functions import _AnalyticExpression
+
+        self._analytic_expression = _AnalyticExpression(expression, self._pair, cache_dir, compiler)
+
+    def value(self, x, component=0):
+        _scalar_component(component)
+        point = _single_point_snapshot(x, self.spacedim, "SpatialFunction value point")
+        return float(self._analytic_expression.evaluate(point[None, :], rank=0)[0])
+
+    def value_list(self, X, component=0):
+        _scalar_component(component)
+        points = _point_snapshot(X, self.spacedim)
+        return self._analytic_expression.evaluate(points, rank=0)
+
+    def gradient(self, x, component=0):
+        return self._analytic_expression.evaluate(x[None, :], rank=1)[0]
+
+    def gradient_list(self, X, component=0):
+        return self._analytic_expression.evaluate(X, rank=1)
+
+    def hessian(self, x, component=0):
+        return self._analytic_expression.evaluate(x[None, :], rank=2)[0]
+
+    def hessian_list(self, X, component=0):
+        return self._analytic_expression.evaluate(X, rank=2)
+
+
 _SPATIAL_FUNCTION_TYPES = {
     (dim, spacedim): type(
         "SpatialFunction", (_SpatialFunction,),
@@ -155,6 +191,11 @@ _SPATIAL_FUNCTION_TYPES = {
     )
     for spacedim in range(1, 4)
     for dim in range(1, spacedim + 1)
+}
+
+_UFL_SPATIAL_FUNCTION_TYPES = {
+    pair: type("_UFLSpatialFunction", (_UFLSpatialFunction, context), {"__module__": __name__})
+    for pair, context in _SPATIAL_FUNCTION_TYPES.items()
 }
 
 SpatialFunction = _SPATIAL_FUNCTION_TYPES[2, 2]

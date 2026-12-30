@@ -39,3 +39,11 @@ hessians = _evaluate_scalar_callback(exact, physical_points, context=s, operatio
 - A caller that owns a DoF layout supplies mapped coordinates in the same
   order as its scatter indices and revalidates the layout after the call.
   Publish boundary data or constraints only after that revalidation.
+
+`s.SpatialFunction.from_ufl(expression)` supplies the same scalar callback
+protocol. Pass its result to `_evaluate_scalar_callback` with the receiving
+dimension context and the operation needed by the integration. Each list
+method passes a checked, sample-major batch to its native pointwise kernel.
+The adapter compiles or loads kernels separately for values, gradients and
+Hessians, retains their owning libraries and snapshots any bound constants
+before evaluation. A batch failure raises before returning any result.
