@@ -9,12 +9,16 @@
 
 namespace dealii
 {
+  template <typename Number>
+  class SparseMatrix;
+
   class SparsityPattern;
 }
 
 namespace nanobind
 {
   class module_;
+  class object;
 }
 
 namespace py_dealii
@@ -57,6 +61,9 @@ namespace py_dealii
 
   void
   register_sparsity_patterns(nanobind::module_ &module);
+
+  nanobind::object
+  sparse_matrix_to_csr(const dealii::SparseMatrix<double> &matrix);
 }
 
 #endif

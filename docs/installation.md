@@ -58,7 +58,8 @@ kernel. Visualization is optional for source installations of both packages.
 The notebook image includes SciPy. When installing the runtime from source,
 use `python -m pip install './runtime[scipy]'` with the same build options as
 the source installation below. This extra enables
-[`SparsityPattern.to_csr()`](reference/python.md#dof-sparsity-patterns).
+[`SparseMatrix.to_csr()`](reference/python.md#numpy-matvec-and-scipy-export)
+and [`SparsityPattern.to_csr()`](reference/python.md#dof-sparsity-patterns).
 
 ### Tagged meshes with Gmsh
 

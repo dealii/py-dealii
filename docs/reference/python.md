@@ -1672,8 +1672,8 @@ d.SparseMatrix(pattern)
 
 In the serial 2D runtime, construct a zero-initialized matrix from a
 [compressed sparsity pattern](#dof-sparsity-patterns). This is the matrix
-type returned by UFL assembly and `SystemAssembler`. Use `A.shape`,
-`A.el(i, j)` and `A.vmult(values)` to read or apply it. The matrix owns
+type returned by UFL assembly and `SystemAssembler`. Use `A.shape` and
+`A.el(i, j)` to inspect it. The matrix owns
 its structure, so replacing or deleting the input pattern leaves existing
 matrices usable. A matrix from DoFTools remembers the handler and the DoF
 layout generation. Rebuild it after refinement, redistribution or renumbering.
@@ -1703,6 +1703,36 @@ matrix path leaves boundary elimination and lifting to the caller. To solve
 an already treated system with `d.solve(d.AssembledSystem(A, b, constraints), u)`,
 use matching current layouts for the matrix, the prepared constraints and
 the solution field.
+
+### NumPy matvec and SciPy export
+
+```text wrap
+y = A @ x
+d.SparseMatrix.to_csr(self)
+```
+
+`A @ x` accepts a one-dimensional NumPy array with an integer or
+floating-point dtype and length `A.shape[1]`. Strided and read-only input
+arrays are supported. The result is a new `float64` NumPy array of shape
+`(A.shape[0],)`. A wrong rank or length raises `ValueError`. Other
+operand types and dtypes raise `TypeError`. This operation runs without
+SciPy, and `A.vmult(values)` continues to accept a sequence and return a list.
+
+`A.to_csr()` returns an independent `scipy.sparse.csr_array` with
+`float64` values and sorted column indices within each row. It preserves
+every stored entry, including explicitly stored zeros, and uses storage
+proportional to the number of rows and stored entries. Changes to the
+matrix and mutations of the exported array are independent. Use
+`sp.to_csr()` for a boolean sparsity snapshot. Both `A @ x` and
+`A.to_csr()` reject stale DoF layouts with `ValueError`. Export raises
+`ImportError` when SciPy is absent. See the [SciPy extra](../installation.md#scipy-sparsity-conversion).
+
+```python
+x = np.ones(A.shape[1])
+y = A @ x
+S = A.to_csr()
+np.testing.assert_allclose(S @ x, y)
+```
 
 ## Eliminating prescribed boundary values
 

@@ -4,15 +4,18 @@
 #include "discretization/sparsity_patterns.h"
 
 #include <deal.II/lac/sparse_matrix.h>
+#include <deal.II/lac/vector.h>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 
 #include <cmath>
 #include <cstdint>
 #include <map>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -23,6 +26,8 @@ namespace py_dealii::assembly
     namespace nb = nanobind;
     using Index = dealii::types::global_dof_index;
     using Matrix = dealii::SparseMatrix<double>;
+    using Vector = dealii::Vector<double>;
+    using NumPyVector = nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig>;
 
     template <int rank>
     using Array = nb::ndarray<nb::numpy, nb::ro, nb::ndim<rank>, nb::device::cpu>;
@@ -122,11 +127,48 @@ namespace py_dealii::assembly
       for (const auto &[index, value] : pending)
         matrix.set(index.first, index.second, value);
     }
+
+    template <typename Operator>
+    NumPyVector
+    matvec(const Operator &matrix, const nb::handle x)
+    {
+      const auto numpy = nb::module_::import_("numpy");
+      const nb::object ndarray = numpy.attr("ndarray");
+      if (!PyObject_TypeCheck(x.ptr(), reinterpret_cast<PyTypeObject *>(ndarray.ptr())))
+        throw nb::type_error("sparse matrix matvec requires a NumPy ndarray");
+      const auto array = numpy.attr("asarray")(x);
+      if (nb::cast<int>(array.attr("ndim")) != 1)
+        throw std::invalid_argument("sparse matrix matvec requires a one-dimensional vector");
+      if (nb::cast<std::size_t>(array.attr("size")) != matrix.entries.n())
+        throw std::invalid_argument("the vector length must match the sparse matrix column count");
+
+      const auto kind = nb::cast<std::string>(array.attr("dtype").attr("kind"));
+      if (kind != "f" && kind != "i" && kind != "u")
+        throw nb::type_error("sparse matrix matvec requires a real numeric dtype");
+      const auto normalized = numpy.attr("require")(
+        array, "float64", nb::make_tuple("C", "A"));
+      using Input = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig>;
+      const auto values = nb::cast<Input>(normalized);
+
+      matrix.validate();
+      auto result = std::make_unique<Vector>(matrix.entries.m());
+      if (!matrix.entries.empty() && matrix.entries.n_nonzero_elements() != 0)
+        {
+          Vector source(values.data(), values.data() + values.size());
+          matrix.entries.vmult(*result, source);
+        }
+
+      const nb::capsule owner(result.get(), [](void *ptr) noexcept {
+        delete static_cast<Vector *>(ptr);
+      });
+      const auto output = result.release();
+      return NumPyVector(output->begin(), {output->size()}, owner);
+    }
   }
 
   template <typename Operator>
   void
-  bind_sparse_matrix_writes(nanobind::class_<Operator> &matrix)
+  bind_sparse_matrix_operations(nanobind::class_<Operator> &matrix)
   {
     using namespace nanobind::literals;
     matrix
@@ -144,7 +186,13 @@ namespace py_dealii::assembly
         target.validate();
         target.require_uncondensed();
         detail::add_block(target.entries, rows, columns, values);
-      }, "rows"_a.noconvert(), "columns"_a.noconvert(), "values"_a.noconvert());
+      }, "rows"_a.noconvert(), "columns"_a.noconvert(), "values"_a.noconvert())
+      .def("__matmul__", &detail::matvec<Operator>, "x"_a, nanobind::is_operator(),
+           "Multiply by a one-dimensional real NumPy array and return an independent float64 array.")
+      .def("to_csr", [](const Operator &source) {
+        source.validate();
+        return sparse_matrix_to_csr(source.entries);
+      }, "Return an independent, canonical float64 scipy.sparse.csr_array.");
   }
 }
 

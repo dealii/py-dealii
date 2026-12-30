@@ -626,7 +626,7 @@ namespace py_dealii::detail
                                                   std::move(snapshot.layout),
                                                   snapshot.generation);
         }), "pattern"_a);
-      bind_sparse_matrix_writes(matrix_type);
+      bind_sparse_matrix_operations(matrix_type);
       register_matrix_tools<DofLayout>(module);
       matrix_type
         .def_prop_ro("dim", [](const SparseOperator &) { return dim; })
