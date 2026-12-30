@@ -283,18 +283,20 @@ test('incremental Pages matches a clean build and drops obsolete downloads', { t
 
   await t.test('prose and original links update the notebook and HTML without rerunning', () => {
     writeFileSync(step, originalStep.replace('The quadraturefixture', 'The updatedchapterfixture'))
-    changeEntry('step-1', (entry) => ({ ...entry, upstream: {
-      ...entry.upstream, documentation: entry.upstream.documentation.replace('step_1.html', 'step_1.html#Introduction'),
-    } }))
-    assert.match(runStage('prose', 'cold'), /Execution summary: 2 reused, 0 executed/)
-    const ipynb = path.join(executions('prose'), tutorialBundle, 'step1.ipynb')
-    assert.match(JSON.parse(readFileSync(ipynb)).cells[0].source, /step_1\.html#Introduction/)
-    // The catalog validator enforces the pinned documentation URL when building the site.
-    changeEntry('step-1', (entry) => ({ ...entry, upstream: {
-      ...entry.upstream, documentation: entry.upstream.documentation.replace('#Introduction', ''),
-    } }))
-    assert.match(runStage('prose-site', 'prose'), /Execution summary: 2 reused, 0 executed/)
-    const log = buildSite('prose', { bundles: 'prose-site', seed: 'cold' })
+    const pinnedCatalog = readFileSync(catalog)
+    try {
+      changeEntry('step-1', (entry) => ({ ...entry, upstream: {
+        ...entry.upstream, documentation: `${entry.upstream.documentation}#Introduction`,
+      } }))
+      assert.match(runStage('original-link', 'cold'), /Execution summary: 2 reused, 0 executed/)
+      const ipynb = path.join(executions('original-link'), tutorialBundle, 'step1.ipynb')
+      assert.match(JSON.parse(readFileSync(ipynb)).cells[0].source, /step_1\.html#Introduction/)
+    } finally {
+      // The catalog validator requires the pinned documentation URL for the site build.
+      writeFileSync(catalog, pinnedCatalog)
+    }
+    assert.match(runStage('prose', 'original-link'), /Execution summary: 2 reused, 0 executed/)
+    const log = buildSite('prose', { seed: 'cold' })
     assert.match(log, /Render generated notebook tutorials\/step-1/)
     assert.match(log, /Render reused (?:notebook|markdown) code-gallery\/mcmc-laplace/)
     assert.match(article('prose', tutorialChapter), /updatedchapterfixture/)
@@ -319,7 +321,8 @@ test('incremental Pages matches a clean build and drops obsolete downloads', { t
     const log = buildSite('shared', { seed: 'one' })
     assert.match(log, /Render generated notebook tutorials\/step-1/)
     assert.match(log, /Render generated notebook code-gallery\/mcmc-laplace/)
-    buildSite('reference', { bundles: 'shared' })
+    assert.match(runStage('reference'), /Execution summary: 0 reused, 2 executed/)
+    buildSite('reference')
     for (const [route, bundle] of [[tutorialChapter, tutorialBundle], [galleryChapter, galleryBundle]]) {
       assert.equal(article('shared', route), article('reference', route))
       assert.deepEqual(download('shared', bundle), download('reference', bundle))
