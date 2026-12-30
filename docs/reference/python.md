@@ -267,12 +267,13 @@ import dealii as d
 import numpy as np
 import ufl
 
-tria = d.Triangulation()
-d.GridGenerator.hyper_cube(tria)
-V = d.FunctionSpace(tria, "Q", 1)
+s = d.Dimensions(2)
+tria = s.Triangulation()
+s.GridGenerator.hyper_cube(tria)
+V = s.FunctionSpace(tria, "Q", 1)
 x = ufl.SpatialCoordinate(tria)
 k = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
-fe = d.FEValues(V, d.QGauss(2))
+fe = s.FEValues(V, s.QGauss(2))
 fe.reinit(next(iter(V.active_cells())))
 
 kq = fe.evaluate(k)

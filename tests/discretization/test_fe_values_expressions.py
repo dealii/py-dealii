@@ -200,16 +200,17 @@ def test_expression_diagnostics_and_recovery():
 
     # Explicit FEValues may rebind a compatible geometry cell from another mesh.
     # A cached symbolic expression must still be checked against the new owner.
-    explicit = d.FEValues(d.MappingQ1(), d.FE_Q(1), rule)
+    explicit = d.FEValues(d.MappingQ1(), V.finite_element, rule)
     explicit.reinit(next(iter(other.active_cells())))
     with pytest.raises(ValueError, match="current cell's triangulation"):
         explicit.evaluate(expression)
-    explicit.reinit(cell.triangulation_cell())
+    explicit.reinit(cell)
     np.testing.assert_array_equal(explicit.evaluate(expression), fe.evaluate(expression))
 
     tria.refine_global(1)
-    for evaluator in (fe, explicit):
-        with pytest.raises(ValueError, match="mesh changed"):
-            evaluator.evaluate(expression)
+    with pytest.raises(ValueError, match="mesh changed"):
+        fe.evaluate(expression)
+    with pytest.raises(ValueError, match="stale after a triangulation change"):
+        explicit.evaluate(expression)
     explicit.reinit(next(iter(tria.active_cells())))
     np.testing.assert_array_equal(explicit.evaluate(expression), 1 + explicit.quadrature_points[:, 0])
