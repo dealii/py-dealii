@@ -85,6 +85,9 @@ namespace py_dealii
     read_ucd(std::istream &input);
 
     void
+    read_msh(std::istream &input);
+
+    void
     refine_global(unsigned int steps);
 
     bool
@@ -202,6 +205,9 @@ namespace py_dealii
 
   template <>
   void TriangulationHandle<2, 2>::read_ucd(std::istream &);
+
+  template <>
+  void TriangulationHandle<2, 2>::read_msh(std::istream &);
 
   template <>
   void TriangulationHandle<2, 2>::generate_unit_square(unsigned int, unsigned int, bool);

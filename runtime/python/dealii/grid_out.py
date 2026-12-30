@@ -49,3 +49,18 @@ class GridOut:
         if mapping is None:
             mapping = tria.get_default_mapping()
         self._handle.write_gnuplot(tria._handle, path, mapping)
+
+    def write_msh(self, tria, path):
+        """Write a conforming planar mesh in deal.II's legacy ASCII MSH format."""
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        filename = fspath(path)
+        if not isinstance(filename, str):
+            raise TypeError("GridOut.write_msh expects a text path")
+        if "\0" in filename:
+            raise ValueError(f"{filename!r}: embedded null byte")
+        try:
+            _check_dimensions("GridOut.write_msh", tria, expected=(2, 2))
+            _native()._write_msh(tria._handle, filename)
+        except ValueError as error:
+            raise ValueError(f"{filename}: {error}") from error

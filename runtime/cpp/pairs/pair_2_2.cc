@@ -5,6 +5,7 @@
 #include "discretization/grid_in.h"
 #include "discretization/grid_out.h"
 #include "discretization/kelly_estimator.h"
+#include "discretization/grid_msh.h"
 #include "discretization/native_bindings.templates.h"
 #include "discretization/solution_transfer.h"
 #include "discretization/tagged_connectivity.h"
@@ -33,6 +34,7 @@ namespace py_dealii
     register_kelly_estimator(module);
     register_fe_values(module);
     register_dof_support_points(module);
+    register_grid_msh(module);
     register_assembly_2_2(module);
     register_grid_in(module);
     register_grid_out(module);

@@ -617,6 +617,90 @@ out.write_svg(tria, "grid.svg")
 out.write_gnuplot(tria, Path("grid.gnuplot"))
 ```
 
+## Gmsh MSH files
+
+```text wrap
+d.GridIn.read_msh(self, path)
+d.GridOut.write_msh(self, tria, path)
+```
+
+Both methods accept a string or `pathlib.Path` and return `None`. Use the
+module-level classes or their `d.Dimensions(2)` equivalents. File reads and
+writes use deal.II streams and work without the Gmsh Python wrapper. They
+can also run while a Gmsh model is live.
+
+```python
+from pathlib import Path
+
+import dealii as d
+
+tria = d.Triangulation()
+reader = d.GridIn(tria)
+reader.read_msh(Path("tagged.msh"))
+writer = d.GridOut()
+writer.write_msh(tria, "legacy.msh")
+```
+
+`read_msh` also works after explicit [attachment](#ucd-mesh-input). On
+success it populates the attached empty triangulation in place, advances its
+generation once and sets the reference cell used for the default linear
+mapping and the UFL domain. After an input error, the same empty
+triangulation can be used to retry. Unreadable paths raise `OSError` or a
+subclass. Invalid or unsupported meshes and invalid attachment state raise
+`ValueError` with the path and cause.
+
+The reader accepts ASCII MSH 2.2 and 4.1 files, as well as the legacy
+`$NOD`/`$ELM` files produced below. Meshes must lie in the xy plane and
+contain either first-order triangles or first-order convex quadrilaterals.
+The numeric physical tag of a surface becomes the material ID of its
+cells. The numeric physical tag of a curve becomes the boundary ID of its
+exterior edges. Cells and exterior edges without a physical tag have ID
+zero. Entity tags identify geometry in the file. The optional physical
+display names are metadata and are ignored.
+
+The reader rejects binary files, higher-order or mixed cells, partition
+and parametric node blocks, internal or detached lines, physical point
+groups on point elements, ambiguous physical groups, and additional
+sections such as periodic constraints or field data.
+
+`write_msh` writes active triangles or quadrilaterals to legacy ASCII MSH
+version 1 with `$NOD` and `$ELM` sections. It preserves vertex coordinates,
+material IDs and nonzero boundary IDs. Edges with boundary ID zero are
+implicit. Refinement history, manifolds and physical display names are
+absent from the output. Empty meshes and meshes with hanging nodes raise
+`ValueError` before the file is opened. File errors raise `RuntimeError`
+with the output path.
+
+### Generate a tagged ASCII mesh with Gmsh
+
+In a standalone script with the optional Gmsh Python wrapper installed,
+add one physical group per tagged entity, including every surface you
+want to export. The physical numbers in this example are 41 and 73.
+Use `gmsh.write` to create a modern 4.1 file. See the
+[Gmsh file format reference](https://gmsh.info/doc/texinfo/gmsh.html#MSH-file-format).
+
+```python
+import gmsh
+
+gmsh.initialize(readConfigFiles=False)
+try:
+    gmsh.model.add("tagged-rectangle")
+    surface = gmsh.model.occ.addRectangle(0, 0, 0, 2, 1)
+    gmsh.model.occ.synchronize()
+    curves = [
+        tag for dim, tag in gmsh.model.getBoundary([(2, surface)], oriented=False)
+    ]
+    gmsh.model.addPhysicalGroup(1, curves, 41)
+    gmsh.model.addPhysicalGroup(2, [surface], 73)
+    gmsh.option.setNumber("Mesh.ElementOrder", 1)
+    gmsh.option.setNumber("Mesh.Binary", 0)
+    gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
+    gmsh.model.mesh.generate(2)
+    gmsh.write("tagged.msh")
+finally:
+    gmsh.finalize()
+```
+
 ## Function output
 
 ```text wrap
