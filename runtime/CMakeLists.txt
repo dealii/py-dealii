@@ -30,6 +30,7 @@ nanobind_add_module(_native
   cpp/discretization/step_one_grids.cc
   cpp/discretization/triangulation_cells.cc
   cpp/discretization/triangulation_cell_bindings.cc
+  cpp/discretization/triangulation_manifold_bindings.cc
   ${pair_sources})
 target_include_directories(_native PRIVATE cpp "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
@@ -38,6 +39,16 @@ install(TARGETS _native LIBRARY DESTINATION dealii)
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_reference_manifold ../tests/discretization/reference_manifold.cc)
+  target_link_libraries(test_reference_manifold PRIVATE dealii::dealii)
+  add_test(
+    NAME native_manifold
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/manifold_check.py"
+            "$<TARGET_FILE:test_reference_manifold>"
+  )
+
   add_executable(test_native_cells
     ../tests/discretization/native_cells.cc
     cpp/pairs/types_2_2.cc

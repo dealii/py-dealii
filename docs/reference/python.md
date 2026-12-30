@@ -318,6 +318,53 @@ execution belong to the [proposed adaptive contract](../adaptive-contract.md)
 and [project plan](../plan.md). The [standalone compiler](ufl.md) has its own,
 separate element and form coverage.
 
+## Spherical boundary refinement
+
+```text wrap
+d.SphericalManifold(center=(0.0, 0.0))
+d.Triangulation.set_all_manifold_ids_on_boundary(self, manifold_id)
+d.Triangulation.set_manifold(self, manifold_id, manifold)
+```
+
+`d.SphericalManifold()` is a lazy native constructor and uses the origin.
+Pass two finite physical coordinates as `center` for a translated circle.
+The constructor is also available as
+`d.Dimensions(2).SphericalManifold`. A center with the wrong length or
+nonfinite coordinates raises `ValueError`. A center that cannot be read as a
+sequence of real numbers raises `TypeError`. Other dimension contexts raise
+`NotImplementedError` on construction.
+
+On a populated circular grid, tag its boundary and register the manifold
+before refining.
+
+```python
+tria.set_all_manifold_ids_on_boundary(0)
+tria.set_manifold(0, d.SphericalManifold())
+tria.refine_global(1)
+```
+
+`set_all_manifold_ids_on_boundary` tags the faces on the boundary of active
+cells. Interior entities keep their manifold IDs, and boundary markers used by
+`boundary_ids()` and `DirichletBC` keep their original values. An empty grid
+raises `ValueError`. IDs must be integers in the native unsigned range.
+Booleans and nonintegers raise `TypeError`, and out-of-range IDs raise
+`ValueError`. The reserved ID `2**32 - 1` tags faces with the default flat
+manifold. Attempting to register a manifold at that ID raises `ValueError`.
+
+`set_manifold` registers a native copy for entities with the selected ID.
+The Python object can be a temporary. Registering again at the same ID replaces
+the copy. An object of the wrong type raises `TypeError`, and incompatible
+dimension metadata raises `ValueError`.
+
+Both operations leave existing vertices and the mesh generation in place.
+Refinement uses the registered manifold to place new boundary vertices.
+deal.II's default interpolation can propagate the curved boundary geometry
+into nearby new interior vertices. The default Q1 integration mapping still
+uses the current vertices, so changing only the manifold IDs or registrations
+keeps existing DoF layouts, linear evaluation data and compiled kernels
+valid. Refinement advances the mesh generation and invalidates dependent
+layouts and evaluation data.
+
 ## Plotting a triangulation
 
 ```text wrap

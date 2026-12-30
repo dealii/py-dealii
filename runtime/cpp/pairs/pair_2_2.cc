@@ -3,6 +3,7 @@
 #include "discretization/grid_out.h"
 #include "discretization/native_bindings.templates.h"
 #include "discretization/triangulation_cell_bindings.h"
+#include "discretization/triangulation_manifold_bindings.h"
 #include "kernel/assembly_bindings.h"
 
 namespace py_dealii
@@ -20,6 +21,7 @@ namespace py_dealii
            nb::arg("center"), nb::arg("inner_radius"), nb::arg("outer_radius"),
            nb::arg("n_cells") = 0, nb::kw_only(), nb::arg("colorize") = false);
     register_triangulation_cells(module, triangulation);
+    register_triangulation_manifolds(module, triangulation);
     register_dof_cells(module, handler);
     register_dof_support_points(module);
     register_assembly_2_2(module);

@@ -12,6 +12,7 @@ from ufl.equation import Equation
 
 _DEFAULT_PAIR = (2, 2)
 _NATIVE_EXPORTS = {
+    "SphericalManifold",
     "Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
     "TriangulationCell", "TriangulationFace", "DoFCell",
 }

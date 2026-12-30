@@ -97,6 +97,21 @@ class Triangulation:
     def boundary_ids(self):
         return self._handle.boundary_ids()
 
+    def set_manifold(self, manifold_id, manifold):
+        """Store a native copy for entities carrying this manifold ID."""
+        _check_dimensions("Triangulation.set_manifold", manifold, expected=(self.dim, self.spacedim))
+        self._handle.set_manifold(self._integer_manifold_id(manifold_id), manifold)
+
+    def set_all_manifold_ids_on_boundary(self, manifold_id):
+        """Tag active boundary faces without changing their boundary IDs."""
+        self._handle.set_all_manifold_ids_on_boundary(self._integer_manifold_id(manifold_id))
+
+    @staticmethod
+    def _integer_manifold_id(manifold_id):
+        if isinstance(manifold_id, bool) or not isinstance(manifold_id, Integral):
+            raise TypeError("manifold_id must be an integer")
+        return int(manifold_id)
+
     def active_cells(self):
         """Return a restartable traversal of active geometric cells."""
         return self._handle.active_cells()
