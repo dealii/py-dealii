@@ -51,6 +51,14 @@ namespace py_dealii
                 double inner_radius, double outer_radius,
                 unsigned int n_cells, bool colorize);
 
+    void
+    parallelogram(const std::array<double, spacedim> &origin,
+                  const std::array<double, spacedim> &edge_u,
+                  const std::array<double, spacedim> &edge_v);
+
+    void
+    hyper_sphere(const std::array<double, spacedim> &center, double radius);
+
     dealii::ReferenceCell<dim>
     native_reference_cell() const;
 

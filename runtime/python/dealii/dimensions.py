@@ -73,7 +73,7 @@ _NAMESPACES = {
     "VectorTools": {"interpolate_boundary_values"},
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
-        "hyper_ball", "hyper_cube", "hyper_shell",
+        "hyper_ball", "hyper_cube", "hyper_shell", "hyper_sphere", "parallelogram",
     },
     "GridRefinement": {
         "refine_and_coarsen_fixed_number", "refine_and_coarsen_fixed_fraction",

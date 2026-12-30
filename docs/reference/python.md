@@ -1,9 +1,9 @@
 # Python API
 
-Import the runtime as `import dealii as d`. This reference covers the
-implemented real-double serial 2D APIs for scalar P1/P2 on triangles and
-scalar Q1/Q2 or repeated Q elements for one- and two-component vector fields
-on quadrilaterals. See the [installation guide](../installation.md)
+Import the runtime as `import dealii as d`. The real-double serial runtime
+supports scalar P1/P2 on triangles and Q1/Q2 tensor elements on the grids
+listed under [Dimension contexts](#dimension-contexts). Vector Q spaces
+use repeated scalar elements with Cartesian components. See the [installation guide](../installation.md)
 for dependency requirements and the [Poisson](../tutorials/poisson.md) and
 [hyperelastic](../tutorials/hyperelastic.md) tutorials for complete programs.
 
@@ -22,11 +22,11 @@ with `s = d.Dimensions(2)`. A quadrature descriptor such as `d.QGauss(3)`
 can be shared across contexts.
 
 All six pairs satisfying `1 <= dim <= spacedim <= 3` can be constructed.
-Numerical operations are available on `(2, 2)`. Calls requiring an
-unavailable operation raise `NotImplementedError`. A mismatched operand's
+The installed pairs include `(1, 1)`, `(2, 2)`, `(2, 3)` and `(3, 3)`.
+Calls requiring an unavailable operation raise `NotImplementedError`. A mismatched operand's
 dimensions raise `ValueError` with the expected and actual pair. See the
-[dimension contract](../dimensions-contract.md) for the shapes and
-planned specializations.
+[dimension contract](../dimensions-contract.md) for the shapes and the
+[capability matrix](../development-status.md#dimension-capabilities) for tested operations.
 
 ## Triangulation and function spaces
 
@@ -66,6 +66,15 @@ the circumferential cell count. Specify an integer of at least three for an
 explicit count. `colorize=True` labels the inner and outer boundaries 0 and 1.
 Both generators require an empty triangulation and reject invalid geometry
 and counts before population.
+
+For `s = d.Dimensions(2, 3)`, use
+`s.GridGenerator.parallelogram(tria, origin, edge_u, edge_v)` to create one
+flat surface cell from three-dimensional points and edge vectors.
+`s.GridGenerator.hyper_sphere(tria, center=(0.0, 0.0, 0.0), radius=1.0)`
+creates a closed quadrilateral surface. Both take an empty triangulation.
+The sphere generator attaches a spherical manifold so global refinement
+places new vertices on the sphere. The default mapping uses bilinear cells
+between those vertices. See the [surface example](../dimensions-contract.md#surface-reactiondiffusion).
 
 `FunctionSpace(tria, "Lagrange", degree)` selects P on triangles and Q on
 quadrilaterals. Use `"P"` or `"Q"` to require one family. The explicit form

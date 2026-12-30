@@ -3,7 +3,7 @@
 [Component contracts](contracts.md) · [Adaptive step-6 contract](adaptive-contract.md) · [Capability matrix](development-status.md#dimension-capabilities) · [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35) · [Triangulation and GridGenerator decision](https://github.com/dealii/py-dealii/issues/48)
 
 `Dimensions` accepts all six pairs. The numerical runtime includes the serial
-`(1, 1)` interval, `(2, 2)` planar and `(3, 3)` hexahedral pairs. The
+`(1, 1)` interval, `(2, 2)` planar, `(2, 3)` surface and `(3, 3)` hexahedral pairs. The
 module exposes the `(2, 2)` operations directly as shorthand. Step-6 uses the
 `(2, 2)` quadrilateral path. See the
 [capability matrix](development-status.md#dimension-capabilities) for
@@ -136,7 +136,7 @@ embedding, cell measures and weights use the induced geometry.
 | `(2, 3)` | Quadrilateral | 2 / 1 | `n²` / `n` | 3 | `(3,)` |
 | `(3, 3)` | Hexahedron | 3 / 2 | `n³` / `n²` | 3 | `(3,)` |
 
-The public evaluator returns physical points and derivatives. For a scalar
+The cell evaluator uses physical points and derivatives. For a scalar
 field on an embedded cell, the gradient is tangent to the cell, expressed
 in ambient Cartesian coordinates. If `J` is the full-rank `(spacedim, dim)`
 mapping Jacobian, the gradient is `J (Jᵀ J)⁻¹ grad_ref`. The runtime supplies
@@ -255,12 +255,24 @@ per DoF. `VectorFunctionSpace` defaults to three Cartesian components in
 this context. Operator actions, nonlinear solves and public face evaluation
 are deferred for this pair.
 
-In the proposed surface example, start with a populated quadrilateral
-triangulation from the surface context. The `+ p*v` term removes the
-constant nullspace. With natural boundary conditions, the exact solution
-for unit load is one.
+### Surface reaction–diffusion
+
+The `(2, 3)` runtime supports scalar Q1/Q2 cell forms with UFL `dx`,
+including assembled Laplace–Beltrami and reaction–diffusion. Native
+FEValues supplies the tangential gradient in three Cartesian coordinates.
+A three-component field stores ordinary Cartesian values. Use
+`components=2` for two independent components. Tangency of a vector field
+requires an explicit constraint.
+
+The example uses a populated quadrilateral surface. The reaction term
+removes the constant nullspace. With natural boundary conditions, the exact
+solution for unit load is one.
 
 ```python
+import dealii as d
+import ufl
+
+
 def solve_surface(s, tria):
     V = s.FunctionSpace(tria, "Lagrange", 2)
 
@@ -280,7 +292,33 @@ def solve_surface(s, tria):
     matrix = s.assemble(a, quadrature=rule)
     report = s.solve(a == v * dx, u, quadrature=rule)
     return matrix, u, report
+
+s = d.Dimensions(2, 3)
+tria = s.Triangulation()
+s.GridGenerator.parallelogram(tria, (0., 0., 0.), (1., 0., 1.), (0., 1., 0.))
+assert solve_surface(s, tria)[2].converged
 ```
+
+The planar reference uses the unit cross product of the two ordered tangent
+directions as its normal. Reversing the sign leaves the tangent projector
+and surface measure unchanged. The smooth sphere uses the outward radial
+unit normal. A boundary co-normal points outward along the surface and is
+perpendicular to the boundary edge. Public surface evaluators, `CellNormal`,
+facet forms, matrix-free actions, nonlinear solves and higher-order mappings
+remain unavailable for this path.
+
+The [surface regression](../tests/integration/test_surface_runtime.py)
+checks the pure stiffness matrix against the constant mode before solving
+the reaction–diffusion problem. For the unit sphere it solves
+`(-ΔΓ + I)u = 3x₀` with exact solution `u = x₀` on the smooth sphere.
+Global refinement splits each of the six initial cells into four at each
+level. The spherical manifold places each new vertex on the sphere. Assembly
+uses the bilinear discrete geometry and evaluates the smooth forcing at the
+radial projection of each mapped point. The error compares the numerical
+values with the exact solution at those projected points. It uses
+`QGauss(6)` over the discrete surface and checks the finest error again
+with `QGauss(8)`. The four levels use 24, 96, 384 and 1,536 cells, with a
+final L² error below 0.005 and successive rates above 1.7.
 
 With `s = d.Dimensions(2, 3)` and `volume = d.Dimensions(3)`,
 `volume.DoFHandler(surface_tria)` raises `ValueError` even though both
