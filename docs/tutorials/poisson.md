@@ -61,8 +61,13 @@ The triangulation supplies the UFL domain, the default mapping, and the
 geometric cells. Iterate over `V.active_cells()` to access cell DoF indices.
 For 2D, the module-level API is sufficient.
 
-For the manufactured solution $u=x(1-x)y(1-y)$, the right-hand side is
-$f=2[x(1-x)+y(1-y)]$ and $u=0$ on the boundary. Change the generator to
+Use the manufactured solution
+
+\[
+u=x(1-x)y(1-y),\qquad -\Delta u=f=2[x(1-x)+y(1-y)].
+\]
+
+The Dirichlet value is zero on the boundary. Change the generator to
 switch the cell type. `FunctionSpace(tria, "Lagrange", k)` chooses the
 appropriate scalar element.
 
@@ -163,11 +168,27 @@ reconstruction with `report.free_residual_norm` on the reconstructed
 free equations. See the [solver reference](../reference/python.md#solves-and-reports)
 for failures and report fields.
 
-The notebook image includes PyVista and an off-screen renderer for the
-field plot. Run every cell in a fresh kernel to reproduce the measurements.
 The example uses homogeneous 2D grids and serial assembled systems.
 
-## Measured convergence and solution
+## Run the notebook headlessly
+
+The notebook image includes PyVista and the OSMesa software renderer.
+In a separate Linux environment, install `libosmesa6`, Jupyter and the
+plotting dependencies before running the notebook in a fresh kernel.
+
+```bash
+.venv/bin/python -m pip install notebook==7.7.0 pyvista==0.46.4 vtk==9.5.2
+mkdir -p build/poisson-results
+VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow PYVISTA_OFF_SCREEN=true \
+  .venv/bin/jupyter nbconvert --execute --to notebook --ExecutePreprocessor.timeout=180 \
+  --output-dir=build/poisson-results --output=Poisson.executed.ipynb notebooks/Poisson.ipynb
+```
+
+Choose the installed environment's Python kernel. Set `POISSON_CXX` to a
+C++ compiler wrapper when the default compiler is unsuitable. The executed
+copy includes the numerical table and the static field image.
+
+## Verification record
 
 The table and image below come from the same Poisson notebook run with
 deal.II 9.8.0 and explicit `QGauss(4)`. Subdivisions are counted along
