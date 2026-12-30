@@ -7,6 +7,7 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/filesystem.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/unique_ptr.h>
 
 #include <cstdint>
@@ -21,9 +22,53 @@ namespace nb = nanobind;
 
 namespace py_dealii
 {
+  using Index = dealii::types::global_dof_index;
+
+  struct DynamicPattern
+  {
+    DynamicPattern(const Index rows, const Index columns)
+      : entries(std::make_unique<dealii::DynamicSparsityPattern>(rows, columns))
+    {}
+
+    std::unique_ptr<dealii::DynamicSparsityPattern> entries;
+    std::shared_ptr<DofLayout> layout;
+    std::uint64_t generation = 0;
+  };
+
+  CompressedPattern::CompressedPattern()
+    : entries(std::make_shared<dealii::SparsityPattern>())
+  {}
+
+  void
+  CompressedPattern::copy_from(const DynamicPattern &source)
+  {
+    auto candidate = std::make_shared<dealii::SparsityPattern>();
+    candidate->copy_from(*source.entries);
+    entries = std::move(candidate);
+    layout = source.layout;
+    generation = source.generation;
+  }
+
+  void
+  CompressedPattern::write_svg(const std::filesystem::path &path) const
+  {
+    std::ofstream stream(path);
+    if (!stream)
+      throw std::runtime_error("cannot open sparsity SVG: " + path.string());
+    entries->print_svg(stream);
+    stream.close();
+    if (!stream)
+      throw std::runtime_error("cannot write sparsity SVG: " + path.string());
+  }
+
+  SparsitySnapshot
+  CompressedPattern::snapshot() const
+  {
+    return {entries, layout, generation};
+  }
+
   namespace
   {
-    using Index = dealii::types::global_dof_index;
     // deal.II's bandwidth routines compute the row/column difference as int.
     constexpr auto max_extent = std::numeric_limits<int>::max();
 
@@ -37,41 +82,6 @@ namespace py_dealii
         throw std::invalid_argument("pattern size is outside the supported index range");
       return static_cast<Index>(size);
     }
-
-    struct DynamicPattern
-    {
-      DynamicPattern(const Index rows, const Index columns)
-        : entries(std::make_unique<dealii::DynamicSparsityPattern>(rows, columns))
-      {}
-
-      std::unique_ptr<dealii::DynamicSparsityPattern> entries;
-    };
-
-    struct CompressedPattern
-    {
-      void
-      copy_from(const DynamicPattern &source)
-      {
-        auto candidate = std::make_unique<dealii::SparsityPattern>();
-        candidate->copy_from(*source.entries);
-        entries = std::move(candidate);
-      }
-
-      void
-      write_svg(const std::filesystem::path &path) const
-      {
-        std::ofstream stream(path);
-        if (!stream)
-          throw std::runtime_error("cannot open sparsity SVG: " + path.string());
-        entries->print_svg(stream);
-        stream.close();
-        if (!stream)
-          throw std::runtime_error("cannot write sparsity SVG: " + path.string());
-      }
-
-      std::unique_ptr<dealii::SparsityPattern> entries =
-        std::make_unique<dealii::SparsityPattern>();
-    };
 
     template <typename Handle>
     void
@@ -100,9 +110,9 @@ namespace py_dealii
     }
 
     std::unique_ptr<CompressedPattern>
-    make_sparsity_pattern(const DofLayout &layout, DynamicPattern *output)
+    make_sparsity_pattern(const std::shared_ptr<DofLayout> &layout, DynamicPattern *output)
     {
-      const auto &dofs = layout.native();
+      const auto &dofs = layout->native();
       const auto size = dofs.n_dofs();
       if (size == 0 || size > max_extent)
         throw std::invalid_argument("distributed DoF count is outside the supported index range");
@@ -112,9 +122,11 @@ namespace py_dealii
 
       DynamicPattern candidate(size, size);
       dealii::DoFTools::make_sparsity_pattern(dofs, *candidate.entries);
+      candidate.layout = layout;
+      candidate.generation = layout->layout_generation();
       if (output != nullptr)
         {
-          output->entries.swap(candidate.entries);
+          *output = std::move(candidate);
           return nullptr;
         }
 

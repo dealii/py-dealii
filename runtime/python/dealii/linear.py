@@ -93,9 +93,12 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
         system = equation
         space = u.function_space
         space.validate_layout()
-        if system._space is None or system._space.dof_handler is not space.dof_handler:
-            raise ValueError("The assembled system must use the solution function's DoF handler")
-        system._space.validate_layout()
+        if system._space is None:
+            system.matrix._validate_layout(space.dof_handler._handle)
+        else:
+            if system._space.dof_handler is not space.dof_handler:
+                raise ValueError("The assembled system must use the solution function's DoF handler")
+            system._space.validate_layout()
     else:
         if not isinstance(equation, Equation):
             raise TypeError("Expected a UFL equation or an AssembledSystem")
