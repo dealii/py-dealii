@@ -259,6 +259,7 @@ if __name__ == "__main__" and "__file__" not in globals():
 
 # %% id="inline-plot-code"
 def render_field(grid, scalars, *, clim):
+    from IPython.display import display
     import pyvista as pv
 
     plotter = pv.Plotter(off_screen=True, window_size=(600, 440))
@@ -269,7 +270,11 @@ def render_field(grid, scalars, *, clim):
         plotter.add_text("Quadrilateral Q1, 2 × 2", color="black", font_size=12)
         plotter.view_xy()
         plotter.enable_parallel_projection()
-        return plotter.show(jupyter_backend="static")
+        figure = plotter.show(jupyter_backend="static", return_viewer=True)
+        display(figure, metadata={"image/png": {
+            "alt": "Four Q1 cells with zero boundary values and a positive center value",
+            "caption": "Computed Poisson solution on a 2 by 2 quadrilateral Q1 mesh.",
+        }})
     finally:
         plotter.close()
 
