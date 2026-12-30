@@ -3,6 +3,8 @@
 
 #include <nanobind/nanobind.h>
 
+#include "local_cell_assembly.h"
+
 #include "action/matrix_free_action.h"
 #include "assembly/boundary_constraints.h"
 #include "assembly/scalar_assembly.h"
@@ -306,118 +308,7 @@ namespace py_dealii::detail
       }
     };
 
-    class KernelEvaluation
-    {
-    public:
-      KernelEvaluation(const KernelForm &form,
-                       const Dofs &dofs,
-                       const unsigned int n_q_points)
-        : form(form)
-        , input(form.inputs.size())
-        , fields(form.coefficients.size())
-      {
-        const auto n_components = dofs.get_fe().n_components();
-        for (std::size_t i = 0; i < fields.size(); ++i)
-          {
-            fields[i].values = to_native(form.coefficients[i], dofs.n_dofs());
-            fields[i].component.resize(n_components);
-          }
-
-        for (std::size_t i = 0; i < form.inputs.size(); ++i)
-          {
-            const auto &entry = form.inputs[i];
-            const auto source = entry.source;
-            const auto index = entry.index;
-            const auto component = entry.component;
-            if (source == Source::constant)
-              input[i] = form.constants[index];
-            else if (source != Source::coordinate)
-              {
-                if (component >= n_components)
-                  throw std::invalid_argument("coefficient component exceeds element value shape");
-                auto &samples = fields[index].component[component];
-                if (source == Source::value)
-                  samples.values.resize(n_q_points);
-                else
-                  samples.gradients.resize(n_q_points);
-              }
-          }
-      }
-
-      void
-      prepare(const dealii::FEValues<dim, spacedim> &values)
-      {
-        this->values = &values;
-        for (auto &field : fields)
-          for (unsigned int component = 0; component < field.component.size();
-               ++component)
-            {
-              auto &samples = field.component[component];
-              if (samples.values.empty() && samples.gradients.empty())
-                continue;
-              const auto &view = values[dealii::FEValuesExtractors::Scalar(component)];
-              if (!samples.values.empty())
-                view.get_function_values(field.values, samples.values);
-              if (!samples.gradients.empty())
-                view.get_function_gradients(field.values, samples.gradients);
-            }
-      }
-
-      int
-      operator()(const unsigned int q, double *out)
-      {
-        for (std::size_t i = 0; i < form.inputs.size(); ++i)
-          {
-            const auto &[source, index, component, axis] = form.inputs[i];
-            switch (source)
-              {
-                case Source::coordinate:
-                  input[i] = values->quadrature_point(q)[index];
-                  break;
-                case Source::value:
-                  input[i] = fields[index].component[component].values[q];
-                  break;
-                case Source::gradient:
-                  input[i] = fields[index].component[component]
-                               .gradients[q][axis];
-                  break;
-                case Source::constant:
-                  break;
-              }
-          }
-        return form.point(input.data(), out);
-      }
-
-    private:
-      using Source = typename KernelForm::Source;
-
-      struct Samples
-      {
-        std::vector<double>               values;
-        std::vector<dealii::Tensor<1, spacedim>> gradients;
-      };
-
-      struct Field
-      {
-        Vector               values;
-        std::vector<Samples> component;
-      };
-
-      const KernelForm         &form;
-      std::vector<double>       input;
-      std::vector<Field>        fields;
-      const dealii::FEValues<dim, spacedim> *values = nullptr;
-    };
-
-    template <int qdim>
-    static dealii::Quadrature<qdim>
-    checked_rule(const dealii::ReferenceCell<qdim> &integration_cell,
-                 const unsigned int n)
-    {
-      if (n == 0)
-        throw std::invalid_argument("quadrature order must be positive");
-      return integration_cell.get_gauss_type_quadrature(n);
-    }
+    using CellKernel = KernelEvaluation<dim, spacedim, KernelForm>;
 
     using FormResult = std::variant<double, std::vector<double>,
                                     std::shared_ptr<SparseOperator>>;
@@ -447,15 +338,13 @@ namespace py_dealii::detail
         }
 
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
-                                basis_update_flags(form.layout) | form.flags);
-      KernelEvaluation evaluate(form, dofs, quadrature.size());
-      ScalarCellTensor cell_tensor;
+                                CellKernel::update_flags(form));
+      CellKernel evaluate(form, dofs, quadrature.size());
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
           values.reinit(cell);
-          evaluate.prepare(values);
-          assemble_cell(values, form.layout, evaluate, cell_tensor);
+          const auto &cell_tensor = evaluate.assemble(values);
           if (rank == 0)
             integral += cell_tensor.functional;
           else
@@ -517,20 +406,16 @@ namespace py_dealii::detail
       const auto constraints = make_constraints(layout, mapping, conditions);
       auto matrix = std::make_shared<SparseOperator>(dofs, constraints->constraints);
       Vector rhs(dofs.n_dofs());
-      KernelEvaluation evaluate_matrix(bilinear, dofs, quadrature.size());
-      KernelEvaluation evaluate_rhs(linear, dofs, quadrature.size());
+      CellKernel evaluate_matrix(bilinear, dofs, quadrature.size());
+      CellKernel evaluate_rhs(linear, dofs, quadrature.size());
       dealii::FEValues<dim, spacedim> values(*mapping, dofs.get_fe(), quadrature,
-        basis_update_flags(bilinear.layout) | basis_update_flags(linear.layout) |
-        bilinear.flags | linear.flags);
-      ScalarCellTensor local_matrix, local_rhs;
+        CellKernel::update_flags(bilinear) | CellKernel::update_flags(linear));
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
           values.reinit(cell);
-          evaluate_matrix.prepare(values);
-          evaluate_rhs.prepare(values);
-          assemble_cell(values, bilinear.layout, evaluate_matrix, local_matrix);
-          assemble_cell(values, linear.layout, evaluate_rhs, local_rhs);
+          const auto &local_matrix = evaluate_matrix.assemble(values);
+          const auto &local_rhs = evaluate_rhs.assemble(values);
           cell->get_dof_indices(indices);
           constraints->constraints.distribute_local_to_global(
             local_matrix.matrix, local_rhs.vector, indices, matrix->entries, rhs, true);
@@ -597,15 +482,13 @@ namespace py_dealii::detail
       if (rank == 2)
         matrix = std::make_shared<SparseOperator>(dofs, increments);
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
-                                basis_update_flags(form.layout) | form.flags);
-      KernelEvaluation evaluate(form, dofs, quadrature.size());
-      ScalarCellTensor tensor;
+                                CellKernel::update_flags(form));
+      CellKernel evaluate(form, dofs, quadrature.size());
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
           values.reinit(cell);
-          evaluate.prepare(values);
-          assemble_cell(values, form.layout, evaluate, tensor);
+          const auto &tensor = evaluate.assemble(values);
           cell->get_dof_indices(indices);
           if (rank == 1)
             increments.distribute_local_to_global(tensor.vector, indices, residual);
@@ -743,6 +626,14 @@ namespace py_dealii::detail
                  "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a);
       module.def("solve_serial", &solve_assembled, "matrix"_a, "rhs"_a,
                  "constraints"_a, "backend"_a);
+      if constexpr (dim == 2 && spacedim == 2)
+        {
+          using LocalCellAssembly = LocalCellEvaluator<KernelForm>;
+          nb::class_<LocalCellAssembly>(module, "_LocalCellAssembly")
+            .def(nb::init<std::shared_ptr<DofLayout>, std::shared_ptr<const Mapping>,
+                          unsigned int, typename LocalCellAssembly::Forms, bool>())
+            .def("assemble", &LocalCellAssembly::assemble, "cell"_a);
+        }
     }
   };
 } // namespace py_dealii::detail

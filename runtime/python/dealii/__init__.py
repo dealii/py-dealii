@@ -6,6 +6,7 @@ from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_tools import DoFTools
 from .grid_out import GridOut
 from .linear import LinearSolveError, solve
+from .local_assembly import LocalAssembler
 from .nonlinear import SolveReport
 from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
@@ -24,6 +25,7 @@ __all__ = [
     "GridGenerator",
     "GridOut",
     "LinearSolveError",
+    "LocalAssembler",
     "QGauss",
     "SolveReport",
     "Triangulation",
