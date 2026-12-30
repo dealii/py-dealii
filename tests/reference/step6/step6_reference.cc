@@ -190,7 +190,7 @@ namespace step6
     }
 
     void
-    write(std::ostream &out) const
+    write(std::ostream &out, const bool full_system) const
     {
       std::vector<types::global_dof_index> free_dofs;
       double frobenius_squared = 0.0;
@@ -219,7 +219,7 @@ namespace step6
       });
       out << ",\"rhs_l2\":" << rhs.l2_norm() << ",\"matrix_frobenius\":"
           << std::sqrt(frobenius_squared) << ",\"nnz\":" << n_entries;
-      if (dofs.n_dofs() <= small_system_limit)
+      if (full_system || dofs.n_dofs() <= small_system_limit)
         {
           out << ",\"rhs\":";
           array(out, free_dofs, [&](const auto i) { out << rhs(i); });
@@ -275,11 +275,11 @@ namespace step6
   };
 
   void
-  write_solve(std::ostream &out, const Solve &solve)
+  write_solve(std::ostream &out, const Solve &solve, const bool full_system)
   {
     out << "{\"iterations\":" << solve.iterations << ",\"tolerance\":" << solve.tolerance
         << ",\"residual_l2\":" << solve.residual << ",\"solution_l2\":" << solve.solution.l2_norm();
-    if (solve.solution.size() <= small_system_limit)
+    if (full_system || solve.solution.size() <= small_system_limit)
       {
         out << ",\"solution\":";
         numbers(out, solve.solution);
@@ -291,6 +291,7 @@ namespace step6
   {
     bool compact = false;
     bool square = false;
+    bool full_system = false;
     std::string write_plan;
     std::string replay;
   };
@@ -306,6 +307,8 @@ namespace step6
           options.compact = true;
         else if (argument == "--nonconforming-square")
           options.square = true;
+        else if (argument == "--full-system")
+          options.full_system = true;
         else if (argument == "--write-plan" && i + 1 < argc)
           options.write_plan = argv[++i];
         else if (argument == "--replay" && i + 1 < argc)
@@ -381,20 +384,20 @@ namespace step6
             out << ",\"kelly\":" << kelly(cell->active_cell_index()) << '}';
           });
           out << ",\"system\":";
-          system.write(out);
+          system.write(out, options.full_system);
           out << ",\"solve\":";
-          write_solve(out, solve);
+          write_solve(out, solve, options.full_system);
           if (dofs.n_dofs() <= small_system_limit)
             {
               out << ",\"tight_solve\":";
-              write_solve(out, system.solve(tight_relative_tolerance));
+              write_solve(out, system.solve(tight_relative_tolerance), options.full_system);
             }
           if (options.square)
             {
               System asymmetric(mapping, dofs);
               asymmetric.assemble(true);
               out << ",\"asymmetric_system\":";
-              asymmetric.write(out);
+              asymmetric.write(out, options.full_system);
             }
         }
         out << ",\"adaptation\":";
