@@ -16,7 +16,12 @@ export default defineConfig({
   devToolbar: { enabled: false },
   vite: {
     // The prerender bundle lives outside the repository source tree.
-    define: { __PY_DEALII_CATALOG_ROOT__: JSON.stringify(publicationRepository) },
+    define: {
+      __PY_DEALII_CATALOG__: JSON.stringify({
+        root: publicationRepository,
+        loader: new URL('./catalog/validate.mjs', import.meta.url).href,
+      }),
+    },
   },
   markdown: {
     processor: unified({
