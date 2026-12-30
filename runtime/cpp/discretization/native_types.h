@@ -193,6 +193,9 @@ namespace py_dealii
   template <>
   void TriangulationHandle<2, 2>::set_all_manifold_ids_on_boundary(dealii::types::manifold_id);
 
+  template <>
+  bool TriangulationHandle<3, 3>::has_affine_cells() const;
+
   using Mesh = TriangulationHandle<2, 2>;
   using DofLayout = DofLayoutHandle<2, 2>;
   using Element = DofLayout::Element;

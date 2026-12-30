@@ -225,6 +225,35 @@ A = d.assemble(a, mapping=mapping, quadrature=rule)
 For quadrilaterals use `d.GridGenerator.subdivided_hyper_rectangle` with the
 same arguments.
 
+The `(3, 3)` context assembles and solves linear problems on hexahedra. This
+unit-cube example has exact solution `x(1-x)y(1-y)z(1-z)`. Q2 reproduces it
+with the tensor Gauss rule below.
+
+```python
+import dealii as d
+import ufl
+
+s = d.Dimensions(3)
+tria = s.Triangulation()
+s.GridGenerator.hyper_cube(tria, colorize=True)
+tria.refine_global(1)
+V = s.FunctionSpace(tria, "Q", 2)
+x, y, z = ufl.SpatialCoordinate(tria)
+a, b, c = x * (1 - x), y * (1 - y), z * (1 - z)
+p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+dx = ufl.dx(domain=tria)
+A = ufl.inner(ufl.grad(p), ufl.grad(v)) * dx
+L = 2 * (a * b + a * c + b * c) * v * dx
+u = s.Function(V)
+bc = s.DirichletBC(V, 0., "on_boundary")
+assert s.solve(A == L, u, [bc], backend="gmres", quadrature=d.QGauss(4)).converged
+```
+
+`DoFTools.map_dofs_to_support_points` returns three physical coordinates
+per DoF. `VectorFunctionSpace` defaults to three Cartesian components in
+this context. Operator actions, nonlinear solves and public face evaluation
+are deferred for this pair.
+
 In the proposed surface example, start with a populated quadrilateral
 triangulation from the surface context. The `+ p*v` term removes the
 constant nullspace. With natural boundary conditions, the exact solution

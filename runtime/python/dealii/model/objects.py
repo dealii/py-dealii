@@ -9,7 +9,7 @@ from threading import Lock
 import numpy as np
 import ufl
 
-from ..dimensions import _check_dimensions
+from ..dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,17 @@ class _LagrangeElement(ufl.AbstractFiniteElement):
 
 
 def _native():
-    return import_module("dealii._native")
+    native = import_module("dealii._native")
+    pair = _current_dimensions()
+    return native if pair == _DEFAULT_PAIR else native._for_dimensions(*pair)
+
+
+def _native_operation(handle, name):
+    operation = getattr(handle, name, None)
+    if operation is None:
+        pair = handle.dim, handle.spacedim
+        raise NotImplementedError(f"{name} is unavailable for dimensions {pair}")
+    return operation
 
 
 class _Domain(ufl.Mesh):
@@ -100,11 +110,13 @@ class Triangulation:
     def set_manifold(self, manifold_id, manifold):
         """Store a native copy for entities carrying this manifold ID."""
         _check_dimensions("Triangulation.set_manifold", manifold, expected=(self.dim, self.spacedim))
-        self._handle.set_manifold(self._integer_manifold_id(manifold_id), manifold)
+        operation = _native_operation(self._handle, "set_manifold")
+        operation(self._integer_manifold_id(manifold_id), manifold)
 
     def set_all_manifold_ids_on_boundary(self, manifold_id):
         """Tag active boundary faces without changing their boundary IDs."""
-        self._handle.set_all_manifold_ids_on_boundary(self._integer_manifold_id(manifold_id))
+        operation = _native_operation(self._handle, "set_all_manifold_ids_on_boundary")
+        operation(self._integer_manifold_id(manifold_id))
 
     @staticmethod
     def _integer_manifold_id(manifold_id):
@@ -114,11 +126,11 @@ class Triangulation:
 
     def active_cells(self):
         """Return a restartable traversal of active geometric cells."""
-        return self._handle.active_cells()
+        return _native_operation(self._handle, "active_cells")()
 
     def cells(self):
         """Return a restartable traversal including inactive parent cells."""
-        return self._handle.cells()
+        return _native_operation(self._handle, "cells")()
 
     def plot(self, ax=None):
         """Draw the active mesh in physical coordinates and return its Matplotlib axes."""
@@ -148,11 +160,11 @@ class Triangulation:
 
     def prepare_coarsening_and_refinement(self):
         """Adjust refinement and coarsening flags. Return whether flags changed."""
-        return self._handle.prepare_coarsening_and_refinement()
+        return _native_operation(self._handle, "prepare_coarsening_and_refinement")()
 
     def execute_coarsening_and_refinement(self):
         """Apply the current flags, invalidating all existing DoF layouts."""
-        self._handle.execute_coarsening_and_refinement()
+        _native_operation(self._handle, "execute_coarsening_and_refinement")()
 
 
 class GridGenerator:
@@ -160,7 +172,7 @@ class GridGenerator:
 
     @staticmethod
     def subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False):
-        """Generate a 2D quadrilateral grid between opposite corners p1 and p2."""
+        """Generate a tensor-cell grid between opposite corners p1 and p2."""
         _check_dimensions("GridGenerator.subdivided_hyper_rectangle", tria)
         counts = GridGenerator._subdivision_counts(tria, repetitions)
         tria._handle.subdivided_hyper_rectangle(counts, p1, p2, colorize)
@@ -180,19 +192,20 @@ class GridGenerator:
         if len(repetitions) != tria.dim or any(
             isinstance(n, bool) or not isinstance(n, Integral) or n < 1 for n in repetitions
         ):
-            raise ValueError("Expected two positive integer subdivision counts")
+            raise ValueError(f"Expected {tria.dim} positive integer subdivision counts")
         return tuple(map(int, repetitions))
 
     @staticmethod
     def hyper_ball(tria, center=(0.0, 0.0), radius=1.0):
         """Generate a quadrilateral disk with a spherical boundary manifold."""
+        _check_dimensions("GridGenerator.hyper_ball", tria)
         if not isinstance(tria, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         tria._handle.hyper_ball(center, radius)
 
     @staticmethod
     def hyper_cube(tria, left=0.0, right=1.0, *, colorize=False):
-        """Generate a single square cell with the given bounds along both axes."""
+        """Generate a single tensor cell with the given bounds along each axis."""
         _check_dimensions("GridGenerator.hyper_cube", tria)
         if not isinstance(tria, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
@@ -259,11 +272,11 @@ class DoFHandler:
 
     def active_cells(self):
         """Return a restartable traversal of active cells in the current layout."""
-        return self._handle.active_cells()
+        return _native_operation(self._handle, "active_cells")()
 
     def cells(self):
         """Return a restartable traversal of cells, including inactive parents."""
-        return self._handle.cells()
+        return _native_operation(self._handle, "cells")()
 
 
 def _scalar_element(cell, family, degree):
@@ -306,8 +319,10 @@ class FunctionSpace(ufl.FunctionSpace):
             raise ValueError("The DoF handler belongs to a different triangulation")
         if handler.finite_element is not element:
             raise ValueError("The DoF handler was not distributed with the supplied finite element")
-        if element.degree not in (1, 2) or element.n_components not in (1, 2):
-            raise ValueError("Expected a degree 1 or 2 element with one or two components")
+        if element.degree not in (1, 2) or not 1 <= element.n_components <= triangulation.spacedim:
+            raise ValueError(
+                f"Expected a degree 1 or 2 element with up to {triangulation.spacedim} components"
+            )
         if cell == ufl.triangle and element.n_components != 1:
             raise NotImplementedError("Triangle spaces currently support scalar elements")
 
@@ -351,7 +366,7 @@ class FunctionSpace(ufl.FunctionSpace):
 
 
 def VectorFunctionSpace(triangulation, family, degree, *, components=None):
-    """Construct a Q space with one or two vector components, defaulting to spacedim."""
+    """Construct a vector Q space with up to spacedim components, defaulting to spacedim."""
     _check_dimensions("VectorFunctionSpace", triangulation)
     if not isinstance(triangulation, Triangulation):
         raise TypeError("Expected a dealii Triangulation")
@@ -362,7 +377,7 @@ def VectorFunctionSpace(triangulation, family, degree, *, components=None):
     components = int(components)
     if components < 1:
         raise ValueError("VectorFunctionSpace components must be positive")
-    if components not in (1, 2):
+    if components > triangulation.spacedim:
         pair = triangulation.dim, triangulation.spacedim
         raise NotImplementedError(
             f"VectorFunctionSpace with {components} components is unavailable for dimensions {pair}"
