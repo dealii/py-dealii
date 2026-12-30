@@ -346,9 +346,161 @@ def check_pyvista_grid(grid, reference):
     np.testing.assert_array_equal(grid.offset, reference.offset)
     np.testing.assert_allclose(grid.points, reference.points, atol=ATOL, rtol=0)
     assert set(grid.point_data) == set(reference.point_data)
-    assert len(grid.cell_data) == len(reference.cell_data) == 0
+    assert set(grid.cell_data) == set(reference.cell_data)
     for name in reference.point_data:
         np.testing.assert_allclose(grid.point_data[name], reference.point_data[name], atol=ATOL, rtol=0)
+    for name in reference.cell_data:
+        np.testing.assert_array_equal(grid.cell_data[name], reference.cell_data[name])
+
+
+def check_mixed_grid(grid, tria, triangle, degree, sentinels, solution):
+    assert set(grid.point_data) == {"solution"}
+    assert set(grid.cell_data) == {"error"}
+    assert grid.n_cells == tria.n_active_cells()
+    samples = grid.point_data["solution"]
+    errors = grid.cell_data["error"]
+    assert np.isfinite(samples).all() and np.isfinite(errors).all()
+    expected = solution(*grid.points[:, :2].T)
+    np.testing.assert_allclose(samples, expected, atol=ATOL, rtol=0)
+    np.testing.assert_allclose(grid.get_data_range("solution"), (expected.min(), expected.max()),
+                               atol=ATOL, rtol=0)
+    assert grid.get_data_range("error", preference="cell") == (sentinels.min(), sentinels.max())
+    topology = {"types": grid.celltypes, "offsets": grid.offset[1:],
+                "connectivity": grid.cell_connectivity}
+    for row, (cell, _) in enumerate(zip(
+        tria.active_cells(), check_topology(tria, triangle, degree, grid.points, topology)
+    )):
+        assert errors[row] == sentinels[cell.active_cell_index]
+
+
+@pytest.mark.parametrize(("triangle", "degree"), [(False, 1), (True, 2), (True, 1)])
+def test_mixed_vtu_on_fixed_mesh(tmp_path, pyvista, triangle, degree):
+    tria = d.Triangulation()
+    subdivisions = [2, 3]
+    if triangle:
+        d.GridGenerator.subdivided_hyper_rectangle_with_simplices(
+            tria, subdivisions, (0., 0.), (1., 1.)
+        )
+    else:
+        d.GridGenerator.subdivided_hyper_rectangle(tria, subdivisions, (0., 0.), (1., 1.))
+    space = d.FunctionSpace(tria, "Lagrange", degree)
+    support = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+
+    def affine(x, y):
+        return 1 + x - 2 * y
+
+    # This P1 mesh has 12 vertices and 12 active triangles. Classification
+    # must come from the registered type even when the vector lengths agree.
+    if triangle and degree == 1:
+        assert space.n_dofs == tria.n_active_cells() == 12
+    field = d.Function(space).assign(affine(*support.T))
+    sentinels = 2.0**30 + np.arange(tria.n_active_cells()) / 8
+    eta = d.CellData(tria, sentinels)
+    out = d.DataOut(error=eta, solution=field)
+    grid = out.to_pyvista()
+    path = tmp_path / "fixed.vtu"
+    d.write_vtu(path, error=eta, solution=field)
+    reference = pyvista.read(path)
+    check_pyvista_grid(grid, reference)
+    check_mixed_grid(reference, tria, triangle, degree, sentinels, affine)
+
+
+def test_mixed_q2_vtu_before_each_adaptation(tmp_path, pyvista):
+    tria = make_mesh(False, 2)
+    next(iter(tria.active_cells())).set_refine_flag()
+    tria.execute_coarsening_and_refinement()
+    old_error = None
+    written = []
+    for cycle in range(2):
+        space = d.FunctionSpace(tria, "Q", 2)
+        dh = space.dof_handler
+        mapping = d.MappingQ1()
+        support = d.DoFTools.map_dofs_to_support_points(dh, mapping=mapping)
+
+        def exact(x, y):
+            return 1 + 2 * x - y + cycle
+
+        constraints = d.AffineConstraints()
+        d.DoFTools.make_hanging_node_constraints(dh, constraints)
+        constraints.close()
+        constrained = np.array([constraints.is_constrained(i) for i in range(space.n_dofs)])
+        assert constrained.any()
+        values = exact(*support.T)
+        values[constrained] = 50
+        raw = d.Function(space).assign(values)
+        solution = d.Function(space).assign(raw)
+        constraints.distribute(solution)
+        if old_error is not None:
+            with pytest.raises(ValueError, match="stale CellData"):
+                d.DataOut(solution=solution, error=old_error)
+
+        sentinels = 10.0 * cycle + np.arange(tria.n_active_cells()) / 8
+        eta = d.CellData(tria, sentinels)
+        out = d.DataOut()
+        out.attach_dof_handler(dh)
+        out.add_data_vector(solution, "solution")
+        out.add_data_vector(eta, "error")
+        out.build_patches(n_subdivisions=2, mapping=mapping)
+        grid = out.to_pyvista()
+        path = tmp_path / f"solution-{cycle}.vtu"
+        out.write_vtu(str(path))
+        reference = pyvista.read(path)
+        check_pyvista_grid(grid, reference)
+        check_mixed_grid(reference, tria, False, 2, sentinels, exact)
+        np.testing.assert_array_equal(raw.snapshot()[1], values)
+        np.testing.assert_allclose(solution.snapshot()[1], exact(*support.T), atol=1e-14, rtol=0)
+        written.append((path, grid))
+
+        max(tria.active_cells(), key=lambda cell: cell.level).set_refine_flag()
+        tria.execute_coarsening_and_refinement()
+        old_error = eta
+        with pytest.raises(ValueError, match="stale"):
+            out.write_vtu(path)
+
+    assert written[0][1].n_cells < written[1][1].n_cells
+    for path, grid in written:
+        check_pyvista_grid(grid, pyvista.read(path))
+
+
+def test_cell_field_validation_and_snapshot_without_pyvista(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyvista", None)
+    tria = make_mesh(False, 2)
+    space = d.FunctionSpace(tria, "Q", 2)
+    solution = d.Function(space)
+    eta = d.CellData(tria, [1.25, 2.5])
+    other_tria = make_mesh(False, 2)
+    other = d.CellData(other_tria, [0., 0.])
+    assert len(other) == len(eta)
+    for fields in ({"solution": solution, "error": other}, {"error": other, "solution": solution}):
+        with pytest.raises(ValueError, match="CellData belongs to a different triangulation"):
+            d.DataOut(**fields)
+
+    out = d.DataOut(solution=solution, error=eta, cell_id=d.CellData(tria, [0, 1]))
+    with pytest.raises(ValueError, match="already registered"):
+        out.add_data_vector(eta, "solution")
+    with pytest.raises(ValueError, match="already registered"):
+        out.add_data_vector(solution, "error")
+    with pytest.raises(ValueError, match="field names"):
+        out.add_data_vector(eta, "<error>")
+    out.build_patches()
+    eta[0] = 3.75
+    path = tmp_path / "mixed.vtu"
+
+    def read_cell_fields():
+        piece = ET.parse(path).find("./UnstructuredGrid/Piece")
+        assert [node.get("Name") for node in piece.findall("PointData/DataArray")] == ["solution"]
+        return {node.get("Name"): np.fromstring(node.text, sep=" ")
+                for node in piece.findall("CellData/DataArray")}
+
+    out.write_vtu(path)
+    arrays = read_cell_fields()
+    assert set(arrays) == {"error", "cell_id"}
+    np.testing.assert_array_equal(arrays["error"], [1.25, 2.5])
+    np.testing.assert_array_equal(arrays["cell_id"], [0, 1])
+    d.write_vtu(path, solution=solution, error=eta)
+    np.testing.assert_array_equal(read_cell_fields()["error"], [3.75, 2.5])
+    with pytest.raises(FileNotFoundError):
+        out.write_vtu(tmp_path / "missing" / "mixed.vtu")
 
 
 @pytest.mark.parametrize("triangle", [False, True])
@@ -400,7 +552,8 @@ def test_pyvista_matches_native_vtu(tmp_path, monkeypatch, pyvista, triangle, de
             check_pyvista_grid(grid, reference)
 
 
-def test_pyvista_preserves_mapped_points_and_vector_components(tmp_path, pyvista):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_pyvista_preserves_mapped_points_and_vector_components(tmp_path, pyvista, mixed):
     tria = d.Triangulation()
     d.GridGenerator.hyper_ball(tria, (0.25, -0.5), 1.0)
     space = d.VectorFunctionSpace(tria, "Q", 2)
@@ -416,12 +569,22 @@ def test_pyvista_preserves_mapped_points_and_vector_components(tmp_path, pyvista
 
     field = d.Function(space).assign(velocity(*support.T)[np.arange(space.n_dofs), components])
     out = d.DataOut(velocity=field)
+    if mixed:
+        sentinels = np.arange(tria.n_active_cells(), dtype=float)
+        out.add_data_vector(d.CellData(tria, sentinels), "error")
     out.build_patches(mapping=mapping)
     path = tmp_path / "mapped.vtu"
     out.write_vtu(path)
     grid = out.to_pyvista()
     check_pyvista_grid(grid, pyvista.read(path))
-    check_fields(path, space, False, 2, {"velocity": velocity})
+    if mixed:
+        assert set(grid.point_data) == {"velocity"}
+        assert set(grid.cell_data) == {"error"}
+        np.testing.assert_array_equal(grid.cell_data["error"], sentinels)
+        grid.cell_data["error"][0] = -1
+        np.testing.assert_array_equal(out.to_pyvista().cell_data["error"], sentinels)
+    else:
+        check_fields(path, space, False, 2, {"velocity": velocity})
     np.testing.assert_allclose(grid.point_data["velocity"], velocity(*grid.points[:, :2].T),
                                atol=ATOL, rtol=0)
 
