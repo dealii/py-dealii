@@ -34,7 +34,9 @@ def test_original_fixture_and_default_geometry():
     assert handler.triangulation is tria
     handler.distribute_dofs(d.FE_Q(1))
     assert handler.n_dofs() == 25
-    assert isinstance(tria.get_default_mapping(), d.MappingQ1)
+    mapping = tria.get_default_mapping()
+    assert isinstance(mapping, d.Mapping)
+    assert (mapping.dim, mapping.spacedim) == (2, 2)
     domain = tria.ufl_domain()
     assert domain.ufl_cell() == ufl.quadrilateral
     assert ufl.SpatialCoordinate(tria).ufl_domains() == (domain,)
@@ -172,7 +174,7 @@ def test_scalar_solve_on_imported_mesh(tmp_path):
     opts = {"quadrature": d.QGauss(2), "cache_dir": tmp_path}
     report = d.solve(a == load, solution, bcs, backend="gmres", **opts)
     assert report.converged
-    system = d.assemble_system(a, load, bcs, **opts)
+    system = d.assemble_system(a, load, bcs, mapping=d.MappingQ1(), **opts)
     _, values = solution.snapshot()
     constrained = [system.constraints.is_constrained(i) for i in range(space.n_dofs)]
     assert space.n_dofs == 25 and sum(constrained) == 8
