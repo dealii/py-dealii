@@ -31,6 +31,8 @@ planned specializations.
 
 ```text wrap
 d.Triangulation()
+d.Triangulation.active_cells(self)
+d.Triangulation.cells(self)
 d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)
 d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False)
 d.DoFHandler(triangulation)
@@ -56,11 +58,13 @@ constructors also accept `"Lagrange"`. Use the actual space in UFL arguments
 and fields. `V.triangulation`, `V.n_dofs`, `V.dof_handler` and
 `V.finite_element` expose the runtime layout.
 
-The mapping and finite element types below are lazy native exports.
+The mapping, finite element and geometric handle types below are lazy native exports.
 Importing `dealii` loads the Python module, while requesting one of these
 symbols loads `dealii._native`.
 
 ```text wrap
+d.TriangulationCell
+d.TriangulationFace
 d.Mapping
 d.MappingQ1()
 d.FE_Q(degree)
@@ -79,7 +83,11 @@ element the handler was distributed with.
 
 The triangulation supplies `n_active_cells()`, `boundary_ids()` and
 `refine_global(steps)`, and its `dim`, `spacedim` and `generation`
-properties are read-only.
+properties are read-only. `tria.active_cells()` and `tria.cells()` return
+restartable traversals of `TriangulationCell` handles. `cells()` includes
+inactive parents. A cell's `faces()` returns its `TriangulationFace` handles
+in local order. For geometry, neighbor queries and a refinement-flag
+example, see the [adaptive contract](../adaptive-contract.md#public-surface).
 
 ## Fields and mutation
 

@@ -1,4 +1,5 @@
 #include "native_types.h"
+#include "triangulation_cell_bindings.h"
 #include "assembly/evaluation_error.h"
 #include "kernel/assembly_bindings.h"
 
@@ -29,7 +30,8 @@ NB_MODULE(_native, module)
   using ScalarElement = dealii::FE_Q<2>;
   using SystemElement = dealii::FESystem<2>;
 
-  nb::class_<Mesh>(module, "Triangulation", nb::is_weak_referenceable())
+  auto triangulation = nb::class_<Mesh>(module, "Triangulation", nb::is_weak_referenceable());
+  triangulation
     .def(nb::init<>())
     .def_prop_ro("dim", [](const Mesh &) { return 2; })
     .def_prop_ro("spacedim", [](const Mesh &) { return 2; })
@@ -59,6 +61,7 @@ NB_MODULE(_native, module)
       return mesh.native().n_active_cells();
     })
     .def("boundary_ids", &Mesh::boundary_ids);
+  py_dealii::register_triangulation_cells(module, triangulation);
 
   nb::class_<Mapping>(module, "Mapping")
     .def_prop_ro("dim", [](const Mapping &) { return 2; })

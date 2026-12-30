@@ -1,0 +1,277 @@
+#include "triangulation_cells.h"
+
+#include <stdexcept>
+#include <utility>
+
+namespace py_dealii
+{
+  namespace
+  {
+    CellPoint
+    point_coordinates(const dealii::Point<2> &point)
+    {
+      return {{point[0], point[1]}};
+    }
+
+    unsigned int
+    checked_index(const std::int64_t index,
+                  const unsigned int size,
+                  const char *description)
+    {
+      if (index < 0 || index >= size)
+        throw std::out_of_range(description);
+      return static_cast<unsigned int>(index);
+    }
+  } // namespace
+
+  void
+  check_triangulation_generation(const Mesh &owner, const std::uint64_t generation)
+  {
+    if (owner.generation() != generation)
+      throw std::invalid_argument("the cell, face or traversal is stale after a triangulation change");
+  }
+
+  TriangulationFace::TriangulationFace(std::shared_ptr<Mesh> owner,
+                                       const NativeTriangulation::face_iterator &face,
+                                       const std::uint64_t generation)
+    : owner(std::move(owner))
+    , face(face)
+    , generation(generation)
+  {}
+
+  const NativeTriangulation::face_iterator &
+  TriangulationFace::native() const
+  {
+    check_triangulation_generation(*owner, generation);
+    return face;
+  }
+
+  CellPoint
+  TriangulationFace::center() const
+  {
+    return point_coordinates(native()->center());
+  }
+
+  bool
+  TriangulationFace::at_boundary() const
+  {
+    return native()->at_boundary();
+  }
+
+  dealii::types::boundary_id
+  TriangulationFace::boundary_id() const
+  {
+    const auto &face = native();
+    if (!face->at_boundary())
+      throw std::invalid_argument("an interior face has no boundary ID");
+    return face->boundary_id();
+  }
+
+  TriangulationCell::TriangulationCell(std::shared_ptr<Mesh> owner,
+                                       const NativeTriangulation::cell_iterator &cell,
+                                       const std::uint64_t generation)
+    : owner(std::move(owner))
+    , cell(cell)
+    , generation(generation)
+  {}
+
+  const NativeTriangulation::cell_iterator &
+  TriangulationCell::native() const
+  {
+    check_triangulation_generation(*owner, generation);
+    return cell;
+  }
+
+  const NativeTriangulation::cell_iterator &
+  TriangulationCell::active_cell() const
+  {
+    const auto &cell = native();
+    if (!cell->is_active())
+      throw std::invalid_argument("this operation requires an active cell");
+    return cell;
+  }
+
+  std::string
+  TriangulationCell::id() const
+  {
+    return native()->id().to_string();
+  }
+
+  int
+  TriangulationCell::level() const
+  {
+    return native()->level();
+  }
+
+  dealii::types::global_cell_index
+  TriangulationCell::active_cell_index() const
+  {
+    return active_cell()->active_cell_index();
+  }
+
+  CellPoint
+  TriangulationCell::center() const
+  {
+    return point_coordinates(native()->center());
+  }
+
+  std::vector<CellPoint>
+  TriangulationCell::vertices() const
+  {
+    const auto &cell = native();
+    std::vector<CellPoint> vertices;
+    vertices.reserve(cell->n_vertices());
+    for (const auto vertex : cell->vertex_indices())
+      vertices.push_back(point_coordinates(cell->vertex(vertex)));
+    return vertices;
+  }
+
+  double
+  TriangulationCell::diameter() const
+  {
+    return native()->diameter();
+  }
+
+  double
+  TriangulationCell::measure() const
+  {
+    return native()->measure();
+  }
+
+  dealii::types::material_id
+  TriangulationCell::material_id() const
+  {
+    return native()->material_id();
+  }
+
+  bool
+  TriangulationCell::has_children() const
+  {
+    return native()->has_children();
+  }
+
+  std::vector<TriangulationCell>
+  TriangulationCell::children() const
+  {
+    const auto &cell = native();
+    const auto count = cell->n_children();
+    std::vector<TriangulationCell> children;
+    children.reserve(count);
+    for (unsigned int index = 0; index < count; ++index)
+      children.emplace_back(owner, cell->child(index), generation);
+    return children;
+  }
+
+  std::vector<TriangulationFace>
+  TriangulationCell::faces() const
+  {
+    const auto &cell = native();
+    std::vector<TriangulationFace> faces;
+    faces.reserve(cell->n_faces());
+    for (const auto index : cell->face_indices())
+      faces.emplace_back(owner, cell->face(index), generation);
+    return faces;
+  }
+
+  TriangulationFace
+  TriangulationCell::face(const std::int64_t index) const
+  {
+    const auto &cell = native();
+    const auto face = checked_index(index, cell->n_faces(), "face index out of range");
+    return {owner, cell->face(face), generation};
+  }
+
+  std::optional<TriangulationCell>
+  TriangulationCell::neighbor(const std::int64_t index) const
+  {
+    const auto &cell = native();
+    const auto face = checked_index(index, cell->n_faces(), "face index out of range");
+    if (cell->at_boundary(face))
+      return std::nullopt;
+    return TriangulationCell(owner, cell->neighbor(face), generation);
+  }
+
+  bool
+  TriangulationCell::neighbor_is_coarser(const std::int64_t index) const
+  {
+    const auto &cell = native();
+    const auto face = checked_index(index, cell->n_faces(), "face index out of range");
+    return !cell->at_boundary(face) && cell->neighbor_is_coarser(face);
+  }
+
+  TriangulationCell
+  TriangulationCell::neighbor_child_on_subface(const std::int64_t index,
+                                               const std::int64_t subface) const
+  {
+    const auto &cell = active_cell();
+    const auto face = checked_index(index, cell->n_faces(), "face index out of range");
+    if (cell->at_boundary(face) || cell->neighbor_is_coarser(face) ||
+        !cell->neighbor(face)->has_children() || !cell->face(face)->has_children())
+      throw std::invalid_argument("the face must border a finer neighbor");
+    const auto child = checked_index(subface, cell->face(face)->n_children(),
+                                     "subface index out of range");
+    return {owner, cell->neighbor_child_on_subface(face, child), generation};
+  }
+
+  bool
+  TriangulationCell::refine_flag() const
+  {
+    return static_cast<bool>(active_cell()->refine_flag_set());
+  }
+
+  bool
+  TriangulationCell::coarsen_flag() const
+  {
+    return active_cell()->coarsen_flag_set();
+  }
+
+  void
+  TriangulationCell::set_refine_flag() const
+  {
+    const auto &cell = active_cell();
+    if (cell->coarsen_flag_set())
+      throw std::invalid_argument("the cell is already flagged for coarsening");
+    if (cell->refine_flag_set() != dealii::RefinementCase<2>::isotropic_refinement)
+      {
+        owner->note_flags_change();
+        cell->set_refine_flag();
+      }
+  }
+
+  void
+  TriangulationCell::clear_refine_flag() const
+  {
+    const auto &cell = active_cell();
+    if (cell->refine_flag_set())
+      {
+        owner->note_flags_change();
+        cell->clear_refine_flag();
+      }
+  }
+
+  void
+  TriangulationCell::set_coarsen_flag() const
+  {
+    const auto &cell = active_cell();
+    if (cell->level() == 0)
+      throw std::invalid_argument("a coarse cell cannot be flagged for coarsening");
+    if (cell->refine_flag_set())
+      throw std::invalid_argument("the cell is already flagged for refinement");
+    if (!cell->coarsen_flag_set())
+      {
+        owner->note_flags_change();
+        cell->set_coarsen_flag();
+      }
+  }
+
+  void
+  TriangulationCell::clear_coarsen_flag() const
+  {
+    const auto &cell = active_cell();
+    if (cell->coarsen_flag_set())
+      {
+        owner->note_flags_change();
+        cell->clear_coarsen_flag();
+      }
+  }
+} // namespace py_dealii

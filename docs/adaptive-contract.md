@@ -3,8 +3,8 @@
 [Component contracts](contracts.md) · [M6 work packages](work-packages.md#m6-adaptive-step-6-and-the-manual) · [M6 tracker](https://github.com/dealii/py-dealii/issues/11)
 
 This contract coordinates implementation of the serial, two-dimensional deal.II
-step-6 example. The adaptive interfaces below are proposals. The
-[triangulation ownership decision](https://github.com/dealii/py-dealii/issues/48)
+step-6 example. The table covers implemented grid operations and proposed M6
+extensions. The [triangulation ownership decision](https://github.com/dealii/py-dealii/issues/48)
 applies to the current quadrilateral runtime and the future triangular path.
 
 ## Public surface
@@ -13,9 +13,9 @@ In the signatures below, `d` is the package `dealii`. `Triangulation` is the
 public grid owner and `GridGenerator` populates it. Space traversal validates
 the space before delegating to `V.dof_handler`.
 
-| Object | Proposed surface |
+| Object | Surface |
 | --- | --- |
-| Triangulation | `tria = d.Triangulation()`, `tria.ufl_domain()`, `tria.get_default_mapping()`, `tria.n_active_cells()` and `tria.refine_global(steps)`. Proposed traversal methods are `tria.active_cells()` and `tria.cells()`. |
+| Triangulation | `tria = d.Triangulation()`, `tria.ufl_domain()`, `tria.get_default_mapping()`, `tria.n_active_cells()` and `tria.refine_global(steps)`. Use `tria.active_cells()` or `tria.cells()` for geometric traversal. |
 | Grid generation and adaptation | `d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)` for quadrilaterals, `d.GridGenerator.hyper_ball(tria, center=(0., 0.), radius=1.)`, `tria.prepare_coarsening_and_refinement()` and `tria.execute_coarsening_and_refinement()`. |
 | Triangulation cell | Properties `id`, `level`, `active_cell_index`, `center`, `vertices`, `diameter`, `measure`, `material_id`, `has_children`, `refine_flag`, `coarsen_flag`; methods `children()`, `faces()`, `face(f)`, `neighbor(f)`, `neighbor_is_coarser(f)`, `neighbor_child_on_subface(f, s)`, `set_refine_flag()`, `clear_refine_flag()`, `set_coarsen_flag()`, `clear_coarsen_flag()`. |
 | Triangulation face | Properties `center`, `at_boundary` and `boundary_id` on boundary faces. |
@@ -41,14 +41,31 @@ mapping overrides and simplex quadrature are part of the planned triangular path
 
 Traversal is lazy. Each traversal has an independent cursor, and each yielded
 handle keeps its owner alive. `cells()` includes inactive parents.
-`cell.id` is the deal.II `CellId::to_string()` representation. Use it to compare
+Both traversals follow the actual cell and face ranges on triangular and
+quadrilateral grids. `cell.id` is the deal.II `CellId::to_string()` representation. Use it to compare
 cells by name within a mesh or a controlled replay. The zero-based
 `active_cell_index` addresses the current active-cell array and is defined only
 on active cells. `neighbor(f)` returns `None` on boundary faces,
 `neighbor_is_coarser(f)` returns `False` there and subface traversal requires
 a finer neighbor on the given face. Interior faces have no public
 `boundary_id`. Flags are readable and editable on active cells. A cell cannot
-carry both flags.
+carry both flags. Traversals, cells and faces require the triangulation generation
+in which they were created. Create a fresh traversal after refinement.
+
+For example, mark the cells on the left half of a square for refinement:
+
+```python
+import dealii as d
+
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(tria, [2, 2], (0., 0.), (1., 1.))
+for cell in tria.active_cells():
+    if cell.center[0] < 0.5:
+        cell.set_refine_flag()
+```
+
+Marking records a choice on the current cell. It preserves geometry, DoF
+layouts and cell handles until adaptation changes the grid.
 
 ## Owners, generations and mutation
 

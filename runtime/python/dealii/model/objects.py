@@ -96,6 +96,14 @@ class Triangulation:
     def boundary_ids(self):
         return self._handle.boundary_ids()
 
+    def active_cells(self):
+        """Return a restartable traversal of active geometric cells."""
+        return self._handle.active_cells()
+
+    def cells(self):
+        """Return a restartable traversal including inactive parent cells."""
+        return self._handle.cells()
+
     def refine_global(self, steps):
         self._handle.refine_global(steps)
 
