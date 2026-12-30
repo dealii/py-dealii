@@ -21,7 +21,7 @@ from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
 from .model import Function, FunctionSpace
 from .model.objects import _Domain, _native
-from .quadrature import QGauss
+from .quadrature import QGauss, _native_quadrature
 from .spatial_function import _SpatialFunction, _is_spatial_callback
 
 
@@ -116,58 +116,63 @@ def _quadrature_size(forms, reference_space, quadrature):
 
     affine = reference_space.triangulation._handle.has_affine_cells()
 
-    def required_points(form):
-        explicit_degree = form.lowered.quadrature_degree
-        if explicit_degree is not None:
-            return (explicit_degree + 2) // 2
+    return max(
+        _group_quadrature_order(
+            form.lowered.pointwise, form.lowered.coefficients, reference_space, affine,
+        )
+        for form in forms
+    )
 
-        pointwise = form.lowered.pointwise
-        field_degrees = [
-            c.function_space.finite_element.degree for c in form.lowered.coefficients
-        ]
-        element_degree = reference_space.finite_element.degree
 
-        @cache
-        def degree(expr):
-            if expr.op == "literal":
-                return 0
-            if expr.op == "input":
-                inp = pointwise.inputs[expr.value]
-                if inp.source == "coefficient":
-                    return field_degrees[inp.number]
-                return int(inp.source == "coordinate")
-            if expr.op == "conditional":
-                # The degree inside a branch says nothing about the interface.
-                return None
-            children = tuple(degree(child) for child in expr.args)
-            if None in children:
-                return None
-            if expr.op in ("add", "neg"):
-                return max(children)
-            if expr.op == "mul":
-                return sum(children)
-            if expr.op == "div" and children[1] == 0:
-                return children[0]
-            if expr.op == "pow" and expr.args[1].op == "literal":
-                exponent = expr.args[1].value
-                if exponent >= 0 and exponent == int(exponent):
-                    return children[0] * int(exponent)
-            if not any(children):
-                return 0
+def _group_quadrature_order(pointwise, coefficients, reference_space, affine):
+    explicit_degree = pointwise.quadrature_degree
+    if explicit_degree is not None:
+        return (explicit_degree + 2) // 2
+
+    field_degrees = [
+        c.function_space.finite_element.degree for c in coefficients
+    ]
+    element_degree = reference_space.finite_element.degree
+
+    @cache
+    def degree(expr):
+        if expr.op == "literal":
+            return 0
+        if expr.op == "input":
+            inp = pointwise.inputs[expr.value]
+            if inp.source == "coefficient":
+                return field_degrees[inp.number]
+            return int(inp.source == "coordinate")
+        if expr.op == "conditional":
+            # The degree inside a branch says nothing about the interface.
             return None
+        children = tuple(degree(child) for child in expr.args)
+        if None in children:
+            return None
+        if expr.op in ("add", "neg"):
+            return max(children)
+        if expr.op == "mul":
+            return sum(children)
+        if expr.op == "div" and children[1] == 0:
+            return children[0]
+        if expr.op == "pow" and expr.args[1].op == "literal":
+            exponent = expr.args[1].value
+            if exponent >= 0 and exponent == int(exponent):
+                return children[0] * int(exponent)
+        if not any(children):
+            return 0
+        return None
 
-        degrees = [degree(expr) for expr in pointwise.outputs]
-        fallback = max([element_degree, *field_degrees]) + 2
-        if None in degrees:
-            return fallback
-        # A physical derivative on an affine cell cannot increase the
-        # degree in any reference direction. Keep the full basis degree.
-        polynomial_degree = max(degrees) + pointwise.rank * element_degree
-        polynomial_rule = (polynomial_degree + 2) // 2
-        # A nonaffine Q1 map can make mapped physical gradients rational.
-        return polynomial_rule if affine else max(polynomial_rule + 1, fallback)
-
-    return max(required_points(form) for form in forms)
+    degrees = [degree(expr) for expr in pointwise.outputs]
+    fallback = max([element_degree, *field_degrees]) + 2
+    if None in degrees:
+        return fallback
+    # A physical derivative on an affine cell cannot increase the
+    # degree in any reference direction. Keep the full basis degree.
+    polynomial_degree = max(degrees) + pointwise.rank * element_degree
+    polynomial_rule = (polynomial_degree + 2) // 2
+    # A nonaffine Q1 map can make mapped physical gradients rational.
+    return polynomial_rule if affine else max(polynomial_rule + 1, fallback)
 
 
 def _reference_space(bound):
@@ -234,8 +239,8 @@ def _native_kernel(prepared, *, component_aware=False):
         component = 0
         if inp.source == "constant":
             source, operand = "constant", index
-        elif inp.source == "coordinate":
-            source, operand = "coordinate", inp.slot.component[0]
+        elif inp.source in ("coordinate", "normal"):
+            source, operand = inp.source, inp.slot.component[0]
         else:
             source = ("value", "dx", "dy", "dz")[basis_slot(inp.slot)]
             operand = inp.number
@@ -255,6 +260,57 @@ def _native_kernel(prepared, *, component_aware=False):
         prepared.constant_inputs.tolist(),
         [c.values.tolist() for c in prepared.coefficients],
     )
+
+
+def _integration_rules(forms, space, quadrature):
+    """Choose one volume rule for the pair and resolve exterior rules per group."""
+    if quadrature is not None:
+        try:
+            native_rule = _native_quadrature(quadrature)
+        except TypeError as error:
+            raise TypeError("Expected a quadrature prescription such as QGauss") from error
+        return tuple(tuple(native_rule for _ in form.lowered.groups) for form in forms)
+
+    affine = space.triangulation._handle.has_affine_cells()
+    orders = tuple(
+        tuple(_group_quadrature_order(group.pointwise, form.lowered.coefficients, space, affine)
+              for group in form.lowered.groups)
+        for form in forms
+    )
+    volume_order = max(
+        (order for form, form_orders in zip(forms, orders)
+         for group, order in zip(form.lowered.groups, form_orders)
+         if group.pointwise.integral_type == "cell"),
+        default=1,
+    )
+    rules = {}
+
+    def native_rule(order):
+        if order not in rules:
+            rules[order] = _native_quadrature(QGauss(order))
+        return rules[order]
+
+    return tuple(
+        tuple(native_rule(volume_order if group.pointwise.integral_type == "cell" else order)
+              for group, order in zip(form.lowered.groups, form_orders))
+        for form, form_orders in zip(forms, orders)
+    )
+
+
+def _native_integral_batches(prepared, rules_by_form, space):
+    """Pack groups that share an integration kind and rule for native assembly."""
+    component_aware = bool(space.ufl_element().reference_value_shape)
+    volume, exterior = {}, {}
+    for index, (groups, rules) in enumerate(zip(prepared, rules_by_form)):
+        for form, rule in zip(groups, rules):
+            _check_spaces(form, space, allow_vector=True)
+            pointwise = form.pointwise
+            batch = volume if pointwise.integral_type == "cell" else exterior
+            marker = None if pointwise.subdomain_id == "everywhere" else pointwise.subdomain_id
+            kernel = _native_kernel(form, component_aware=component_aware)
+            batch.setdefault(rule, []).append((index, marker, kernel))
+
+    return list(volume.items()), list(exterior.items())
 
 
 def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):

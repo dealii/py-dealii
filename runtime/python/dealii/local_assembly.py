@@ -1,23 +1,23 @@
-"""Evaluate reusable UFL kernels on individual active cells."""
+"""Evaluate reusable UFL kernels on individual active cells and exterior faces."""
 
+from numbers import Integral
 from threading import Lock
 
 from .assembly import (
-    _bind, _check_spaces, _mapping_for_forms, _native_kernel, _quadrature_size,
-    _reference_space,
+    _bind, _integration_rules, _mapping_for_forms, _native_integral_batches, _reference_space,
 )
 from .dimensions import _check_dimensions
 from .model.objects import _native
 
 
 class LocalAssembler:
-    """Assemble raw cell tensors for a rank 0, 1 or 2 form or a (2, 1) pair.
+    """Assemble raw volume and exterior face tensors for a form or (2, 1) pair.
 
-    Bind kernels and choose a common mapping and quadrature at construction.
-    Every call sees committed Function and Constant revisions. Unchanged
-    inputs share a snapshot across cells, and a pair shares one coherent
-    set of revisions for the whole evaluation. Keep inputs fixed across the
-    loop if every cell must use the same coefficients.
+    Bind kernels and choose a common mapping at construction. Each call sees
+    committed Function and Constant revisions. Unchanged inputs share a
+    snapshot across calls, and a pair shares one coherent set of revisions
+    per call. Keep inputs fixed across the loop to use the same coefficients
+    on all entities.
     """
 
     def __init__(self, form, L=None, *, mapping=None, quadrature=None,
@@ -26,14 +26,17 @@ class LocalAssembler:
         forms = (form,) if L is None else (form, L)
         self._mapping = _mapping_for_forms(*forms, mapping=mapping)
         self._forms = tuple(_bind(f, cache_dir, compiler) for f in forms)
-        ranks = tuple(f.lowered.pointwise.rank for f in self._forms)
-        if L is not None and ranks != (2, 1):
+        self._ranks = tuple(f.lowered.rank for f in self._forms)
+        if L is not None and self._ranks != (2, 1):
             raise ValueError("LocalAssembler expects a bilinear form and a linear form")
         first = self._forms[0]
         self._space = _reference_space(first)
-        self._geometry_only = ranks == (0,) and not first.lowered.coefficients
-        self._vector_space = bool(self._space.ufl_element().reference_value_shape)
-        self._quadrature_order = _quadrature_size(self._forms, self._space, quadrature)
+        self._geometry_only = self._ranks == (0,) and not first.lowered.coefficients
+        self._has_exterior = any(
+            g.pointwise.integral_type == "exterior_facet"
+            for f in self._forms for g in f.lowered.groups
+        )
+        self._rules = _integration_rules(self._forms, self._space, quadrature)
         self._operands = tuple({
             id(operand): operand
             for bound in self._forms
@@ -48,25 +51,42 @@ class LocalAssembler:
         if revisions == self._revisions:
             return
 
-        prepared = tuple(form.prepare() for form in self._forms)
+        prepared = tuple(form.prepare_groups() for form in self._forms)
         # Monotonic revisions bracket all snapshots, including both forms of a pair.
         if revisions != tuple(operand._assembly_revision() for operand in self._operands):
             raise RuntimeError("Local assembly inputs changed while taking a snapshot")
-        for form in prepared:
-            _check_spaces(form, self._space, allow_vector=True)
-        kernels = [_native_kernel(form, component_aware=self._vector_space)
-                   for form in prepared]
+        volume, exterior = _native_integral_batches(prepared, self._rules, self._space)
         self._evaluator = _native()._LocalCellAssembly(
-            self._space.dof_handler._handle, self._mapping, self._quadrature_order,
-            kernels, self._geometry_only,
+            self._space.dof_handler._handle, self._mapping, self._ranks,
+            volume, exterior, self._geometry_only,
         )
         self._revisions = revisions
 
-    def assemble(self, cell):
-        """Return a float, writable vector or matrix, or writable (matrix, vector)."""
-        _check_dimensions("LocalAssembler.assemble", cell)
+    def _evaluate(self, method, cell, *args):
+        _check_dimensions(f"LocalAssembler.{method}", cell)
         with self._lock:
             self._space.validate_layout()
             self._refresh()
-            tensors = self._evaluator.assemble(cell)
+            tensors = getattr(self._evaluator, method)(cell, *args)
         return tensors[0] if len(tensors) == 1 else tuple(tensors)
+
+    def cell(self, cell):
+        """Return the volume contribution as a float, writable array or pair."""
+        return self._evaluate("cell", cell)
+
+    def face(self, cell, face_no):
+        """Return all matching exterior contributions on the given cell face."""
+        if isinstance(face_no, bool) or not isinstance(face_no, Integral):
+            raise TypeError("LocalAssembler.face expects an integer face index")
+        if not 0 <= face_no < 2**63:
+            raise IndexError("face index out of range")
+        return self._evaluate("face", cell, int(face_no))
+
+    def assemble(self, cell):
+        """Return the volume contribution for forms consisting of cell integrals."""
+        if self._has_exterior:
+            raise ValueError(
+                "LocalAssembler.assemble cannot include exterior integrals. "
+                "Use cell(cell) and add face(cell, face_no) for each exterior face."
+            )
+        return self._evaluate("cell", cell)

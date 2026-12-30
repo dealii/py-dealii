@@ -164,7 +164,7 @@ namespace py_dealii::detail
                          true));
       }
 
-      enum class Source { constant, coordinate, value, gradient };
+      enum class Source { constant, coordinate, normal, value, gradient };
 
       struct Input
       {
@@ -219,6 +219,9 @@ namespace py_dealii::detail
                 case Source::coordinate:
                   flags |= dealii::update_quadrature_points;
                   break;
+                case Source::normal:
+                  flags |= dealii::update_normal_vectors;
+                  break;
                 case Source::value:
                   flags |= dealii::update_values;
                   break;
@@ -237,6 +240,8 @@ namespace py_dealii::detail
       {
         if (source == "coordinate" && index < spacedim && component == 0)
           return {Source::coordinate, index, component};
+        if (source == "normal" && index < spacedim && component == 0)
+          return {Source::normal, index, component};
         if (source == "constant" && index < constants.size() && component == 0)
           return {Source::constant, index, component};
         if (index < coefficients.size())
@@ -295,8 +300,8 @@ namespace py_dealii::detail
         }
 
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
-                                CellKernel::update_flags(form));
-      CellKernel evaluate(form, dofs, quadrature.size());
+                                CellKernel::cell_update_flags(form));
+      CellKernel evaluate(form, dofs);
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
@@ -345,10 +350,10 @@ namespace py_dealii::detail
       const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
       auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints);
       Vector rhs(dofs.n_dofs());
-      CellKernel evaluate_matrix(bilinear, dofs, quadrature.size());
-      CellKernel evaluate_rhs(linear, dofs, quadrature.size());
+      CellKernel evaluate_matrix(bilinear, dofs);
+      CellKernel evaluate_rhs(linear, dofs);
       dealii::FEValues<dim, spacedim> values(*mapping, dofs.get_fe(), quadrature,
-        CellKernel::update_flags(bilinear) | CellKernel::update_flags(linear));
+        CellKernel::cell_update_flags(bilinear) | CellKernel::cell_update_flags(linear));
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
@@ -419,8 +424,8 @@ namespace py_dealii::detail
       if (rank == 2)
         matrix = std::make_shared<SparseOperator>(layout, increments);
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
-                                CellKernel::update_flags(form));
-      CellKernel evaluate(form, dofs, quadrature.size());
+                                CellKernel::cell_update_flags(form));
+      CellKernel evaluate(form, dofs);
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
@@ -686,8 +691,10 @@ namespace py_dealii::detail
           using LocalCellAssembly = LocalCellEvaluator<KernelForm>;
           nb::class_<LocalCellAssembly>(module, "_LocalCellAssembly")
             .def(nb::init<std::shared_ptr<DofLayout>, std::shared_ptr<const Mapping>,
-                          unsigned int, typename LocalCellAssembly::Forms, bool>())
-            .def("assemble", &LocalCellAssembly::assemble, "cell"_a);
+                          std::vector<unsigned int>, typename LocalCellAssembly::VolumeRules,
+                          typename LocalCellAssembly::ExteriorRules, bool>())
+            .def("cell", &LocalCellAssembly::cell, "cell"_a)
+            .def("face", &LocalCellAssembly::face, "cell"_a, "face_no"_a);
         }
     }
   };

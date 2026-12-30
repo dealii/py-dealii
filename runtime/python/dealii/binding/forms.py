@@ -32,7 +32,9 @@ class PreparedForm:
     requested component and derivative from FEValues. Coordinate inputs use
     the requested component of the physical quadrature point. Start each
     point's buffer from constant_inputs, then overwrite the coefficient and
-    coordinate slots. Neither this data nor the point function applies JxW.
+    coordinate and normal slots. Normal slots use the requested physical
+    component of the outward unit normal. Neither the data nor the point
+    function applies JxW.
     """
 
     kernel: Kernel
@@ -55,14 +57,15 @@ class PreparedForm:
 
 @dataclass(frozen=True)
 class BoundForm:
-    """Own the kernel and symbolic operands for repeated preparation."""
+    """Own the kernels and symbolic operands for repeated preparation."""
 
     lowered: LoweredForm
-    kernel: Kernel
+    kernel: Kernel | None
     triangulation: Triangulation
     test_space: FunctionSpace | None
     trial_space: FunctionSpace | None
     triangulation_generation: int
+    _group_kernels: tuple[Kernel, ...] = ()
 
     def prepare(self):
         """Capture independent numeric buffers without rebuilding the kernel.
@@ -71,6 +74,17 @@ class BoundForm:
         execution. Buffer copies protect the current execution from later
         edits to the source Function and Constant objects.
         """
+        pointwise = self.lowered.pointwise
+        return self._prepare_groups(((pointwise, self.kernel),))[0]
+
+    def prepare_groups(self):
+        """Prepare each integral group from one snapshot of the form operands."""
+        kernels = (self.kernel,) if self.kernel is not None else self._group_kernels
+        return self._prepare_groups(
+            (group.pointwise, kernel) for group, kernel in zip(self.lowered.groups, kernels)
+        )
+
+    def _prepare_groups(self, groups):
         if self.triangulation.generation != self.triangulation_generation:
             raise ValueError("The bound form is stale after a triangulation change")
         coefficients = []
@@ -80,25 +94,21 @@ class BoundForm:
             coefficients.append(CoefficientSnapshot(field.function_space, revision, values))
 
         constant_values = tuple(c.snapshot()[1] for c in self.lowered.constants)
-        pointwise = self.lowered.pointwise
-        constant_inputs = np.zeros(len(pointwise.inputs))
-        for index, slot in enumerate(pointwise.inputs):
-            if slot.source == "constant":
-                constant_inputs[index] = constant_values[slot.number][slot.slot.component]
-        constant_inputs.setflags(write=False)
-
-        prepared = PreparedForm(
-            self.kernel,
-            self.triangulation,
-            self.test_space,
-            self.trial_space,
-            pointwise,
-            tuple(coefficients),
-            constant_inputs,
-            self.triangulation_generation,
-        )
-        prepared.validate_layout()
-        return prepared
+        coefficients = tuple(coefficients)
+        prepared = []
+        for pointwise, kernel in groups:
+            constant_inputs = np.zeros(len(pointwise.inputs))
+            for index, slot in enumerate(pointwise.inputs):
+                if slot.source == "constant":
+                    constant_inputs[index] = constant_values[slot.number][slot.slot.component]
+            constant_inputs.setflags(write=False)
+            group = PreparedForm(
+                kernel, self.triangulation, self.test_space, self.trial_space,
+                pointwise, coefficients, constant_inputs, self.triangulation_generation,
+            )
+            group.validate_layout()
+            prepared.append(group)
+        return tuple(prepared)
 
 
 def _check_space(space, triangulation, domain):
@@ -110,7 +120,7 @@ def _check_space(space, triangulation, domain):
 
 
 def bind_form(form, *, cache_dir, compiler="c++"):
-    """Lower a UFL form, check its native objects and compile its point kernel."""
+    """Lower a UFL form, check its native objects and compile its point kernels."""
     _check_dimensions("bind_form", form)
     lowered = lower_form(form)
     domain = lowered.domain
@@ -132,7 +142,12 @@ def bind_form(form, *, cache_dir, compiler="c++"):
             raise ValueError("Form constants must be dealii.model.Constant objects")
         if constant.ufl_domains()[0] is not domain:
             raise ValueError("A form constant belongs to a different triangulation")
-    kernel = compile_kernel(lowered.pointwise, cache_dir=cache_dir, compiler=compiler)
+    kernels = tuple(
+        compile_kernel(group.pointwise, cache_dir=cache_dir, compiler=compiler)
+        for group in lowered.groups
+    )
     test_space = spaces[0] if spaces else None
     trial_space = spaces[1] if len(spaces) == 2 else None
-    return BoundForm(lowered, kernel, triangulation, test_space, trial_space, generation)
+    if len(kernels) == 1 and lowered.groups[0].pointwise.integral_type == "cell":
+        return BoundForm(lowered, kernels[0], triangulation, test_space, trial_space, generation)
+    return BoundForm(lowered, None, triangulation, test_space, trial_space, generation, kernels)

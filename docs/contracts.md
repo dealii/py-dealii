@@ -171,3 +171,14 @@ are handled by the integration consumer. The result owns its reference
 points and weights. Invalid counts, shapes and entity combinations raise
 `std::invalid_argument`. Native count and order overflow raises
 `std::overflow_error`.
+
+The grouped UFL assembly path uses `dealii.assembly._integration_rules`
+to select a prescription for each group of the bound forms.
+`BoundForm.prepare_groups()` shares one snapshot of each form's operands
+across its groups. `dealii.assembly._native_integral_batches` packs prepared
+groups that share a rule and integration kind. Each entry carries the form
+index, optional boundary ID and pointwise kernel.
+[`IntegralBatch`](../runtime/cpp/kernel/integral_batch.h) resolves its rule
+against the active cell or exterior face and passes each matching group
+tensor to the caller's accumulation callback. The point samples, basis
+values and physical weights share the evaluator's quadrature order.

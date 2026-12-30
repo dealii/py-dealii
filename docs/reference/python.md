@@ -1495,32 +1495,56 @@ validity checks.
 ```text wrap
 d.LocalAssembler(form, L=None, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 d.LocalAssembler.assemble(self, cell)
+d.LocalAssembler.cell(self, cell)
+d.LocalAssembler.face(self, cell, face_no)
 ```
 
-`LocalAssembler` uses the same mapping and quadrature rules as raw assembly.
-With a single form, rank zero returns a float, rank one a vector and rank two
-a matrix. With a bilinear form and a linear form, it returns `(A, b)` using one
-common quadrature. Arrays are independent, writable NumPy buffers in native
-cell DoF order. Matrix rows are test DoFs and columns are trial DoFs. Pass an
-active cell from the forms' DoF handler. A functional with no discrete fields
+`LocalAssembler` in the serial 2D runtime uses the triangulation's default
+mapping unless you supply one. A single functional, linear form or bilinear
+form returns a float, vector or matrix, respectively. A bilinear and linear
+pair returns `(A, b)`. Arrays are independent, writable NumPy buffers in native
+cell DoF order. Matrix rows are test DoFs and columns are trial DoFs.
+
+`cell(cell)` integrates the volume terms. `face(cell, face_no)` integrates
+the scalar exterior terms on one face, adding the untagged `ds` terms and all
+terms for its current boundary ID. It uses physical outward normals and
+face weights. Missing contributions return zero with the full cell shape.
+The face index follows `enumerate(cell.faces())` and an out-of-range index
+raises `IndexError`. Interior faces raise `ValueError`. Pass an active
+cell from the forms' DoF handler. A volume functional with no discrete fields
 also accepts an active geometric cell on the same triangulation.
+
+Automatic volume quadrature follows raw assembly and uses a common rule
+for both forms of a pair. Exterior groups choose automatic rules separately,
+including any `quadrature_degree` metadata. An explicit `QGauss(n)` applies
+to every group and resolves on the reference cell or reference face as
+appropriate. Other quadrature prescriptions must support each integration
+entity they are used on. For instance, an explicit point array for an edge
+must have one reference coordinate per point.
 
 Construct the assembler once per set of forms and layout. Each call observes
 committed field and constant revisions and refreshes the numerical snapshot
 when a revision changes. The two forms of a pair use one coherent snapshot
-per cell. To use one set of values for a full pass, finish edits before
+per call. To use one set of values for a full pass, finish edits before
 starting the cell loop. Open field edits and changes during snapshot capture
 raise an error. Recreate the spaces, forms and assembler after refinement
 or DoF redistribution.
 
-Add a custom element term to the raw arrays before passing them to
-constrained scatter. With a `SystemAssembler` named `builder`, you can add
-a precomputed element load `extra_load(cell)` in native DoF order.
+`assemble(cell)` remains available for volume-only forms and raises
+`ValueError` when the assembler has exterior terms. For mixed forms,
+call `cell(cell)` once and add `face(cell, face_no)` once per exterior face
+before passing the raw tensors to constrained scatter. You can also add a
+precomputed load `extra_load(cell)` in native DoF order.
 
 ```python
 local = d.LocalAssembler(a, L, quadrature=d.QGauss(3))
 for cell in V.active_cells():
-    A, b = local.assemble(cell)
+    A, b = local.cell(cell)
+    for face_no, face in enumerate(cell.faces()):
+        if face.at_boundary:
+            A_face, b_face = local.face(cell, face_no)
+            A += A_face
+            b += b_face
     if cell.material_id == 1:
         b += extra_load(cell)
     builder.add(cell, A, b)

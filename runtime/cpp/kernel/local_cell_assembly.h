@@ -1,11 +1,12 @@
 #ifndef PY_DEALII_LOCAL_CELL_ASSEMBLY_H
 #define PY_DEALII_LOCAL_CELL_ASSEMBLY_H
 
-#include "cell_kernel.h"
+#include "integral_batch.h"
 #include "discretization/dof_cells.h"
 
 #include <nanobind/ndarray.h>
 
+#include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <utility>
@@ -18,40 +19,56 @@ namespace py_dealii::assembly
   class LocalCellEvaluator
   {
   public:
-    using Forms = std::vector<std::shared_ptr<const KernelForm>>;
     using Mapping = dealii::Mapping<2>;
+    using Volume = IntegralBatch<2, 2, KernelForm, false>;
+    using Exterior = IntegralBatch<2, 2, KernelForm, true>;
+    using VolumeRules = std::vector<typename Volume::Description>;
+    using ExteriorRules = std::vector<typename Exterior::Description>;
 
     LocalCellEvaluator(std::shared_ptr<DofLayout> layout,
                        std::shared_ptr<const Mapping> mapping,
-                       const unsigned int quadrature_order,
-                       Forms forms,
+                       std::vector<unsigned int> ranks,
+                       VolumeRules volume_rules,
+                       ExteriorRules exterior_rules,
                        const bool geometry_only)
       : layout(std::move(layout))
       , mapping(std::move(mapping))
       , element(this->layout->finite_element())
-      , forms(std::move(forms))
+      , ranks(std::move(ranks))
       , generation(this->layout->layout_generation())
       , geometry_only(geometry_only)
     {
       const auto &dofs = this->layout->native();
-      const auto &mesh = *this->layout->triangulation();
-      mesh.validate_mapping(*this->mapping);
-      const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
+      this->layout->triangulation()->validate_mapping(*this->mapping);
+      for (auto &rule : volume_rules)
+        volume.emplace_back(dofs, *this->mapping, *element, std::move(rule));
+      for (auto &rule : exterior_rules)
+        exterior.emplace_back(dofs, *this->mapping, *element, std::move(rule));
+    }
 
-      auto flags = dealii::update_default;
-      evaluators.reserve(this->forms.size());
-      for (const auto &form : this->forms)
-        {
-          flags |= KernelEvaluation<2, 2, KernelForm>::update_flags(*form);
-          evaluators.emplace_back(*form, dofs, quadrature.size());
-        }
-      // The DoF handler can replace the element in its native FE collection.
-      values = std::make_unique<dealii::FEValues<2>>(
-        *this->mapping, *element, quadrature, flags);
+    LocalCellEvaluator(const LocalCellEvaluator &) = delete;
+    LocalCellEvaluator &operator=(const LocalCellEvaluator &) = delete;
+
+    nanobind::list
+    cell(const TriangulationCell &cell)
+    {
+      return assemble(checked_cell(cell), std::nullopt, volume);
     }
 
     nanobind::list
-    assemble(const TriangulationCell &cell)
+    face(const TriangulationCell &cell, const std::int64_t face_no)
+    {
+      const auto dof_cell = checked_cell(cell);
+      if (face_no < 0 || face_no >= dof_cell->n_faces())
+        throw std::out_of_range("face index out of range");
+      if (!dof_cell->face(face_no)->at_boundary())
+        throw std::invalid_argument("local face assembly requires an exterior face");
+      return assemble(dof_cell, static_cast<unsigned int>(face_no), exterior);
+    }
+
+  private:
+    NativeDoFHandler::cell_iterator
+    checked_cell(const TriangulationCell &cell) const
     {
       check_dof_generation(*layout, generation);
       const auto &geometric = cell.native();
@@ -59,44 +76,60 @@ namespace py_dealii::assembly
         throw std::invalid_argument("the cell belongs to a different triangulation");
       if (!geometric->is_active())
         throw std::invalid_argument("local assembly requires an active cell");
-      if (!geometry_only)
-        {
-          const auto *dof_cell = dynamic_cast<const DoFCell *>(&cell);
-          if (!dof_cell || dof_cell->dof_handler().get() != layout.get())
-            throw std::invalid_argument("the cell must belong to the assembler's DoF handler");
-        }
+      if (geometry_only)
+        return geometric->as_dof_handler_iterator(layout->native());
 
-      values->reinit(geometric->as_dof_handler_iterator(layout->native()));
+      const auto *dof_cell = dynamic_cast<const DoFCell *>(&cell);
+      if (!dof_cell || dof_cell->dof_handler().get() != layout.get())
+        throw std::invalid_argument("the cell must belong to the assembler's DoF handler");
+      return dof_cell->native_dof_cell();
+    }
+
+    template <typename Batch>
+    nanobind::list
+    assemble(const NativeDoFHandler::cell_iterator &cell,
+             const std::optional<unsigned int> face, std::vector<Batch> &batches)
+    {
+      const auto n_dofs = element->n_dofs_per_cell();
+      std::vector<CellTensor> totals(ranks.size());
+      for (std::size_t i = 0; i < ranks.size(); ++i)
+        if (ranks[i] == 1)
+          totals[i].vector.reinit(n_dofs);
+        else if (ranks[i] == 2)
+          totals[i].matrix.reinit(n_dofs, n_dofs);
+
+      for (auto &batch : batches)
+        batch.assemble(cell, face, [&](const std::size_t i, const CellTensor &tensor) {
+          auto &total = totals.at(i);
+          if (ranks[i] == 0)
+            total.functional += tensor.functional;
+          else if (ranks[i] == 1)
+            total.vector += tensor.vector;
+          else
+            total.matrix.add(1.0, tensor.matrix);
+        });
+
       nanobind::list result;
-      for (std::size_t i = 0; i < forms.size(); ++i)
+      for (std::size_t i = 0; i < ranks.size(); ++i)
         {
-          const auto &tensor = evaluators[i].assemble(*values);
-          switch (forms[i]->layout.rank)
+          const auto &tensor = totals[i];
+          if (ranks[i] == 0)
+            result.append(tensor.functional);
+          else if (ranks[i] == 1)
+            result.append(copy_tensor({n_dofs}, {tensor.vector.begin(), tensor.vector.end()}));
+          else
             {
-              case 0:
-                result.append(tensor.functional);
-                break;
-              case 1:
-                result.append(copy_tensor({tensor.vector.size()},
-                             {tensor.vector.begin(), tensor.vector.end()}));
-                break;
-              case 2:
-                {
-                  const auto &matrix = tensor.matrix;
-                  std::vector<double> entries;
-                  entries.reserve(matrix.m() * matrix.n());
-                  for (unsigned int row = 0; row < matrix.m(); ++row)
-                    for (unsigned int column = 0; column < matrix.n(); ++column)
-                      entries.push_back(matrix(row, column));
-                  result.append(copy_tensor({matrix.m(), matrix.n()}, std::move(entries)));
-                  break;
-                }
+              std::vector<double> entries;
+              entries.reserve(n_dofs * n_dofs);
+              for (unsigned int row = 0; row < n_dofs; ++row)
+                for (unsigned int column = 0; column < n_dofs; ++column)
+                  entries.push_back(tensor.matrix(row, column));
+              result.append(copy_tensor({n_dofs, n_dofs}, std::move(entries)));
             }
         }
       return result;
     }
 
-  private:
     using TensorArray = nanobind::ndarray<nanobind::numpy, double, nanobind::c_contig>;
 
     static TensorArray
@@ -114,11 +147,11 @@ namespace py_dealii::assembly
     std::shared_ptr<DofLayout> layout;
     std::shared_ptr<const Mapping> mapping;
     std::shared_ptr<const DofLayout::Element> element;
-    Forms forms;
+    std::vector<unsigned int> ranks;
     std::uint64_t generation;
     bool geometry_only;
-    std::unique_ptr<dealii::FEValues<2>> values;
-    std::vector<KernelEvaluation<2, 2, KernelForm>> evaluators;
+    std::vector<Volume> volume;
+    std::vector<Exterior> exterior;
   };
 } // namespace py_dealii::assembly
 
