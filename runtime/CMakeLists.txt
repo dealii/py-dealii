@@ -30,6 +30,10 @@ if(BUILD_TESTING)
     add_library(test_point_rank${rank} MODULE ../tests/kernel/native_fixture.cc)
     target_compile_definitions(test_point_rank${rank} PRIVATE FIXTURE_RANK=${rank})
   endforeach()
+  add_library(test_point_moment MODULE ../tests/kernel/native_fixture.cc)
+  target_compile_definitions(test_point_moment PRIVATE FIXTURE_RANK=0 FIXTURE_MOMENT)
+  add_executable(test_reference_cells ../tests/discretization/reference_cells.cc)
+  target_link_libraries(test_reference_cells PRIVATE dealii::dealii)
   add_test(
     NAME native_assembly
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
@@ -38,5 +42,7 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:test_point_rank0>"
             "$<TARGET_FILE:test_point_rank1>"
             "$<TARGET_FILE:test_point_rank2>"
+            "$<TARGET_FILE:test_point_moment>"
+            "$<TARGET_FILE:test_reference_cells>"
   )
 endif()

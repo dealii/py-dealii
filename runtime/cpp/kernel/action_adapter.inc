@@ -15,7 +15,7 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
       direction_index >= form.coefficients.size())
     throw std::invalid_argument("MatrixFree adapter requires a compatible directional residual");
   assembly::detail::validate_components(form.layout, n_components);
-  checked_rule(n);
+  const auto quadrature = checked_rule(dealii::ReferenceCells::Line, n);
   const auto batch_kernel = form.batch();
   CellFormLayout action_layout = form.layout;
   action_layout.rank = 2;
@@ -41,7 +41,7 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
   if (action_layout.trial_slots.empty())
     throw std::invalid_argument("directional residual has no direction inputs");
   using Action = action::MatrixFreeAction<2, n_components, BasisSlot>;
-  Action op(dofs, mapping, dealii::QGauss<1>(n), constraints.constraints,
+  Action op(dofs, mapping, quadrature, constraints.constraints,
             action_layout, form.flags);
   using Evaluation = typename Action::Evaluation;
   using Number = typename Action::Number;
@@ -133,6 +133,10 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
                   const unsigned int direction_index,
                   const std::vector<double> &source)
 {
+  const auto &mesh = *layout.triangulation();
+  if (!mesh.native_reference_cell().is_hyper_cube())
+    throw std::invalid_argument("MatrixFree action requires quadrilateral cells");
+  mesh.validate_mapping(mapping);
   switch (layout.native().get_fe().n_components())
     {
       case 1:

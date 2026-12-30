@@ -77,6 +77,40 @@ class TestDiscretization(unittest.TestCase):
         with self.assertRaises(TypeError):
             native.DoFHandler(native.MappingQ1())
 
+    def test_simplex_grid_validation_and_default_mapping_lifetime(self):
+        mesh = native.Triangulation()
+        with self.assertRaisesRegex(ValueError, "empty.*GridGenerator"):
+            mesh.get_default_mapping()
+        for repetitions, p1, p2 in (
+            ([1], (0., 0.), (1., 1.)),
+            ([0, 1], (0., 0.), (1., 1.)),
+            ([1, 1], (0., 0.), (1., 0.)),
+            ([1, 1], (float("nan"), 0.), (1., 1.)),
+        ):
+            with self.assertRaises(ValueError):
+                mesh.subdivided_hyper_rectangle_with_simplices(repetitions, p1, p2)
+            self.assertEqual(mesh.n_active_cells(), 0)
+            self.assertEqual(mesh.generation, 0)
+
+        mesh.subdivided_hyper_rectangle_with_simplices([1, 1], (0., 0.), (1., 1.))
+        generation = mesh.generation
+        with self.assertRaisesRegex(ValueError, "must be empty"):
+            mesh.subdivided_hyper_rectangle_with_simplices([1, 1], (0., 0.), (1., 1.))
+        self.assertEqual(mesh.generation, generation)
+        self.assertEqual(mesh.boundary_ids(), [0])
+        for degree in (0, 3):
+            with self.assertRaisesRegex(ValueError, "degrees 1 and 2"):
+                native.FE_SimplexP(degree)
+
+        mesh_ref = weakref.ref(mesh)
+        mapping = mesh.get_default_mapping()
+        del mesh
+        gc.collect()
+        self.assertIsNone(mesh_ref())
+        mesh = native.Triangulation()
+        mesh.subdivided_hyper_rectangle_with_simplices([1, 1], (0., 0.), (1., 1.))
+        mesh.validate_mapping(mapping)
+
 
 if __name__ == "__main__":
     unittest.main()

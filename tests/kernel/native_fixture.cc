@@ -18,7 +18,11 @@ extern "C" int
 dealii_ufl_pointwise_v1(const double *input, double *output)
 {
   if (FIXTURE_RANK == 0)
+#ifdef FIXTURE_MOMENT
+    output[0] = input[0] * input[1] * input[2] * input[3];
+#else
     output[0] = input[0] + input[1] + input[2] + input[3];
+#endif
   else if (FIXTURE_RANK == 1)
     output[0] = input[0];
   else
