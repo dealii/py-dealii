@@ -188,14 +188,50 @@ for both tutorial snippets and the runtime regressions. The
 [compiler-only CI job](https://github.com/dealii/py-dealii/actions/workflows/compiler.yml)
 installs only the UFL compiler package.
 
+The installed D8 wheels use the runtime and compiler sources at
+[revision `973fe87`](https://github.com/dealii/py-dealii/tree/973fe87e252f8bf27c78e594a92b8630a695a838).
+Both Linux x86-64 Release builds used GCC 12.3.0, CPython 3.11.6, CMake
+3.31.12, nanobind 2.13.0, UFL 2026.3.0 and NumPy 2.4.6. Both Python
+distributions report version `0.0.1.dev0`.
+
+| Linked deal.II | Native extension (bytes) | Runtime wheel (bytes) | Extension change since D5 (bytes) |
+| --- | ---: | ---: | ---: |
+| [9.8.0](https://github.com/dealii/dealii/tree/v9.8.0) | 9,445,888 | 3,800,103 | +8,036,944 |
+| 9.9.0-pre, `5d7a2dad39c1a3b6afcf1d02d95af1e15dc9d657` | 3,563,944 | 1,546,455 | +2,046,816 |
+
+These are installed extension and wheel sizes. The deltas span the binding
+changes since the [D5 measurement](https://github.com/dealii/py-dealii/pull/125),
+whose stable build also used a different toolchain. D8 changes the guide,
+matrix and tests.
+
+Each runtime passed 193 focused tests, nine selected VTU tests, the native
+hexahedral oracle and three step-6 CTest checks. The VTU selection left 23
+tests outside the local run, including the optional PyVista paths. The
+standalone compiler passed 24 selected tests in a compiler-only environment.
+The [D8 PR](https://github.com/dealii/py-dealii/pull/238) records the full
+command set and tested head.
+
+```bash
+# With the two checkout wheels installed, run the dimension regressions.
+python -m pytest -q tests/integration/test_mixed_dimensions.py \
+  tests/integration/test_{dimensions_legacy,interval_runtime,triangular_runtime,surface_runtime,hexahedral_runtime}.py
+
+# With only the compiler wheel installed, run the point-kernel regressions.
+python -m pytest -q tests/jit/test_{dimensions,triangles,exterior_facets}.py
+
+# Use the C++ step-6 oracle built from tests/reference.
+python tests/integration/step6_acceptance.py --oracle "$reference_build/step6_reference" --full
+```
+
 | Case | Numerical acceptance |
 | --- | --- |
 | [Mixed contexts](../tests/integration/test_mixed_dimensions.py) | Six distinct kernels for the same pointwise density. Affine nodal values and cell measures within `1e-12`, and the legacy square center value `3/32` within `1e-13`. |
 | [Intervals](../tests/integration/test_interval_runtime.py) | Intrinsic interval matrices, loads and lifted solutions agree with their analytic oracle. Both embeddings agree with the interval oracle in forward and reversed node order within `1e-12`. |
-| [Planar simplex and tensor cells](../tests/integration/test_triangular_runtime.py) | Lifted Poisson solutions agree within `1e-12`. The P2 nonlinear problem has squared integrated error below `1e-18`. |
-| [Surface](../tests/integration/test_surface_runtime.py) | Tilted patch stiffness agrees with the intrinsic tensor oracle within `1e-13`. Unit-sphere Q1 L² error below `0.005` with rates above `1.7` over four refinements. |
-| [Hexahedron](../tests/integration/test_hexahedral_runtime.py) | Single-cell Q1 stiffness and load within `1e-13` of tensor integrals. Q2 polynomial L² error below `1e-11`. |
+| [Planar simplex and tensor cells](../tests/integration/test_triangular_runtime.py) | Lifted Poisson solutions agree within `1e-12`. The P2 nonlinear problem has squared integrated error below `1e-18`. [Face evaluation](../tests/discretization/test_face_values.py) recovers perimeter 6 and integrated flux 12 within `1e-12`. |
+| [Surface](../tests/integration/test_surface_runtime.py) | Tilted patch stiffness agrees with the intrinsic tensor oracle within `1e-13`. The unit-sphere Q1 L² error reached `0.003922` with rates `1.859`, `1.964` and `1.991` on both builds, within the `0.005` and `1.7` bounds. |
+| [Hexahedron](../tests/integration/test_hexahedral_runtime.py) | Single-cell Q1 stiffness and load within `1e-13` of tensor integrals. Q2 polynomial L² error below `1e-11`. The [native oracle](../tests/discretization/native_hexahedron.cc) checks unit volume, all six face areas and outward normals within `1e-12`. |
 | [Actions](../tests/integration/test_operator_action.py) and [nonlinear](../tests/integration/test_hyperelastic_solve.py) | Planar actions are checked against assembled products. See [Hyperelastic evidence](#hyperelastic-evidence) for the numerical reference and tolerances. |
+| [Legacy adaptive step-6](../tests/integration/step6_acceptance.py) | All four assembly paths match the eight-cycle C++ trace in free and replay modes on both builds. The final grid has 2,507 cells and 11,916 DoFs with 199 CG iterations. The largest scaled solution error is `2.544e-13` against a `1e-9` tolerance. The scaled assembly tolerance is `1e-11`. |
 
 D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
 T1–T7 refer to the [Triangulation and GridGenerator tracker](https://github.com/dealii/py-dealii/issues/48).
