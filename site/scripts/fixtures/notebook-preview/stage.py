@@ -8,7 +8,6 @@ import shutil
 import sys
 
 import nbformat
-from jupyter_client import KernelManager
 from nbclient import NotebookClient
 
 HERE = Path(__file__).resolve().parent
@@ -25,9 +24,8 @@ def write(root, filename, data):
 
 def execute(filename):
     notebook = nbformat.read(filename, as_version=4)
-    manager = KernelManager(kernel_name="python3", transport="ipc")
-    NotebookClient(notebook, km=manager, timeout=30,
-                   resources={"metadata": {"path": str(filename.parent)}}).execute(cleanup_kc=True)
+    NotebookClient(notebook, timeout=30, shutdown_kernel="immediate",
+                   resources={"metadata": {"path": str(filename.parent)}}).execute()
     for cell in notebook.cells:
         cell.metadata.pop("execution", None)
     notebook.metadata.pop("widgets", None)

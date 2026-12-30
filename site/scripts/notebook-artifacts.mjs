@@ -6,7 +6,7 @@ import Ajv from 'ajv'
 import manifestSchema from '../catalog/executed-manifest.schema.json' with { type: 'json' }
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
-const validManifest = new Ajv().compile(manifestSchema)
+const validManifest = new Ajv({ strictTypes: false }).compile(manifestSchema)
 
 function requireArtifact(condition, message) {
   if (!condition) throw new Error(message)
