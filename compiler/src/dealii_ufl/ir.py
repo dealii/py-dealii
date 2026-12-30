@@ -23,7 +23,11 @@ class Input:
 
 @dataclass(frozen=True)
 class Expr:
-    """A scalar expression. Literals and input indices carry a value."""
+    """A scalar expression. Literals and input indices carry a value.
+
+    A conditional takes a comparison (lt, le, gt or ge), then its two
+    scalar branches. Comparisons are only valid as conditional predicates.
+    """
 
     op: str
     args: tuple["Expr", ...] = ()

@@ -1,5 +1,6 @@
 """Translate a pointwise form to a C++17 header."""
 
+from itertools import count
 import math
 
 from dealii_ufl.ir import Expr, PointwiseForm
@@ -8,6 +9,7 @@ from dealii_ufl.ir import Expr, PointwiseForm
 # Keep generated source independent of the Python and deal.II runtimes.
 _BINARY = {"add": "+", "mul": "*", "div": "/"}
 _MATH = {"log": 1, "sqrt": 1, "sin": 1, "cos": 1, "exp": 1, "pow": 2}
+_COMPARISONS = {"lt": "<", "le": "<=", "gt": ">", "ge": ">="}
 
 
 def generate_header(form: PointwiseForm) -> str:
@@ -18,7 +20,8 @@ def generate_header(form: PointwiseForm) -> str:
     ``evaluate_checked`` scalar path returns false before a domain violation
     (log, sqrt, division or real power), or on a non-finite value. Outputs are
     written only on success. Unchecked evaluation remains usable with SIMD
-    types; the checked path requires scalar comparisons and std math overloads.
+    types; conditional kernels evaluate each SIMD lane separately. The checked
+    path requires scalar comparisons and std math overloads.
     """
     if form.rank == 0:
         expected = 1 if not form.test_slots and not form.trial_slots else 0
@@ -31,11 +34,13 @@ def generate_header(form: PointwiseForm) -> str:
     if not expected or len(form.outputs) != expected:
         raise ValueError("Output count does not match the argument slots")
 
-    temporaries: dict[Expr, str] = {}
     statements: list[str] = []
     math_functions: set[str] = set()
+    variable_ids = count()
+    has_conditional = False
 
-    def emit(expr: Expr) -> str:
+    def emit(expr: Expr, temporaries: dict[Expr, str], indent: str) -> str:
+        nonlocal has_conditional
         if expr in temporaries:
             return temporaries[expr]
         if expr.op == "literal":
@@ -50,12 +55,33 @@ def generate_header(form: PointwiseForm) -> str:
                 raise ValueError(f"Invalid input index {expr.value}")
             return f"inputs[{expr.value}]"
 
+        if expr.op == "conditional":
+            if expr.value is not None or len(expr.args) != 3:
+                raise ValueError("Invalid operands for 'conditional'")
+            predicate, true_branch, false_branch = expr.args
+            if (predicate.op not in _COMPARISONS or predicate.value is not None
+                    or len(predicate.args) != 2):
+                raise ValueError("A conditional requires a two-operand comparison")
+            has_conditional = True
+            lhs, rhs = (emit(arg, temporaries, indent) for arg in predicate.args)
+            comparison = f"if ({lhs} {_COMPARISONS[predicate.op]} {rhs})"
+            variable = f"t{next(variable_ids)}"
+            statements.append(f"{indent}Number {variable};")
+            for block, branch in ((comparison, true_branch), ("else", false_branch)):
+                statements.extend([f"{indent}{block}", f"{indent}{{"])
+                # Only temporaries already evaluated in the enclosing scope
+                # are available in either branch.
+                value = emit(branch, temporaries.copy(), indent + "  ")
+                statements.extend([f"{indent}  {variable} = {value};", f"{indent}}}"])
+            temporaries[expr] = variable
+            return variable
+
         arity = _MATH.get(expr.op, 2 if expr.op in _BINARY else 1 if expr.op == "neg" else None)
         if arity is None:
             raise ValueError(f"Unsupported expression operation {expr.op!r}")
         if expr.value is not None or len(expr.args) != arity:
             raise ValueError(f"Invalid operands for {expr.op!r}")
-        args = [emit(child) for child in expr.args]
+        args = [emit(child, temporaries, indent) for child in expr.args]
         if expr.op in _BINARY:
             code = f"{args[0]} {_BINARY[expr.op]} {args[1]}"
         elif expr.op == "neg":
@@ -64,7 +90,7 @@ def generate_header(form: PointwiseForm) -> str:
             math_functions.add(expr.op)
             code = f"{expr.op}({', '.join(args)})"
 
-        variable = f"t{len(temporaries)}"
+        variable = f"t{next(variable_ids)}"
         temporaries[expr] = variable
         guard = None
         if expr.op == "log":
@@ -78,20 +104,44 @@ def generate_header(form: PointwiseForm) -> str:
                      f" || ({args[0]} == Number(0) && {args[1]} < Number(0))")
         if guard:
             statements.extend([
-                "  if constexpr (Checked)",
-                f"    if ({guard}) return false;",
+                f"{indent}if constexpr (Checked)",
+                f"{indent}  if ({guard}) return false;",
             ])
-        statements.append(f"  const Number {variable} = {code};")
+        statements.append(f"{indent}const Number {variable} = {code};")
         statements.extend([
-            "  if constexpr (Checked)",
-            f"    if (!std::isfinite({variable})) return false;",
+            f"{indent}if constexpr (Checked)",
+            f"{indent}  if (!std::isfinite({variable})) return false;",
         ])
         return variable
 
-    outputs = [emit(expr) for expr in form.outputs]
+    temporaries: dict[Expr, str] = {}
+    outputs = [emit(expr, temporaries, "  ") for expr in form.outputs]
+    evaluate = ["  detail::evaluate_impl<false>(inputs, outputs);"]
+    if has_conditional:
+        # VectorizedArray (or a compatible SIMD type) supplies size() and
+        # lane indexing. Reuse the scalar control flow even for mixed lanes.
+        evaluate = [
+            "  if constexpr (std::is_arithmetic_v<Number>)",
+            "    detail::evaluate_impl<false>(inputs, outputs);",
+            "  else",
+            "    {",
+            "      using Scalar = std::decay_t<decltype(inputs[0][0])>;",
+            "      std::array<Scalar, input_count> lane_inputs;",
+            "      std::array<Scalar, output_count> lane_outputs;",
+            "      for (unsigned lane = 0; lane < Number::size(); ++lane)",
+            "        {",
+            "          for (unsigned i = 0; i < input_count; ++i)",
+            "            lane_inputs[i] = inputs[i][lane];",
+            "          detail::evaluate_impl<false>(lane_inputs.data(), lane_outputs.data());",
+            "          for (unsigned i = 0; i < output_count; ++i)",
+            "            outputs[i][lane] = lane_outputs[i];",
+            "        }",
+            "    }",
+        ]
     lines = [
         "#pragma once",
         "#include <cmath>",
+        *(["#include <array>", "#include <type_traits>"] if has_conditional else []),
         "",
         "namespace dealii_ufl_kernel",
         "{",
@@ -116,7 +166,7 @@ def generate_header(form: PointwiseForm) -> str:
         "template <typename Number>",
         "inline void evaluate(const Number *inputs, Number *outputs)",
         "{",
-        "  detail::evaluate_impl<false>(inputs, outputs);",
+        *evaluate,
         "}",
         "",
         "template <typename Number>",
