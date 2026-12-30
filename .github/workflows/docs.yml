@@ -292,6 +292,9 @@ jobs:
           import os
 
           jobs = json.loads(os.environ['RESULTS'])
+          expected = {'inputs', 'execution', 'api-compiler', 'build'}
+          if jobs.keys() != expected:
+              raise SystemExit('Documentation jobs and required checks disagree')
           failures = [name for name, job in jobs.items() if job['result'] != 'success']
           if failures:
               raise SystemExit('Documentation jobs did not succeed: ' + ', '.join(failures))

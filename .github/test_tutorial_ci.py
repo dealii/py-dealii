@@ -428,13 +428,14 @@ class RequiredChecksTest(unittest.TestCase):
         del results["docs"]
         self.assertNotEqual(self.run_gate("pr.yml", results), 0)
 
-    def test_documentation_gate_requires_execution_when_catalog_selects_it(self):
-        results = {"inputs": {"result": "success", "outputs": {"execute": "true"}},
-                   "execution": {"result": "success"}, "build": {"result": "success"}}
-        self.assertEqual(self.run_gate("docs.yml", results), 0)
-        results["execution"]["result"] = "skipped"
-        self.assertNotEqual(self.run_gate("docs.yml", results), 0)
-        results["inputs"]["outputs"]["execute"] = "false"
-        self.assertEqual(self.run_gate("docs.yml", results), 0)
-        results["build"]["result"] = "skipped"
+    def test_documentation_gate_requires_both_api_producers_and_build(self):
+        jobs = ("inputs", "execution", "api-compiler", "build")
+        results = {name: {"result": "success"} for name in jobs}
+        for execute in ("true", "false"):
+            results["inputs"]["outputs"] = {"execute": execute}
+            self.assertEqual(self.run_gate("docs.yml", results), 0)
+            for name in jobs:
+                for actual in ("skipped", "failure", "cancelled"):
+                    self.assertNotEqual(self.run_gate("docs.yml", {**results, name: {"result": actual}}), 0)
+        del results["api-compiler"]
         self.assertNotEqual(self.run_gate("docs.yml", results), 0)
