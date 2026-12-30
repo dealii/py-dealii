@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import import_module
-from numbers import Integral
+from numbers import Integral, Real
 from threading import Lock
 
 import numpy as np
@@ -151,6 +151,40 @@ class GridGenerator:
         if not isinstance(tria, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         tria._handle.hyper_ball(center, radius)
+
+    @staticmethod
+    def hyper_cube(tria, left=0.0, right=1.0, *, colorize=False):
+        """Generate a single square cell with the given bounds along both axes."""
+        _check_dimensions("GridGenerator.hyper_cube", tria)
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        tria._handle.hyper_cube(_real_scalar(left, "left"), _real_scalar(right, "right"),
+                                colorize=colorize)
+
+    @staticmethod
+    def hyper_shell(tria, center, inner_radius, outer_radius, n_cells=0, *, colorize=False):
+        """Generate a quadrilateral annulus and attach its spherical manifold."""
+        _check_dimensions("GridGenerator.hyper_shell", tria)
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        coordinates = np.asarray(center)
+        if coordinates.shape != (tria.spacedim,):
+            raise ValueError(f"center must be a point of length {tria.spacedim}")
+        point = tuple(_real_scalar(value, "center coordinate") for value in coordinates)
+        if isinstance(n_cells, bool) or not isinstance(n_cells, Integral):
+            raise TypeError("n_cells must be an integer")
+        if not 0 <= n_cells <= np.iinfo(np.uintc).max:
+            raise ValueError("n_cells is outside the native unsigned integer range")
+        tria._handle.hyper_shell(
+            point, _real_scalar(inner_radius, "inner_radius"),
+            _real_scalar(outer_radius, "outer_radius"), int(n_cells), colorize=colorize,
+        )
+
+
+def _real_scalar(value, name):
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise TypeError(f"{name} must be a real number")
+    return float(value)
 
 
 class DoFHandler:

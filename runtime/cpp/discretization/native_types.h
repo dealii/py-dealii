@@ -39,6 +39,14 @@ namespace py_dealii
     void
     hyper_ball(const std::array<double, 2> &center, double radius);
 
+    void
+    hyper_cube(double left, double right, bool colorize);
+
+    void
+    hyper_shell(const std::array<double, 2> &center,
+                double inner_radius, double outer_radius,
+                unsigned int n_cells, bool colorize);
+
     dealii::ReferenceCell<2>
     native_reference_cell() const;
 

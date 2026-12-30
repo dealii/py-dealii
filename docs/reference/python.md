@@ -37,6 +37,8 @@ d.Triangulation.cells(self)
 d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)
 d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False)
 d.GridGenerator.hyper_ball(tria, center=(0.0, 0.0), radius=1.0)
+d.GridGenerator.hyper_cube(tria, left=0.0, right=1.0, *, colorize=False)
+d.GridGenerator.hyper_shell(tria, center, inner_radius, outer_radius, n_cells=0, *, colorize=False)
 d.DoFHandler(triangulation)
 d.FunctionSpace(triangulation, element, degree_or_handler)
 d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
@@ -50,6 +52,17 @@ rectangle into two triangles. The [Poisson example](../tutorials/poisson.md)
 builds a unit square this way. For UFL coordinates, pass
 `tria.ufl_domain()` to `ufl.SpatialCoordinate`. The triangulation chooses the
 default linear geometry mapping, available through `tria.get_default_mapping()`.
+
+`hyper_cube` creates one square cell from finite scalar bounds with
+`left < right`. `hyper_shell` creates a 2D quadrilateral annulus with
+`0 < inner_radius < outer_radius`. Pass its center as a finite real sequence
+or a one-dimensional NumPy array of length `tria.spacedim`. The generator
+copies the coordinates and attaches a spherical manifold so refinement places
+new boundary vertices on the two circles. With `n_cells=0`, deal.II chooses
+the circumferential cell count. Specify an integer of at least three for an
+explicit count. `colorize=True` labels the inner and outer boundaries 0 and 1.
+Both generators require an empty triangulation and reject invalid geometry
+and counts before population.
 
 `FunctionSpace(tria, "Lagrange", degree)` selects P on triangles and Q on
 quadrilaterals. Use `"P"` or `"Q"` to require one family. The explicit form
