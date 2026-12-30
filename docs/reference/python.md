@@ -1209,7 +1209,7 @@ Start from the original matrix and RHS to apply different boundary data.
 ## Solves and reports
 
 ```text wrap
-d.solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options)
+d.solve(equation, u, rhs_or_bcs=Ellipsis, *, bcs=Ellipsis, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options)
 d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials, algebraic_residual_norm=None, monitored_residual_norm=None, free_residual_norm=None, residual_tolerance=None, initial_algebraic_residual_norm=None)
 d.LinearSolveError(message, report)
 ```
@@ -1218,6 +1218,7 @@ Pass a bilinear form equal to a linear form for a linear solve, or
 `R == 0` for a nonlinear residual. Both use the selected mapping throughout
 assembly. For a system from `assemble_system` or `builder.finalize()`, pass
 `d.solve(system, u)` with a current solution field on the same DoF layout.
+For a UFL equation, pass boundary conditions as the third positional argument or with `bcs=`.
 Choose `mapping`, quadrature and boundary conditions during assembly. The nonlinear path accepts a tangent
 `J` or differentiates the residual with UFL. Newton keywords include
 `atol`, `rtol`, `max_iterations` and `max_backtracks`. The user field
@@ -1294,6 +1295,28 @@ rows after reconstructing the field. CG checks both recomputed norms
 against `residual_tolerance`. A failure report leaves unavailable norms as
 `None`. Newton reports accepted updates and the free residual history, with
 trial and backtracking counts separate.
+
+### Solving a raw sparse system
+
+```python
+report = d.solve(A, u, b, backend="cg", preconditioner="identity",
+                 rtol=1e-6, atol=0., max_iterations=1000)
+```
+
+Pass a native `SparseMatrix`, a `Function` on its current DoF layout, and
+a one-dimensional real NumPy RHS as the third positional argument.
+The numerical system must be ready to solve. After
+[`MatrixTools.apply_boundary_values`](#eliminating-prescribed-boundary-values),
+the prescribed values are already represented by diagonal equations.
+The raw solve uses these equations as supplied, with no second lifting or
+constraint reconstruction. Assembly and boundary-condition options belong
+with the UFL equation or the assembly step.
+
+The matrix and RHS remain unchanged. The iterative solver starts from zero
+even after a previous assignment or boundary update. Its algebraic and
+free residual norms both refer to the supplied system. A numerical failure
+preserves the Function and its revision at solver entry, including boundary
+values already installed by MatrixTools.
 
 ## MatrixFree and FEValues operator actions
 

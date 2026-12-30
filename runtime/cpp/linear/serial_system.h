@@ -315,14 +315,16 @@ namespace py_dealii::linear
                                report);
       }
 
-    try
-      {
-        constraints.distribute(candidate);
-      }
-    catch (const dealii::ExceptionBase &error)
-      {
-        throw LinearSolveError(error.what(), report);
-      }
+    const bool reconstruct = constraints.n_constraints() != 0;
+    if (reconstruct)
+      try
+        {
+          constraints.distribute(candidate);
+        }
+      catch (const dealii::ExceptionBase &error)
+        {
+          throw LinearSolveError(error.what(), report);
+        }
     for (const double value : candidate)
       if (!std::isfinite(value))
         {
@@ -330,12 +332,15 @@ namespace py_dealii::linear
           throw LinearSolveError("The reconstructed solution contains a non-finite value", report);
         }
 
-    // The full-size condensed system contains artificial constrained rows.
-    // After distribution only the free rows express the physical equations.
-    matrix.vmult(residual, candidate);
-    residual.sadd(-1., 1., rhs);
-    constraints.set_zero(residual);
-    const double free_norm = residual.l2_norm();
+    double free_norm = *report.residual_norm;
+    if (reconstruct)
+      {
+        // After distribution only the free rows express the physical equations.
+        matrix.vmult(residual, candidate);
+        residual.sadd(-1., 1., rhs);
+        constraints.set_zero(residual);
+        free_norm = residual.l2_norm();
+      }
     if (!std::isfinite(free_norm))
       {
         report.termination = LinearTermination::non_finite_result;
