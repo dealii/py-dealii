@@ -37,7 +37,10 @@ def main():
     if args.repeat < 3 or args.cells < 1:
         parser.error("use repeat >= 3 and cells >= 1")
     args.cache_dir.mkdir(parents=True, exist_ok=True)
-    mesh = d.UnitSquareMesh(args.cells, args.cells, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(
+        mesh, [args.cells, args.cells], (0., 0.), (1., 1.), colorize=True
+    )
     V = d.FunctionSpace(mesh, "Q", args.degree)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     state, direction = d.Function(V), d.Function(V)

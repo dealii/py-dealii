@@ -5,9 +5,11 @@
 #include <deal.II/fe/fe.h>
 #include <deal.II/grid/tria.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace py_dealii
@@ -19,6 +21,15 @@ namespace py_dealii
   public:
     void
     generate_unit_square(unsigned int nx, unsigned int ny, bool colorize);
+
+    void
+    subdivided_hyper_rectangle(const std::vector<unsigned int> &repetitions,
+                               const std::array<double, 2> &p1,
+                               const std::array<double, 2> &p2,
+                               bool colorize);
+
+    std::string
+    reference_cell() const;
 
     void
     refine_global(unsigned int steps);

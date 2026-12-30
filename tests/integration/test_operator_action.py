@@ -14,7 +14,8 @@ from dealii._native import KernelDomainError
 @pytest.mark.parametrize("operator", ["poisson", "nonsymmetric", "rectangular"])
 def test_action_matches_assembled(tmp_path, degree, constrained, operator):
     # Fifteen cells exercise partial SIMD batches on the target four-lane build.
-    mesh = d.UnitSquareMesh(5, 3, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [5, 3], (0., 0.), (1., 1.), colorize=True)
     V = d.FunctionSpace(mesh, "Q", degree)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     x = ufl.SpatialCoordinate(mesh)
@@ -51,7 +52,8 @@ def test_action_matches_assembled(tmp_path, degree, constrained, operator):
 @pytest.mark.parametrize("method", ["matrix_free", "fe_values"])
 @pytest.mark.parametrize("vector", [False, True])
 def test_action_domain_failure_and_recovery(tmp_path, method, vector):
-    mesh = d.UnitSquareMesh(5, 3)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [5, 3], (0., 0.), (1., 1.))
     V = (d.VectorFunctionSpace if vector else d.FunctionSpace)(mesh, "Q", 1)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     direction, state = d.Function(V), d.Function(V)
@@ -68,7 +70,8 @@ def test_action_domain_failure_and_recovery(tmp_path, method, vector):
 
 
 def test_action_validation(tmp_path):
-    mesh = d.UnitSquareMesh(1, 1)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [1, 1], (0., 0.), (1., 1.))
     V = d.FunctionSpace(mesh, "Q", 1)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     h = d.Function(V)
@@ -87,7 +90,8 @@ def test_action_validation(tmp_path):
 @pytest.mark.parametrize("method", ["matrix_free", "fe_values"])
 @pytest.mark.parametrize("vector", [False, True])
 def test_direction_can_also_be_physical_coefficient(tmp_path, method, vector):
-    mesh = d.UnitSquareMesh(3, 3, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [3, 3], (0., 0.), (1., 1.), colorize=True)
     V = (d.VectorFunctionSpace if vector else d.FunctionSpace)(mesh, "Q", 2)
     v, p = ufl.TestFunction(V), ufl.TrialFunction(V)
     h = d.Function(V)
@@ -108,7 +112,8 @@ def test_direction_can_also_be_physical_coefficient(tmp_path, method, vector):
 @pytest.mark.parametrize("method", ["matrix_free", "fe_values"])
 @pytest.mark.parametrize("vector", [False, True])
 def test_all_dofs_constrained(tmp_path, method, vector):
-    mesh = d.UnitSquareMesh(1, 1)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [1, 1], (0., 0.), (1., 1.))
     V = (d.VectorFunctionSpace if vector else d.FunctionSpace)(mesh, "Q", 1)
     h = d.Function(V)
     h.assign(np.ones(V.n_dofs))
@@ -121,7 +126,8 @@ def test_all_dofs_constrained(tmp_path, method, vector):
 
 @pytest.mark.parametrize("degree", [1, 2])
 def test_automatic_quadrature(tmp_path, degree):
-    mesh = d.UnitSquareMesh(5, 3)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [5, 3], (0., 0.), (1., 1.))
     V = d.FunctionSpace(mesh, "Q", degree)
     h, state = d.Function(V), d.Function(V)
     rng = np.random.default_rng(591)
@@ -142,7 +148,8 @@ def test_neo_hooke_tangent_action(tmp_path, degree, cells):
     # One and fifteen cells both leave partial batches on the target SIMD build.
     # The adapter packs NaNs into inactive lanes: an unmasked constitutive call
     # would fail, while active results must match ordinary FEValues integration.
-    mesh = d.UnitSquareMesh(*cells, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, cells, (0., 0.), (1., 1.), colorize=True)
     V = d.VectorFunctionSpace(mesh, "Q", degree)
     state, direction = d.Function(V), d.Function(V)
     v, p = ufl.TestFunction(V), ufl.TrialFunction(V)
@@ -202,7 +209,8 @@ def test_neo_hooke_tangent_action(tmp_path, degree, cells):
 @pytest.mark.parametrize("degree", [1, 2])
 @pytest.mark.parametrize("rectangular", [False, True])
 def test_vector_component_slots(tmp_path, degree, rectangular):
-    mesh = d.UnitSquareMesh(5, 3, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [5, 3], (0., 0.), (1., 1.), colorize=True)
     V = d.VectorFunctionSpace(mesh, "Q", degree)
     v, p = ufl.TestFunction(V), ufl.TrialFunction(V)
     state, direction = d.Function(V), d.Function(V)

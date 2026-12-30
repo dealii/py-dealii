@@ -8,7 +8,8 @@ import ufl
 
 
 def test_hyperelastic_raw_forms(tmp_path):
-    mesh = d.UnitSquareMesh(1, 1)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [1, 1], (0., 0.), (1., 1.))
     space = d.VectorFunctionSpace(mesh, "Q", 1)
     field = d.Function(space)
     test = ufl.TestFunction(space)

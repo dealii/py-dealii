@@ -83,8 +83,8 @@ linked issues for current status and dependency changes.
 | --- | --- | --- |
 | [C0](https://github.com/dealii/py-dealii/issues/12) | `docs/adaptive-contract.md`, cross-links and this table | |
 | [REF](https://github.com/dealii/py-dealii/issues/13) | `tests/reference/step6/` and its CTest registration | |
-| [P12](https://github.com/dealii/py-dealii/issues/14) | Geometric accessors and traversal under `runtime/cpp/discretization/`, `tests/discretization/test_cells.py`, Mesh traversal delegates | C0 |
-| [P18](https://github.com/dealii/py-dealii/issues/15) | Disk generation, mesh operations and associated generations in `native_types.{h,cc}`; adaptation tests and Mesh delegates | C0 |
+| [P12](https://github.com/dealii/py-dealii/issues/14) | Geometric accessors and traversal under `runtime/cpp/discretization/`, `tests/discretization/test_cells.py`, public Triangulation traversal | C0, T1 |
+| [P18](https://github.com/dealii/py-dealii/issues/15) | Disk generation, mesh operations and associated generations in `native_types.{h,cc}`; adaptation tests and public GridGenerator | C0, T1 |
 | [P22](https://github.com/dealii/py-dealii/issues/16) | `compiler/src/dealii_ufl/{forms,jit}/`, compiler regression tests and piecewise quadrature fallback in `assembly.py` | |
 | [P13](https://github.com/dealii/py-dealii/issues/17) | DoF accessors, `DofLayout` and FunctionSpace traversal; `tests/discretization/test_dof_cells.py` | P12 |
 | [P14](https://github.com/dealii/py-dealii/issues/18) | Volume evaluator, native bindings, Python adapter and evaluation tests | P13 |

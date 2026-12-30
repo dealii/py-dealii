@@ -1,32 +1,32 @@
 """Use the native handle protocol to check the binding ahead of cell assembly."""
 
 import gc
-from types import SimpleNamespace
+import weakref
 
 import numpy as np
 import pytest
 import ufl
 
 from dealii.binding import bind_form
-from dealii.model import Constant, Function, FunctionSpace, Mesh
+from dealii.model import Constant, Function, FunctionSpace, GridGenerator, Triangulation
+from dealii.model.objects import _Domain
 
 
 @pytest.fixture
-def space():
-    mesh = Mesh(
-        SimpleNamespace(dim=2, spacedim=2, generation=0),
-        SimpleNamespace(dim=2, spacedim=2),
-    )
-    element = SimpleNamespace(degree=1, n_components=1)
-    handler = SimpleNamespace(
-        triangulation=mesh.triangulation, finite_element=element,
-        layout_generation=1, n_dofs=lambda: 4
-    )
-    return FunctionSpace(mesh, element, handler)
+def tria():
+    pytest.importorskip("dealii._native")
+    tria = Triangulation()
+    GridGenerator.subdivided_hyper_rectangle(tria, [1, 1], (0., 0.), (1., 1.))
+    return tria
+
+
+@pytest.fixture
+def space(tria):
+    return FunctionSpace(tria, "Q", 1)
 
 
 def test_prepare_retains_kernel_and_preserves_input_order(space, tmp_path):
-    mesh = space.mesh
+    mesh = space.triangulation
     first, second = Function(space), Function(space)
     first.assign(np.arange(4))
     second.assign(np.arange(4) + 10)
@@ -37,7 +37,7 @@ def test_prepare_retains_kernel_and_preserves_input_order(space, tmp_path):
     bound = bind_form(form, cache_dir=tmp_path)
     prepared = bound.prepare()
     assert prepared.test_space is space and prepared.trial_space is None
-    assert prepared.mesh is mesh
+    assert prepared.triangulation is mesh
     assert prepared.coefficients[0].space.dof_handler is space.dof_handler
     assert prepared.coefficients[0].generation == 1
     np.testing.assert_array_equal(prepared.coefficients[0].values, [0, 1, 2, 3])
@@ -75,12 +75,12 @@ def test_prepare_retains_kernel_and_preserves_input_order(space, tmp_path):
 
 
 def test_stale_layout_rejected_at_binding_and_preparation(space, tmp_path):
-    mesh = space.mesh
+    mesh = space.triangulation
     v = ufl.TestFunction(space)
     form = v * ufl.dx
     bound = bind_form(form, cache_dir=tmp_path)
     prepared = bound.prepare()
-    mesh.triangulation.generation += 1
+    mesh.refine_global(1)
     with pytest.raises(ValueError, match="triangulation change"):
         prepared.validate_layout()
     with pytest.raises(ValueError, match="triangulation change"):
@@ -90,8 +90,8 @@ def test_stale_layout_rejected_at_binding_and_preparation(space, tmp_path):
 
 
 def test_unbound_ufl_handles_are_rejected(space, tmp_path):
-    mesh = space.mesh
-    plain_space = ufl.FunctionSpace(mesh, space.ufl_element())
+    mesh = space.triangulation
+    plain_space = ufl.FunctionSpace(mesh.ufl_domain(), space.ufl_element())
     plain_test = ufl.TestFunction(plain_space)
     with pytest.raises(ValueError, match="Form arguments"):
         bind_form(plain_test * ufl.dx, cache_dir=tmp_path)
@@ -102,3 +102,31 @@ def test_unbound_ufl_handles_are_rejected(space, tmp_path):
     plain_constant = ufl.Constant(mesh)
     with pytest.raises(ValueError, match="Form constants"):
         bind_form(plain_constant * test * ufl.dx, cache_dir=tmp_path)
+
+
+def test_rank_zero_binding_retains_owner_and_captures_binding_generation(tmp_path):
+    pytest.importorskip("dealii._native")
+    tria = Triangulation()
+    GridGenerator.subdivided_hyper_rectangle(tria, [1, 1], (0., 0.), (1., 1.))
+    owner = weakref.ref(tria)
+    form = 2 * ufl.dx(domain=tria)
+    del tria
+    gc.collect()
+    assert owner() is not None
+    bound = bind_form(form, cache_dir=tmp_path)
+    assert bound.triangulation is owner()
+    owner().refine_global(1)
+    with pytest.raises(ValueError, match="bound form is stale"):
+        bound.prepare()
+    assert bind_form(form, cache_dir=tmp_path).prepare().kernel([]) == (2,)
+    del bound, form
+    gc.collect()
+    assert owner() is None
+
+
+def test_unassociated_symbolic_domains_are_rejected(tria, tmp_path):
+    element = tria.ufl_domain().ufl_coordinate_element()
+    with pytest.raises(ValueError, match="defined on a dealii Triangulation"):
+        bind_form(2 * ufl.dx(domain=ufl.Mesh(element)), cache_dir=tmp_path)
+    with pytest.raises(ValueError, match="domain does not match"):
+        bind_form(2 * ufl.dx(domain=_Domain(tria, element)), cache_dir=tmp_path)

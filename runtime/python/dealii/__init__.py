@@ -4,19 +4,23 @@ from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_s
 from .action import apply
 from .linear import LinearSolveError, solve
 from .nonlinear import SolveReport
-from .model import Constant, Function, FunctionSpace, Mesh, UnitSquareMesh, VectorFunctionSpace
+from .model import (
+    Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
+    VectorFunctionSpace,
+)
 
 __all__ = [
     "AssembledSystem",
     "Constant",
     "DirichletBC",
+    "DoFHandler",
     "Function",
     "FunctionSpace",
+    "GridGenerator",
     "LinearSolveError",
-    "Mesh",
     "QGauss",
     "SolveReport",
-    "UnitSquareMesh",
+    "Triangulation",
     "VectorFunctionSpace",
     "assemble",
     "apply",
@@ -27,7 +31,7 @@ __all__ = [
 
 def __getattr__(name):
     """Expose native construction handles when the extension is needed."""
-    if name in {"Triangulation", "MappingQ1", "FE_Q", "FESystem", "DoFHandler"}:
+    if name in {"Mapping", "MappingQ1", "FE_Q", "FESystem"}:
         from .model.objects import _native
 
         return getattr(_native(), name)

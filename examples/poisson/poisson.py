@@ -24,8 +24,9 @@ def check(condition, message):
 def verify_api(*, cache_dir, compiler="c++"):
     """Check numeric IDs, nonzero lifting, and updates to existing forms."""
     options = dict(cache_dir=cache_dir, compiler=compiler)
-    mesh = d.UnitSquareMesh(2, 2, colorize=True)
-    check(set(mesh.triangulation.boundary_ids()) == {0, 1, 2, 3}, "Boundary IDs differ")
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [2, 2], (0., 0.), (1., 1.), colorize=True)
+    check(set(mesh.boundary_ids()) == {0, 1, 2, 3}, "Boundary IDs differ")
     V = d.FunctionSpace(mesh, "Q", 1)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     x = ufl.SpatialCoordinate(mesh)
@@ -60,7 +61,8 @@ def verify_api(*, cache_dir, compiler="c++"):
 def solve_case(n, degree, *, cache_dir, compiler="c++", quadrature=None):
     """Solve u = 1 + sin(pi*x)sin(pi*y), f = 2*pi^2 sin(pi*x)sin(pi*y)."""
     options = dict(cache_dir=cache_dir, compiler=compiler)
-    mesh = d.UnitSquareMesh(n, n, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [n, n], (0., 0.), (1., 1.), colorize=True)
     V = d.FunctionSpace(mesh, "Q", degree)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     x, y = ufl.SpatialCoordinate(mesh)

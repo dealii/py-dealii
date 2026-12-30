@@ -8,7 +8,7 @@
 #include <deal.II/base/function_lib.h>
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/dofs/dof_tools.h>
-#include <deal.II/fe/mapping_q1.h>
+#include <deal.II/fe/mapping.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <deal.II/numerics/vector_tools_boundary.h>
 
@@ -39,7 +39,7 @@ namespace py_dealii
   {
     using namespace assembly;
     using DofIndex = dealii::types::global_dof_index;
-    using Mapping  = dealii::MappingQ1<2>;
+    using Mapping  = dealii::Mapping<2>;
     using Dofs     = dealii::DoFHandler<2>;
     using Vector   = dealii::Vector<double>;
     using Constraints = dealii::AffineConstraints<double>;
