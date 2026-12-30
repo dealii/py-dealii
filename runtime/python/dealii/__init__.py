@@ -22,7 +22,7 @@ from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
     VectorFunctionSpace,
 )
-from .vector_tools import VectorTools
+from .vector_tools import VectorTools, errornorm, errornorms
 from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, QTrapezoid, Quadrature
 from .solution_transfer import SolutionTransfer
 from .spatial_function import SpatialFunction, vectorized
@@ -67,6 +67,8 @@ __all__ = [
     "assemble",
     "apply",
     "assemble_system",
+    "errornorm",
+    "errornorms",
     "solve",
     "SpatialFunction",
     "vectorized",

@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import ufl
 
 import dealii as d
 
@@ -19,12 +20,35 @@ def square_field(degree=1, *, adaptive=False):
     return s.Function(s.FunctionSpace(tria, "Q", degree))
 
 
-def measure(u, exact, norm, *, quadrature=None):
+def measure(u, exact, norm, *, quadrature=None, mapping=None):
     if quadrature is None:
         quadrature = s.QGauss(3)
     tria = u.function_space.triangulation
-    errors = vt.integrate_difference(u, exact, quadrature=quadrature, norm=norm)
+    errors = vt.integrate_difference(u, exact, quadrature=quadrature, norm=norm, mapping=mapping)
     return vt.compute_global_error(tria, errors, norm)
+
+
+NATIVE_NORMS = {
+    "L2": vt.L2_norm,
+    "H1": vt.H1_norm,
+    "H1_seminorm": vt.H1_seminorm,
+    "Linfty": vt.Linfty_norm,
+}
+
+
+def independent_norms(u, exact, norms, *, quadrature=None, mapping=None):
+    degree = u.function_space.ufl_element().degree
+    gauss = s.QGauss(degree + 1)
+    samples = s.QIterated(s.QTrapezoid(), 2 * degree + 1)
+    return {
+        name: measure(
+            u, exact, NATIVE_NORMS[name], mapping=mapping,
+            quadrature=quadrature if quadrature is not None else (
+                samples if name == "Linfty" else gauss
+            ),
+        )
+        for name in norms
+    }
 
 
 class Linear(s.SpatialFunction):
@@ -292,3 +316,219 @@ def test_reduction_accepts_compatible_cell_data_and_rejects_foreign_or_stale():
     tria.refine_global(1)
     with pytest.raises(ValueError, match="stale CellData"):
         vt.compute_global_error(tria, errors, vt.L2_norm)
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("names", [
+    ("Linfty", "H1", "L2", "H1_seminorm"),
+    ("H1_seminorm", "Linfty", "L2"),
+    ("L2", "H1"),
+    ("H1_seminorm",),
+])
+def test_global_wrappers_match_independent_affine_errors(degree, names):
+    u = square_field(degree)
+    analytic = {"L2": 1 / np.sqrt(3), "H1": 2 / np.sqrt(3), "H1_seminorm": 1., "Linfty": 1.}
+    expected = independent_norms(u, Linear(), names)
+    results = s.errornorms(Linear(), u, norms=iter(names))
+    assert tuple(results) == names
+    for name in names:
+        assert type(results[name]) is float
+        assert results[name] == pytest.approx(expected[name], abs=2e-14)
+        assert results[name] == pytest.approx(analytic[name], abs=2e-14)
+        assert d.errornorm(Linear(), u, name) == pytest.approx(expected[name], abs=2e-14)
+    if "H1_seminorm" in results and "H1" in results:
+        assert results["H1"]**2 == pytest.approx(
+            results["L2"]**2 + results["H1_seminorm"]**2, abs=2e-14,
+        )
+
+
+def test_value_only_callable_with_default_and_explicit_rules():
+    u = square_field()
+
+    def exact(_):
+        return 2.
+
+    names = ("Linfty", "L2")
+    assert d.errornorms(exact, u, names) == pytest.approx(
+        independent_norms(u, exact, names), abs=2e-14,
+    )
+    assert d.errornorms(exact, u, names) == pytest.approx(dict.fromkeys(names, 2.), abs=2e-14)
+    assert s.errornorm(exact, u, "Linfty") == 2.
+    rule = s.Quadrature([[1., 0.4], [0.25, 0.5], [0.5, 0.]], [0., 2., 3.])
+    assert s.errornorms(Linear(), u, names, quadrature=rule) == pytest.approx(
+        {"Linfty": 1., "L2": np.sqrt(0.875)}, abs=2e-14,
+    )
+    with pytest.raises(NotImplementedError, match="does not provide gradient"):
+        s.errornorms(exact, u, ["L2", "H1"])
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("override", [False, True])
+def test_global_wrappers_visit_hanging_cells_once(degree, override, monkeypatch):
+    u = square_field(degree, adaptive=True)
+    space = u.function_space
+    x, y = s.DoFTools.map_dofs_to_support_points(space.dof_handler).T
+    constraints = s.prepare_constraints(space)
+    u.assign(s.apply_constraints(constraints, x + 2 * y))
+    rule = s.QGaussLobatto(3) if override else None
+    mapping = s.MappingQ1()
+    names = ("Linfty", "H1_seminorm", "L2", "H1")
+
+    class Affine(s.SpatialFunction):
+        def value_list(self, points, component=0):
+            return points @ [2., 1.] + 0.25
+
+        def gradient_list(self, points, component=0):
+            return np.broadcast_to([2., 1.], points.shape)
+
+    expected = independent_norms(u, Affine(), names, quadrature=rule, mapping=mapping)
+    calls = []
+
+    class TracedAffine(Affine):
+        def value_list(self, points, component=0):
+            assert not points.flags.writeable
+            calls.append(("value", len(points), points.mean(axis=0)))
+            u.assign(np.full(space.n_dofs, 5.))
+            return super().value_list(points, component)
+
+        def gradient_list(self, points, component=0):
+            assert not points.flags.writeable
+            calls.append(("gradient", len(points), points.mean(axis=0)))
+            return super().gradient_list(points, component)
+
+    def forbid_default(self):
+        pytest.fail("an explicit mapping should bypass get_default_mapping")
+
+    snapshots = []
+    original_snapshot = u.snapshot
+
+    def count_snapshot():
+        snapshots.append(None)
+        return original_snapshot()
+
+    monkeypatch.setattr(s.Triangulation, "get_default_mapping", forbid_default)
+    monkeypatch.setattr(u, "snapshot", count_snapshot)
+    results = s.errornorms(TracedAffine(), u, names, quadrature=rule, mapping=mapping)
+    assert results == pytest.approx(expected, abs=2e-14)
+    assert snapshots == [None]
+    np.testing.assert_array_equal(original_snapshot()[1], 5.)
+
+    # Each callback batch is identified by its physical cell center and rule size.
+    # Seeing both point sets before the next cell catches separate mesh traversals.
+    centers = [cell.center for cell in space.active_cells()]
+    assert len(centers) == 7
+    count = 9 if override else (degree + 1)**2
+    per_cell = [("value", count), ("gradient", count)]
+    if not override:
+        per_cell.append(("value", (2 * degree + 2)**2))
+    assert [(operation, size) for operation, size, _ in calls] == per_cell * len(centers)
+    np.testing.assert_allclose(
+        [center for _, _, center in calls],
+        np.repeat(centers, len(per_cell), axis=0), rtol=0., atol=2e-14,
+    )
+
+
+def test_step7_gaussian_defaults_and_compiled_exact(tmp_path):
+    tria = s.Triangulation()
+    s.GridGenerator.subdivided_hyper_rectangle(tria, [4, 4], (-1., -1.), (1., 1.))
+    u = s.Function(s.FunctionSpace(tria, "Q", 2))
+    centers = ((-0.5, 0.5), (-0.5, -0.5), (0.5, -0.5))
+    width_squared = (1 / 8)**2
+
+    class GaussianSum(s.SpatialFunction):
+        def value_list(self, points, component=0):
+            offsets = points[:, None, :] - centers
+            return np.exp(-np.sum(offsets**2, axis=-1) / width_squared).sum(axis=1)
+
+        def gradient_list(self, points, component=0):
+            offsets = points[:, None, :] - centers
+            terms = np.exp(-np.sum(offsets**2, axis=-1) / width_squared)
+            return (-2 / width_squared) * np.sum(offsets * terms[..., None], axis=1)
+
+    exact = GaussianSum()
+    x = ufl.SpatialCoordinate(tria)
+    offsets = [x - ufl.as_vector(center) for center in centers]
+    expression = sum(ufl.exp(-ufl.dot(y, y) / width_squared) for y in offsets)
+    compiled = s.SpatialFunction.from_ufl(expression, cache_dir=tmp_path)
+    names = ("L2", "H1_seminorm", "Linfty", "H1")
+    expected = independent_norms(u, exact, names)
+    assert s.errornorms(exact, u, names) == pytest.approx(expected, abs=2e-14)
+    assert s.errornorms(compiled, u, names) == pytest.approx(expected, abs=2e-14)
+    assert expected["Linfty"] == pytest.approx(1., abs=2e-14)
+    assert expected["H1"] > expected["H1_seminorm"]
+    gauss = s.QGauss(3)
+    gauss_max = measure(u, exact, vt.Linfty_norm, quadrature=gauss)
+    assert gauss_max < 0.7
+    overridden = s.errornorms(exact, u, names, quadrature=gauss)
+    assert overridden == pytest.approx(
+        dict(expected, Linfty=gauss_max), abs=2e-14,
+    )
+
+
+def test_full_h1_accepts_signed_weights_when_only_the_combined_integral_is_positive():
+    u = square_field()
+    rule = s.Quadrature([[0., 0.5], [1., 0.5]], [3., -1.])
+    expected = independent_norms(u, Linear(), ["H1", "Linfty"], quadrature=rule)
+    assert expected == pytest.approx({"H1": 1., "Linfty": 1.}, abs=2e-14)
+    assert s.errornorms(Linear(), u, expected, quadrature=rule) == pytest.approx(expected, abs=2e-14)
+    with pytest.raises(ValueError, match="cellwise error norms"):
+        s.errornorms(Linear(), u, ["H1", "L2"], quadrature=rule)
+
+
+def test_global_wrappers_validate_arguments_before_visiting_cells(monkeypatch):
+    u = square_field()
+
+    def fail(_):
+        pytest.fail("invalid inputs should be rejected before the callback")
+
+    def forbid_snapshot():
+        pytest.fail("invalid norm requests should be rejected before taking a snapshot")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(u, "snapshot", forbid_snapshot)
+        for names, message in [
+            ([], "At least one error norm"),
+            (["L2", "L2"], "Repeated error norm"),
+            (["H1", "L2_norm"], "Expected an error norm name"),
+            (["Linfty", []], "Expected an error norm name"),
+            ("L2", "iterable of error norm names"),
+        ]:
+            with pytest.raises(ValueError, match=message):
+                s.errornorms(fail, u, names)
+        with pytest.raises(ValueError, match="Expected an error norm name"):
+            s.errornorm(fail, u, vt.L2_norm)
+
+    with pytest.raises(ValueError, match="lie in the reference cell"):
+        s.errornorms(fail, u, ["H1", "Linfty"], quadrature=s.Quadrature([[1.1, 0.5]], [1.]))
+    with pytest.raises(RuntimeError, match="being edited"), u.edit():
+        s.errornorm(fail, u, "L2")
+    with pytest.raises(ValueError, match="expects dimensions"):
+        s.errornorm(fail, u, "L2", mapping=d.Dimensions(1).MappingQ1())
+    with pytest.raises(NotImplementedError, match="unavailable for dimensions"):
+        d.Dimensions(3).errornorm(fail, None, "L2")
+    triangles = s.Triangulation()
+    s.GridGenerator.subdivided_hyper_rectangle_with_simplices(
+        triangles, [1, 1], (0., 0.), (1., 1.),
+    )
+    triangle_field = s.Function(s.FunctionSpace(triangles, "Lagrange", 1))
+    with pytest.raises(NotImplementedError, match="scalar Q1 or Q2"):
+        s.errornorm(fail, triangle_field, "Linfty")
+
+
+@pytest.mark.parametrize("change", ["triangulation", "DoF layout"])
+def test_global_wrappers_stop_after_callback_changes_layout(change):
+    u = square_field(adaptive=True)
+    space = u.function_space
+    calls = []
+
+    def exact(points):
+        calls.append(len(points))
+        if change == "triangulation":
+            space.triangulation.refine_global(1)
+        else:
+            space.dof_handler.distribute_dofs(space.finite_element)
+        return np.zeros(len(points))
+
+    with pytest.raises(ValueError, match=f"{change} changed"):
+        s.errornorms(s.vectorized(exact), u, ["L2", "Linfty"])
+    assert calls == [4]
