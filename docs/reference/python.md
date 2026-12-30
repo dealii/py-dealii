@@ -1040,8 +1040,8 @@ Start from the original matrix and RHS to apply different boundary data.
 ## Solves and reports
 
 ```text wrap
-d.solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, **solver_options)
-d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials, algebraic_residual_norm=None, monitored_residual_norm=None, free_residual_norm=None, residual_tolerance=None)
+d.solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options)
+d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials, algebraic_residual_norm=None, monitored_residual_norm=None, free_residual_norm=None, residual_tolerance=None, initial_algebraic_residual_norm=None)
 d.LinearSolveError(message, report)
 ```
 
@@ -1062,10 +1062,12 @@ a zero starting vector, a 1000-iteration limit and a residual target of
 `max(1e-14, 1e-12 * ||rhs||₂)`.
 
 Select `backend="cg"` for a symmetric positive definite assembled matrix.
-CG starts from zero and accepts `max_iterations=1000`, `rtol=1e-6` and
+CG starts from zero when `initial_guess` is omitted, even if `u` already
+contains values. It accepts `max_iterations=1000`, `rtol=1e-6` and
 `atol=0.0`. The absolute stopping target is `max(atol, rtol * ||rhs||₂)`
-using the lifted, assembled right-hand side. With zero assembled RHS,
-CG converges at iteration zero and still distributes the constraints.
+using the lifted, assembled right-hand side for either start. A starting
+vector that already meets the target takes zero steps. With zero assembled
+RHS and a nonzero starting residual, `atol` determines the target.
 Use `preconditioner="ssor"` with `omega=1.2` (the CG defaults), or
 `preconditioner="identity"`. SSOR requires `0 < omega < 2` and identity
 rejects `omega`. Tolerances must be finite and nonnegative. UMFPACK and
@@ -1080,6 +1082,23 @@ system = d.assemble_system(a, L, bcs)
 from_system = d.solve(system, u, **options)
 from_equation = d.solve(a == L, u, bcs, **options)
 ```
+
+Pass `initial_guess="current"` on either linear CG call to start from a
+snapshot of `u`. For example, after
+`u = transfer.interpolate(V, bcs=bcs)` on the adapted mesh, solve its
+assembled system with `d.solve(system, u, initial_guess="current", **options)`.
+The free entries come from the snapshot. Each eliminated slot starts at
+`rhs[i] / A[i, i]`, the value prescribed by its diagonal equation in the
+assembled system. Its physical value can depend on other DoFs, and the
+assembled RHS already includes the inhomogeneous lifting. The solver
+reconstructs the physical field once after successful convergence and
+commits it to the same `u`.
+
+The explicit policy requires a compatible, current field with finite values
+and no active edit. Any other explicit value of `initial_guess` is an argument
+error. UMFPACK, GMRES and nonlinear solves require the keyword to be omitted.
+Invalid input or a failed linear solve leaves the field and its revision
+unchanged.
 
 CG checks for finite symmetric entries (allowing assembly roundoff),
 positive diagonal entries and positive curvature along the search directions.
@@ -1097,7 +1116,9 @@ A successful standalone linear call reports one `linear_solves` and
 final step recorded by deal.II's `SolverControl`, and
 `monitored_residual_norm` is the final norm used by that controller.
 UMFPACK reports one direct solve and leaves the monitored norm and target
-unset. `algebraic_residual_norm` is the recomputed norm of `b - A x`
+unset. For CG, `initial_algebraic_residual_norm` is the norm of
+`b - A x₀` before the first step, using the algebraic starting vector
+for either policy. `algebraic_residual_norm` is the recomputed norm of `b - A x`
 before constraint reconstruction. It is also the single entry in the
 linear `residual_history`. `free_residual_norm` is the norm on the free
 rows after reconstructing the field. CG checks both recomputed norms

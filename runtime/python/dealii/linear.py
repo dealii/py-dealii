@@ -21,7 +21,12 @@ class LinearSolveError(RuntimeError):
         self.report = report
 
 
-_UNSET = object()
+class _Unset:
+    def __repr__(self):
+        return "..."
+
+
+_UNSET = _Unset()
 
 
 def _cg_options(*, preconditioner="ssor", omega=_UNSET, rtol=1e-6, atol=0.0,
@@ -48,9 +53,14 @@ def _cg_options(*, preconditioner="ssor", omega=_UNSET, rtol=1e-6, atol=0.0,
                 rtol=float(rtol), atol=float(atol), max_iterations=int(max_iterations))
 
 
-def _linear_options(backend, options):
+def _linear_options(backend, initial_guess, options):
     if not isinstance(backend, str):
         raise TypeError("A linear solver backend must be a string")
+    if initial_guess is not _UNSET:
+        if not isinstance(initial_guess, str) or initial_guess != "current":
+            raise ValueError("initial_guess must be 'current' when specified")
+        if backend != "cg":
+            raise TypeError("initial_guess requires backend='cg' on a linear system")
     if backend == "cg":
         return _cg_options(**options)
     if backend not in ("umfpack", "gmres"):
@@ -62,12 +72,14 @@ def _linear_options(backend, options):
 
 
 def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack",
-          cache_dir=None, compiler="c++", J=None, **solver_options):
+          cache_dir=None, compiler="c++", J=None, initial_guess=_UNSET, **solver_options):
     """Solve an assembled system, a linear equation, or a nonlinear residual.
 
     For CG on a symmetric positive definite system, both linear entry points
     accept preconditioner ("ssor" or "identity"), omega (SSOR only), rtol,
     atol and max_iterations. The stopping target is max(atol, rtol * ||b||).
+    CG starts from zero by default. Pass initial_guess="current" to use a
+    snapshot of u, with its constrained entries converted to algebraic values.
     The default backend is UMFPACK. Explicit GMRES retains its fixed controls.
 
     Pass geometry, quadrature and boundary conditions when assembling the
@@ -89,7 +101,7 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
             raise TypeError("Pass boundary conditions, mapping and quadrature when assembling the system")
         if cache_dir is not None or compiler != "c++" or J is not None:
             raise TypeError("Compilation and Newton options require a UFL equation")
-        options = _linear_options(backend, solver_options)
+        options = _linear_options(backend, initial_guess, solver_options)
         system = equation
         space = u.function_space
         space.validate_layout()
@@ -104,6 +116,8 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
             raise TypeError("Expected a UFL equation or an AssembledSystem")
         a, L = equation.lhs, equation.rhs
         if isinstance(a, ufl.Form) and isinstance(L, (int, float)) and L == 0:
+            if initial_guess is not _UNSET:
+                raise TypeError("initial_guess requires backend='cg' on a linear system")
             pair = _current_dimensions()
             if pair != _DEFAULT_PAIR:
                 raise NotImplementedError(f"nonlinear solve is unavailable for dimensions {pair}")
@@ -115,7 +129,7 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
             )
         if J is not None:
             raise TypeError("J requires a residual equation R == 0")
-        options = _linear_options(backend, solver_options)
+        options = _linear_options(backend, initial_guess, solver_options)
         if not isinstance(a, ufl.Form) or not isinstance(L, ufl.Form):
             raise ValueError("This solver expects a bilinear form equal to a linear form")
         if len(a.arguments()) != 2 or len(L.arguments()) != 1:
@@ -124,11 +138,16 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
                for arg in (*a.arguments(), *L.arguments())):
             raise ValueError("All form arguments must use the solution function's space")
 
+        system = None
+
+    initial_field = None if initial_guess is _UNSET else u.snapshot()[1].tolist()
+    if system is None:
         system = assemble_system(
             a, L, bcs, mapping=mapping, quadrature=quadrature, cache_dir=cache_dir, compiler=compiler,
         )
     status, values, diagnostics, message = _native()._solve_serial_report(
-        system.matrix, system.rhs.tolist(), system.constraints, backend, **options,
+        system.matrix, system.rhs.tolist(), system.constraints, backend,
+        initial_field=initial_field, **options,
     )
     converged = status == "solved"
     residual = diagnostics["algebraic_residual_norm"]

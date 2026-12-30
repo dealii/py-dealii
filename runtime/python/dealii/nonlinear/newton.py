@@ -31,6 +31,7 @@ class SolveReport:
     monitored_residual_norm: float | None = None
     free_residual_norm: float | None = None
     residual_tolerance: float | None = None
+    initial_algebraic_residual_norm: float | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "residual_history", tuple(float(v) for v in self.residual_history))

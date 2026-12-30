@@ -55,6 +55,7 @@ namespace py_dealii::linear
     std::optional<double> monitored_residual_norm;
     std::optional<double> free_residual_norm;
     std::optional<double> residual_tolerance;
+    std::optional<double> initial_algebraic_residual_norm;
   };
 
   class LinearSolveError : public std::runtime_error
@@ -126,11 +127,16 @@ namespace py_dealii::linear
     struct CheckedCGMatrix
     {
       const dealii::SparseMatrix<double> &matrix;
+      const dealii::Vector<double>       &iterate;
 
       void
       vmult(dealii::Vector<double> &dst, const dealii::Vector<double> &src) const
       {
         matrix.vmult(dst, src);
+        // SolverCG also multiplies the iterate to form the initial residual.
+        // Only matrix products with search directions require positive curvature.
+        if (&src == &iterate)
+          return;
         const double curvature = src * dst;
         if (!std::isfinite(curvature) || curvature <= 0)
           throw NonPositiveCurvature();
@@ -148,7 +154,8 @@ namespace py_dealii::linear
                const dealii::Vector<double>            &rhs,
                const dealii::AffineConstraints<double> &constraints,
                const SerialSolveOptions                &options,
-               dealii::Vector<double>                  &solution)
+               dealii::Vector<double>                  &solution,
+               const dealii::Vector<double>            *initial_field = nullptr)
   {
     const bool cg = options.backend == "cg";
     const bool gmres = options.backend == "gmres";
@@ -157,10 +164,17 @@ namespace py_dealii::linear
         "Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.");
     if (!cg && options.cg)
       throw std::invalid_argument("CG controls require backend='cg'");
+    if (!cg && initial_field)
+      throw std::invalid_argument("An initial field requires backend='cg'");
     if (matrix.m() == 0 || matrix.m() != matrix.n() || matrix.m() != rhs.size())
       throw std::invalid_argument("Expected a nonempty square matrix and matching RHS");
     if (!constraints.is_closed())
       throw std::invalid_argument("The system constraints must be closed");
+    if (initial_field &&
+        (initial_field->size() != rhs.size() ||
+         !std::all_of(initial_field->begin(), initial_field->end(),
+                      [](const double value) { return std::isfinite(value); })))
+      throw std::invalid_argument("The current Function must have matching, finite values");
 
     LinearSolveReport report;
     const auto cg_options = options.cg.value_or(CGOptions{});
@@ -180,6 +194,7 @@ namespace py_dealii::linear
                                        report);
               }
             detail::check_cg_matrix(matrix, report);
+            report.initial_algebraic_residual_norm = rhs_norm;
           }
         else
           report.residual_tolerance = std::max(1e-14, 1e-12 * rhs_norm);
@@ -187,8 +202,25 @@ namespace py_dealii::linear
                         false, false);
       }
 
-    // Work privately from a zero guess, independent of the caller's vector.
+    // Work privately until the reconstructed result has passed all checks.
     dealii::Vector<double> candidate(rhs.size()), residual(rhs.size());
+    if (initial_field)
+      {
+        candidate = *initial_field;
+        // Joint constrained assembly has already lifted the free RHS. Each
+        // eliminated slot solves its own diagonal placeholder equation.
+        for (const auto &line : constraints.get_lines())
+          candidate[line.index] = rhs[line.index] / matrix.diag_element(line.index);
+        matrix.vmult(residual, candidate);
+        residual.sadd(-1., 1., rhs);
+        const double value = residual.l2_norm();
+        if (!std::isfinite(value))
+          {
+            report.termination = LinearTermination::non_finite_result;
+            throw LinearSolveError("CG requires a finite initial algebraic residual", report);
+          }
+        report.initial_algebraic_residual_norm = value;
+      }
     const auto record_monitor = [&]() {
       if (control && control->last_step() != dealii::numbers::invalid_unsigned_int)
         {
@@ -209,7 +241,7 @@ namespace py_dealii::linear
         if (cg)
           {
             using Matrix = dealii::SparseMatrix<double>;
-            const detail::CheckedCGMatrix checked{matrix};
+            const detail::CheckedCGMatrix checked{matrix, candidate};
             dealii::SolverCG<dealii::Vector<double>> solver(*control);
             if (cg_options.preconditioner == "ssor")
               {

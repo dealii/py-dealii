@@ -472,7 +472,8 @@ namespace py_dealii::detail
     run_serial(const SparseOperator &matrix,
                const std::vector<double> &rhs,
                const SystemConstraints &constraints,
-               const linear::SerialSolveOptions &options)
+               const linear::SerialSolveOptions &options,
+               const std::optional<std::vector<double>> &initial_field = std::nullopt)
     {
       matrix.validate_layout(*constraints.layout);
       constraints.validate();
@@ -480,11 +481,14 @@ namespace py_dealii::detail
         throw std::invalid_argument("the constraints and matrix sizes differ");
       Vector solution;
       const auto native_rhs = to_native(rhs, matrix.entries.m());
+      const auto native_initial = initial_field ?
+        std::optional<Vector>(to_native(*initial_field, matrix.entries.m())) : std::nullopt;
       try
         {
           const auto report = linear::solve_serial(matrix.entries, native_rhs,
                                                    constraints.constraints,
-                                                   options, solution);
+                                                   options, solution,
+                                                   native_initial ? &*native_initial : nullptr);
           return {report, to_list(solution), ""};
         }
       catch (const linear::LinearSolveError &error)
@@ -513,18 +517,20 @@ namespace py_dealii::detail
                            const std::optional<double> omega,
                            const double rtol,
                            const double atol,
-                           const unsigned int max_iterations)
+                           const unsigned int max_iterations,
+                           const std::optional<std::vector<double>> &initial_field)
     {
       linear::SerialSolveOptions options{backend};
       if (backend == "cg")
         options.cg = linear::CGOptions{preconditioner, omega, rtol, atol, max_iterations};
-      auto [report, values, message] = run_serial(matrix, rhs, constraints, options);
+      auto [report, values, message] = run_serial(matrix, rhs, constraints, options, initial_field);
       nb::dict diagnostics;
       diagnostics["iterations"] = report.iterations;
       diagnostics["algebraic_residual_norm"] = nb::cast(report.residual_norm);
       diagnostics["monitored_residual_norm"] = nb::cast(report.monitored_residual_norm);
       diagnostics["free_residual_norm"] = nb::cast(report.free_residual_norm);
       diagnostics["residual_tolerance"] = nb::cast(report.residual_tolerance);
+      diagnostics["initial_algebraic_residual_norm"] = nb::cast(report.initial_algebraic_residual_norm);
       return std::make_tuple(termination_name(report.termination), std::move(values),
                              std::move(diagnostics), std::move(message));
     }
@@ -625,7 +631,7 @@ namespace py_dealii::detail
       module.def("_solve_serial_report", &solve_assembled_report, "matrix"_a, "rhs"_a,
                  "constraints"_a, "backend"_a, "preconditioner"_a = "ssor",
                  "omega"_a.none() = nb::none(), "rtol"_a = 1e-6, "atol"_a = 0.0,
-                 "max_iterations"_a = 1000);
+                 "max_iterations"_a = 1000, "initial_field"_a.none() = nb::none());
       if constexpr (dim == 2 && spacedim == 2)
         {
           using LocalCellAssembly = LocalCellEvaluator<KernelForm>;

@@ -96,8 +96,11 @@ corrections. Explicit GMRES retains zero initial guess, identity
 preconditioning, 1000 iterations and the target
 `max(1e-14, 1e-12 * ||rhs||₂)`. For a symmetric positive definite linear
 system, select `backend="cg"` with identity or SSOR preconditioning.
-CG starts from zero and uses the target `max(atol, rtol * ||rhs||₂)`
-on the lifted algebraic system. Recompute the algebraic residual before
+CG uses the target `max(atol, rtol * ||rhs||₂)` on the lifted algebraic
+system. It starts from zero by default. With `initial_guess="current"`,
+it keeps the free values of the destination field and solves each
+eliminated slot's diagonal equation to initialize that slot. Report the
+initial algebraic residual for either start. Recompute the algebraic residual before
 distributing constraints and measure the free residual after distribution.
 Only publish the reconstructed field after the solve and finite-value
 checks succeed. Missing UMFPACK and numerical failures raise
