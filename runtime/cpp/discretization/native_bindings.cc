@@ -1,5 +1,6 @@
 #include "dof_support_points.h"
 #include "native_types.h"
+#include "dof_cell_bindings.h"
 #include "triangulation_cell_bindings.h"
 #include "assembly/evaluation_error.h"
 #include "grid_out.h"
@@ -109,13 +110,15 @@ NB_MODULE(_native, module)
       return std::make_unique<SystemElement>(base, multiplicity);
     }), nb::arg("base_element"), nb::arg("multiplicity"));
 
-  nb::class_<DofLayout>(module, "DoFHandler")
+  auto handler = nb::class_<DofLayout>(module, "DoFHandler");
+  handler
     .def(nb::init<std::shared_ptr<Mesh>>(), nb::arg("triangulation"))
     .def_prop_ro("triangulation", &DofLayout::triangulation)
     .def_prop_ro("finite_element", &DofLayout::finite_element)
     .def_prop_ro("layout_generation", &DofLayout::layout_generation)
     .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
     .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
+  py_dealii::register_dof_cells(module, handler);
   py_dealii::register_dof_support_points(module);
   nb::exception<py_dealii::assembly::PointwiseEvaluationError>(
     module, "KernelDomainError", PyExc_RuntimeError);

@@ -37,6 +37,7 @@ namespace py_dealii
     TriangulationCell(std::shared_ptr<Mesh> owner,
                       const NativeTriangulation::cell_iterator &cell,
                       std::uint64_t generation);
+    virtual ~TriangulationCell() = default;
 
     const NativeTriangulation::cell_iterator &native() const;
     std::string id() const;
@@ -63,6 +64,9 @@ namespace py_dealii
     void clear_refine_flag() const;
     void set_coarsen_flag() const;
     void clear_coarsen_flag() const;
+
+  protected:
+    virtual void validate_layout() const {}
 
   private:
     const NativeTriangulation::cell_iterator &active_cell() const;

@@ -219,6 +219,14 @@ class DoFHandler:
     def n_dofs(self):
         return self._handle.n_dofs()
 
+    def active_cells(self):
+        """Return a restartable traversal of active cells in the current layout."""
+        return self._handle.active_cells()
+
+    def cells(self):
+        """Return a restartable traversal of cells, including inactive parents."""
+        return self._handle.cells()
+
 
 def _scalar_element(cell, family, degree):
     expected = "P" if cell == ufl.triangle else "Q"
@@ -291,6 +299,11 @@ class FunctionSpace(ufl.FunctionSpace):
         self.validate_layout()
         return self._n_dofs
 
+    def active_cells(self):
+        """Return the DoF handler's active cells for this space's current layout."""
+        self.validate_layout()
+        return self.dof_handler.active_cells()
+
     def validate_layout(self):
         """Reject reads and writes after native refinement or DoF redistribution."""
         if self.triangulation.generation != self._triangulation_generation:
@@ -353,6 +366,17 @@ class Function(ufl.Coefficient):
             if self._editing:
                 raise RuntimeError("The coefficient is being edited")
             return self._generation, self._values.copy()
+
+    def _gather_dof_values(self, native_handler, indices):
+        """Read only the requested DoFs under the field's edit lock."""
+        with self._lock:
+            space = self.function_space
+            space.validate_layout()
+            if space.dof_handler._handle is not native_handler:
+                raise ValueError("The function and cell belong to different DoF handlers")
+            if self._editing:
+                raise RuntimeError("The coefficient is being edited")
+            return self._values[indices]
 
     def assign(self, source):
         """Copy values from a field in the same space or from a real array."""
