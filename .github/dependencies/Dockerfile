@@ -8,7 +8,9 @@ LABEL org.opencontainers.image.source="https://github.com/dealii/py-dealii" \
       org.opencontainers.image.base.name="${BASE_IMAGE}"
 
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends ccache libosmesa6 && \
+RUN gmsh_version=$(dpkg-query -W -f='${Version}' libgmsh-dev) && \
+    apt-get update && apt-get install -y --no-install-recommends \
+      ccache libosmesa6 "python3-gmsh=${gmsh_version}" && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
 COPY requirements.lock /opt/py-dealii/requirements.lock
@@ -25,4 +27,7 @@ ENV PATH="${VIRTUAL_ENV}/bin:/usr/lib/ccache:${PATH}"
 RUN mkdir -p "$CCACHE_DIR" && \
     uv venv --python /usr/bin/python3 "$VIRTUAL_ENV" && \
     uv pip sync --no-cache --only-binary=:all: /opt/py-dealii/requirements.lock && \
-    python -c "import pathlib, site, sys; pathlib.Path(site.getsitepackages()[0], 'dealii.pth').write_text('/usr/local/lib/python%d.%d/site-packages\\n' % sys.version_info[:2])"
+    python -c "import pathlib, site, sys; pathlib.Path(site.getsitepackages()[0], 'dealii.pth').write_text('/usr/local/lib/python%d.%d/site-packages\\n' % sys.version_info[:2])" && \
+    test -r /usr/lib/python3/dist-packages/gmsh.py && \
+    ln -s /usr/lib/python3/dist-packages/gmsh.py \
+      "$(python -c 'import site; print(site.getsitepackages()[0])')/gmsh.py"
