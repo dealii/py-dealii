@@ -111,9 +111,9 @@ def test_default_dimensions_context_and_unavailable_pairs(tria):
     assert tria.n_active_cells() == 5
 
     surface = d.Dimensions(2, 3)
-    with pytest.raises(NotImplementedError, match="GridGenerator.hyper_shell"):
+    with pytest.raises(ValueError, match=r"GridGenerator.hyper_shell expects dimensions \(2, 3\)"):
         surface.GridGenerator.hyper_shell(tria, [1., 0., 0.], 0.5, 1.0, 5)
-    with pytest.raises(NotImplementedError, match="GridGenerator.hyper_cube"):
+    with pytest.raises(ValueError, match=r"GridGenerator.hyper_cube expects dimensions \(2, 3\)"):
         surface.GridGenerator.hyper_cube(tria)
 
 
@@ -126,4 +126,9 @@ def test_generator_checks_target_dimensions_before_population(tria):
         d.GridGenerator.hyper_shell(embedded, [1., 0., 0.], 0.5, 1.0, 5)
     with pytest.raises(ValueError, match=r"GridGenerator.hyper_cube expects dimensions \(2, 2\)"):
         d.GridGenerator.hyper_cube(embedded)
+    surface = d.Dimensions(2, 3)
+    with pytest.raises(NotImplementedError, match="GridGenerator.hyper_shell"):
+        surface.GridGenerator.hyper_shell(embedded, [1., 0., 0.], 0.5, 1.0, 5)
+    with pytest.raises(NotImplementedError, match="GridGenerator.hyper_cube"):
+        surface.GridGenerator.hyper_cube(embedded)
     assert embedded.n_active_cells() == 0 and embedded.generation == 0
