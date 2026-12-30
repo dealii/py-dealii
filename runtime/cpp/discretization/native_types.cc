@@ -96,6 +96,19 @@ namespace py_dealii
   }
 
   void
+  Mesh::hyper_ball(const std::array<double, 2> &center, const double radius)
+  {
+    if (triangulation.n_cells() != 0)
+      throw std::invalid_argument("the triangulation must be empty");
+    if (!std::isfinite(center[0]) || !std::isfinite(center[1]) ||
+        !std::isfinite(radius) || radius <= 0)
+      throw std::invalid_argument("the disk needs a finite center and positive finite radius");
+    ++mesh_generation;
+    dealii::GridGenerator::hyper_ball(
+      triangulation, dealii::Point<2>(center[0], center[1]), radius);
+  }
+
+  void
   Mesh::refine_global(const unsigned int steps)
   {
     if (triangulation.n_cells() == 0)
@@ -103,8 +116,57 @@ namespace py_dealii
     if (steps != 0)
       {
         ++mesh_generation;
+        note_flags_change();
         triangulation.refine_global(steps);
       }
+  }
+
+  void
+  Mesh::validate_local_adaptation() const
+  {
+    if (triangulation.n_cells() == 0)
+      throw std::invalid_argument("the triangulation must contain cells");
+    if (!native_reference_cell().is_hyper_cube())
+      throw std::invalid_argument("local adaptation requires quadrilateral cells");
+  }
+
+  bool
+  Mesh::prepare_coarsening_and_refinement()
+  {
+    validate_local_adaptation();
+    try
+      {
+        const bool changed = triangulation.prepare_coarsening_and_refinement();
+        if (changed)
+          note_flags_change();
+        return changed;
+      }
+    catch (...)
+      {
+        note_flags_change();
+        throw;
+      }
+  }
+
+  void
+  Mesh::execute_coarsening_and_refinement()
+  {
+    validate_local_adaptation();
+    ++mesh_generation;
+    note_flags_change();
+    triangulation.execute_coarsening_and_refinement();
+  }
+
+  void
+  Mesh::note_flags_change()
+  {
+    ++flags_generation;
+  }
+
+  std::uint64_t
+  Mesh::marking_generation() const
+  {
+    return flags_generation;
   }
 
   const dealii::Triangulation<2> &

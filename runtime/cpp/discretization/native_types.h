@@ -36,6 +36,9 @@ namespace py_dealii
       const std::array<double, 2> &p2,
       bool colorize);
 
+    void
+    hyper_ball(const std::array<double, 2> &center, double radius);
+
     dealii::ReferenceCell<2>
     native_reference_cell() const;
 
@@ -47,6 +50,19 @@ namespace py_dealii
 
     void
     refine_global(unsigned int steps);
+
+    bool
+    prepare_coarsening_and_refinement();
+
+    void
+    execute_coarsening_and_refinement();
+
+    // Flag changes invalidate prepared transfer data without invalidating cells.
+    void
+    note_flags_change();
+
+    std::uint64_t
+    marking_generation() const;
 
     // All topology changes go through this wrapper and advance generation().
     const dealii::Triangulation<2> &
@@ -60,6 +76,9 @@ namespace py_dealii
 
   private:
     void
+    validate_local_adaptation() const;
+
+    void
     generate_rectangle(const std::vector<unsigned int> &repetitions,
                        const std::array<double, 2> &p1,
                        const std::array<double, 2> &p2,
@@ -68,6 +87,7 @@ namespace py_dealii
 
     dealii::Triangulation<2> triangulation;
     std::uint64_t mesh_generation = 0;
+    std::uint64_t flags_generation = 0;
   };
 
   class DofLayout
