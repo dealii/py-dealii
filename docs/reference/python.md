@@ -539,11 +539,12 @@ Use a distributed serial scalar Q1/Q2 or triangular P1/P2 handler. Pass a
 finite real number, a scalar coordinate UFL expression such as
 `ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(dh.triangulation)`, or a
 discrete `Function` whose space uses that exact handler, element and current
-layout. The default mapping comes from
+layout. Scalar [spatial callbacks](#spatial-functions) are also accepted.
+The default mapping comes from
 `dh.triangulation.get_default_mapping()`. Pass a
-compatible `mapping=` to override it for one call. The same operation is
-available through `d.Dimensions(2).VectorTools` and
-`d.Dimensions(3).VectorTools` for their supported scalar spaces.
+compatible `mapping=` to override it for one call. The `VectorTools`
+namespace is available for supported scalar spaces in the native dimension
+contexts, including embedded surfaces in `d.Dimensions(2, 3)`.
 
 The three-argument call returns a read-only snapshot keyed by global DoF
 index. It supports `len(values)`, iteration, `values[index]` and `dict(values)`. Pass one
@@ -558,7 +559,10 @@ form returns `None` and supports serial scalar Q1/Q2 in two dimensions.
 Use this snapshot to inspect prescribed values or when eliminating boundary
 DoFs explicitly. Use `DirichletBC` for assembly and solves that prepare
 constraints, including full-boundary selection and hanging-node relations.
-Both APIs sample scalar expressions at the same mapped support points.
+Both APIs sample scalar expressions and callbacks at the same mapped support
+points in global DoF order. A point callback receives one call per selected
+DoF. A vectorized callback or overridden `SpatialFunction.value_list`
+receives the whole selection in one call, including on a single-point trace.
 For a `Function`, they gather its selected global DoF values directly.
 See [constraints and assembly](#quadrature-constraints-and-assembly) for the
 supported expression subset and how updates to a `Function` are captured.
@@ -994,6 +998,22 @@ the same size. The condition retains the Function. Each new interpolation
 or constraint preparation captures its current values, including assignments
 since the previous call. Earlier traces and assembled systems retain their
 captured values and their usual layout validity checks.
+
+For Python data, pass a point callback, a `SpatialFunction` instance or a
+`vectorized` adapter as the scalar value. Each call to boundary interpolation
+or constraint preparation evaluates this object on the selected mapped
+support points. The callbacks receive read-only coordinate snapshots and
+the output must contain a finite real scalar per point. Incorrect shapes
+or nonfinite values raise `ValueError`. Unsupported dtypes raise `TypeError`.
+An exception from the callback keeps its original type and gains a note
+identifying the boundary selection. If user code changes the triangulation
+or DoF numbering during evaluation, the operation raises `ValueError`
+before returning boundary data or a constraint object.
+
+The `DirichletBC` retains the callback. A new constraint preparation
+observes its current state. Prepared constraints and systems retain the
+values computed during their own preparation and retain their usual layout
+validity checks.
 
 ## Local UFL assembly
 

@@ -62,6 +62,24 @@ namespace py_dealii::assembly
   }
 
   template <int dim, int spacedim>
+  std::map<dealii::types::global_dof_index, std::array<double, spacedim>>
+  scalar_boundary_dof_points(const DofLayoutHandle<dim, spacedim> &layout,
+                             const std::optional<dealii::types::boundary_id> boundary,
+                             const dealii::Mapping<dim, spacedim> &mapping)
+  {
+    const auto &dofs = boundary_interpolation_dofs(layout, mapping);
+    std::map<dealii::types::global_dof_index, std::array<double, spacedim>> coordinates;
+    for (const auto &[index, point] : scalar_boundary_support_points(dofs, mapping, boundary))
+      {
+        std::array<double, spacedim> position;
+        for (unsigned int axis = 0; axis < spacedim; ++axis)
+          position[axis] = point[axis];
+        coordinates.emplace_hint(coordinates.end(), index, position);
+      }
+    return coordinates;
+  }
+
+  template <int dim, int spacedim>
   void
   register_boundary_values(nanobind::module_ &module)
   {
@@ -70,6 +88,8 @@ namespace py_dealii::assembly
     using Mapping = dealii::Mapping<dim, spacedim>;
 
     module.def("_scalar_boundary_dof_indices", &scalar_boundary_dof_indices<dim, spacedim>,
+               nb::arg("layout"), nb::arg("boundary_id").none(), nb::arg("mapping"));
+    module.def("_scalar_boundary_dof_points", &scalar_boundary_dof_points<dim, spacedim>,
                nb::arg("layout"), nb::arg("boundary_id").none(), nb::arg("mapping"));
     module.def("_interpolate_constant_boundary_values",
                [](const Layout &layout, const dealii::types::boundary_id boundary,

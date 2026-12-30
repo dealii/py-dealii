@@ -1,5 +1,6 @@
 """Public serial assembly on two-dimensional Lagrange spaces."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
 import math
@@ -13,6 +14,7 @@ from ufl.core.expr import Expr
 
 from dealii_ufl.forms import FormLoweringError
 
+from ._boundary_callback import evaluate_boundary_callback
 from ._boundary_expression import CoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
 from .binding import BoundForm, bind_form
@@ -20,14 +22,15 @@ from .dimensions import _check_dimensions
 from .model import Function, FunctionSpace
 from .model.objects import _Domain, _native
 from .quadrature import QGauss
+from .spatial_function import _SpatialFunction, _is_spatial_callback
 
 
 @dataclass(frozen=True)
 class DirichletBC:
-    """Prescribe constants, scalar coordinate expressions or a same-space Function."""
+    """Prescribe constants, coordinate expressions, Functions or spatial callbacks."""
 
     space: FunctionSpace
-    value: float | tuple[float, ...] | Expr
+    value: float | tuple[float, ...] | Expr | Callable | _SpatialFunction
     boundary: int | str
     _expression: CoordinateBoundaryValue | None = field(
         init=False, default=None, repr=False, compare=False,
@@ -43,9 +46,17 @@ class DirichletBC:
                 raise ValueError("The boundary Function must use the exact DirichletBC space")
             if shape:
                 raise ValueError("A boundary Function requires a scalar nodal space")
-        elif shape:
-            if isinstance(self.value, Expr):
+        elif isinstance(self.value, Expr):
+            if shape:
                 raise ValueError("Vector DirichletBC expects one finite value per component")
+            object.__setattr__(self, "_expression", CoordinateBoundaryValue(
+                self.value, self.space.ufl_domain(),
+            ))
+        elif _is_spatial_callback(self.value):
+            if shape:
+                raise ValueError("A boundary callback requires a scalar nodal space")
+            _check_dimensions("DirichletBC", self.value)
+        elif shape:
             try:
                 values = tuple(self.value)
             except TypeError:
@@ -55,10 +66,6 @@ class DirichletBC:
             ):
                 raise ValueError("Vector DirichletBC expects one finite value per component")
             object.__setattr__(self, "value", tuple(float(value) for value in values))
-        elif isinstance(self.value, Expr):
-            object.__setattr__(self, "_expression", CoordinateBoundaryValue(
-                self.value, self.space.ufl_domain(),
-            ))
         else:
             if not isinstance(self.value, Real) or not math.isfinite(self.value):
                 raise ValueError("DirichletBC expects a finite real value")
@@ -303,6 +310,7 @@ def _boundary_values(space, bcs, mapping):
     space.validate_layout()
     conditions = []
     discrete_conditions = {}
+    callback_conditions = []
     for bc in bcs:
         if not isinstance(bc, DirichletBC) or bc.space.dof_handler is not space.dof_handler:
             raise ValueError("Boundary conditions must use the system's DoF handler")
@@ -313,12 +321,18 @@ def _boundary_values(space, bcs, mapping):
             if bc.space is not space:
                 raise ValueError("The boundary Function must use the exact system space")
             discrete_conditions.setdefault(value, []).append((len(conditions), boundary))
+        elif bc._expression is None and _is_spatial_callback(value):
+            callback_conditions.append((len(conditions), boundary, value))
         conditions.append((boundary, value))
     for source, entries in discrete_conditions.items():
         positions, boundaries = zip(*entries)
         traces = gather_function_boundary_values(space.dof_handler, boundaries, source, mapping)
         for position, boundary, values in zip(positions, boundaries, traces):
             conditions[position] = (boundary, values)
+    for position, boundary, callback in callback_conditions:
+        values = evaluate_boundary_callback(space.dof_handler, boundary, callback, mapping)
+        space.validate_layout()
+        conditions[position] = (boundary, values)
     return conditions
 
 
