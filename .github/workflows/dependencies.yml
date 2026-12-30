@@ -46,11 +46,9 @@ jobs:
         run: |
           base=$(bash .github/dependencies/release.sh resolve)
           echo "base=$base" >> "$GITHUB_OUTPUT"
-          {
-            echo "Upstream image: `$base`"
-            echo "Output image: `$IMAGE:$IMAGE_TAG`"
-            echo "Python package lock: `$(sha256sum .github/dependencies/requirements.lock | cut -d ' ' -f1)`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          lock=$(sha256sum .github/dependencies/requirements.lock | cut -d ' ' -f1)
+          printf 'Upstream image %s\nOutput image %s:%s\nPython package lock %s\n' \
+            "$base" "$IMAGE" "$IMAGE_TAG" "$lock" | tee -a "$GITHUB_STEP_SUMMARY"
 
   stage:
     needs: resolve
@@ -90,10 +88,14 @@ jobs:
     needs: stage
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       packages: write
     outputs:
       digest: ${{ steps.index.outputs.digest }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Publish the tested digests in one index update
         id: index
         env:
@@ -101,32 +103,7 @@ jobs:
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-          for arch in amd64 arm64; do
-            digest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' \
-              "$IMAGE:$STAGING_TAG-$arch" | jq -er .digest)
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-            layers=$(docker buildx imagetools inspect --raw "$IMAGE@$digest" | jq -er '[.layers[].size] | add')
-            echo "`linux/$arch` `$digest` ($layers compressed layer bytes)" >> "$GITHUB_STEP_SUMMARY"
-            if [[ "$arch" == amd64 ]]; then
-              amd64=$digest
-            else
-              arm64=$digest
-            fi
-          done
-
-          sources=("$IMAGE@$amd64" "$IMAGE@$arm64")
-          annotations=(--annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-                       --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA")
-          docker buildx imagetools create --dry-run "${annotations[@]}" "${sources[@]}" |
-            jq -e --arg amd64 "$amd64" --arg arm64 "$arm64" '
-              [.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort ==
-              [["linux", "amd64", $amd64], ["linux", "arm64", $arm64]]
-            '
-          docker buildx imagetools create "${annotations[@]}" -t "$IMAGE:$IMAGE_TAG" "${sources[@]}"
-          digest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$IMAGE_TAG" | jq -er .digest)
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published index: `$IMAGE:$IMAGE_TAG@$digest`" >> "$GITHUB_STEP_SUMMARY"
+          bash .github/dependencies/publish-index.sh
 
   public:
     name: Verify anonymous pull (${{ matrix.arch }})
@@ -158,4 +135,4 @@ jobs:
           actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$IMAGE_TAG" | jq -er .digest)
           test "$actual" = "$INDEX_DIGEST"
           test "$(docker image inspect "$reference" --format '{{.Os}}/{{.Architecture}}')" = "linux/$ARCH"
-          echo "Anonymous pull verified for `linux/$ARCH` from `$reference`." >> "$GITHUB_STEP_SUMMARY"
+          printf 'Anonymous pull verified for linux/%s from %s.\n' "$ARCH" "$reference" >> "$GITHUB_STEP_SUMMARY"
