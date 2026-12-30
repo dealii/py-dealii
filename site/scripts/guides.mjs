@@ -7,24 +7,11 @@ import { guides } from './manual.mjs'
 import { github, sitePath } from './site-base.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
-const routes = new Map(guides.map(({ source, slug }) => [source, slug]))
+const routes = new Map(guides.map((guide) => [guide.source, guide]))
 
-export function guideContent(source, { section, source: filename }) {
-  const lines = source.replaceAll('\r\n', '\n').split('\n')
-  const start = section ? lines.indexOf('## ' + section) : 0
-  const heading = start >= 0 && lines[start].match(/^#+ (.+)$/)
-  if (!heading) throw new Error(`Guide heading missing in ${filename}`)
-  const nextSection = section && lines.findIndex((line, i) => i > start && /^#{1,2} /.test(line))
-  const end = nextSection > 0 ? nextSection : lines.length
-
-  const body = lines.slice(start + 1, end).join('\n').trim()
-  return { title: heading[1], body }
-}
-
-// GitHub-style display delimiters in existing guides become remark-math blocks.
-export function displayMath(text) {
+function mapOutsideFences(lines, transform) {
   let fence
-  return text.split('\n').map((line) => {
+  return lines.map((line, index) => {
     const match = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
     if (match) {
       const [, marker, tail] = match
@@ -34,8 +21,52 @@ export function displayMath(text) {
       }
       return line
     }
-    return !fence && /^ {0,3}\\[\[\]]\s*$/.test(line) ? '$$' : line
-  }).join('\n')
+    return fence ? line : transform(line, index)
+  })
+}
+
+export function guideContent(source, { section, sections, source: filename }) {
+  const lines = source.replaceAll('\r\n', '\n').split('\n')
+  const headings = []
+  mapOutsideFences(lines, (line, index) => {
+    const heading = line.match(/^(#{1,2}) (.+)$/)
+    if (heading) headings.push({ index, level: heading[1].length, title: heading[2] })
+    return line
+  })
+
+  const range = (i) => lines.slice(headings[i].index + 1, headings[i + 1]?.index)
+  const findSection = (title) => {
+    const index = headings.findIndex((heading) => heading.level === 2 && heading.title === title)
+    if (index < 0) throw new Error(`Guide section "${title}" missing in ${filename}`)
+    return index
+  }
+
+  if (section) {
+    return { title: section, body: range(findSection(section)).join('\n').trim() }
+  }
+  if (headings[0]?.level !== 1 || headings[0].index !== 0) {
+    throw new Error(`Guide heading missing in ${filename}`)
+  }
+  const body = sections
+    ? range(0).concat(...sections.map((title) => [`## ${title}`, ...range(findSection(title))]))
+    : lines.slice(1)
+  return { title: headings[0].title, body: body.join('\n').trim() }
+}
+
+export async function readGuide(guide) {
+  const filename = path.resolve(repository, guide.source)
+  const source = await readFile(filename, 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error
+    throw new Error(`Guide source "${guide.source}" missing for "${guide.slug}"`, { cause: error })
+  })
+  return guideContent(source, guide)
+}
+
+// GitHub-style display delimiters in existing guides become remark-math blocks.
+export function displayMath(text) {
+  return mapOutsideFences(text.split('\n'), (line) =>
+    /^ {0,3}\\[\[\]]\s*$/.test(line) ? '$$' : line
+  ).join('\n')
 }
 
 export function linkFromGuide() {
@@ -59,11 +90,12 @@ export function linkFromGuide() {
       if (node.type === 'image' || /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(target)) return
 
       const suffix = url.slice(relativeURL.length)
-      const route = routes.get(relativePath)
+      const guide = routes.get(relativePath)
       const encoded = relativePath.split(path.sep).map(encodeURIComponent).join('/')
       const repoRoute = statSync(target).isDirectory() ? 'tree' : 'blob'
-      node.url = route
-        ? sitePath(`${route}/`) + suffix
+      const top = guide?.section?.toLowerCase().replaceAll(' ', '-')
+      node.url = guide
+        ? sitePath(`${guide.slug}/`) + (top && suffix === '#' + top ? '' : suffix)
         : `${github}/${repoRoute}/main/${encoded}${suffix}`
     })
   }
@@ -79,8 +111,7 @@ export function withGuides(local) {
       async function loadGuide(guide) {
         const { slug, source, description } = guide
         const filename = path.resolve(repository, source)
-        const markdown = await readFile(filename, 'utf8')
-        const { title, body } = guideContent(markdown, guide)
+        const { title, body } = await readGuide(guide)
         const filePath = path.relative(fileURLToPath(context.config.root), filename)
         const data = await context.parseData({
           id: slug,

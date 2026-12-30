@@ -12,6 +12,8 @@ on:
       - tests/fixtures/**
       - tests/forms/**
       - tests/jit/**
+      - tests/documentation/test_manual_api.py
+      - docs/reference/ufl.md
   workflow_dispatch:
 
 permissions:
@@ -30,4 +32,6 @@ jobs:
       - name: Install the compiler independently
         run: python -m pip install ./compiler pytest fenics-basix==0.12.0
       - name: Check symbolic lowering, generated C++ and the JIT
-        run: python -m pytest -q tests/fixtures tests/forms tests/jit
+        run: |
+          python -m pytest -q tests/fixtures tests/forms tests/jit
+          python -m pytest -q tests/documentation/test_manual_api.py -k compiler

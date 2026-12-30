@@ -10,11 +10,19 @@ def select(paths):
 
     suites = set()
     for path in paths:
-        if path == ".github/workflows/compiler.yml" or path.startswith(
+        if path in {
+            ".github/workflows/compiler.yml",
+            "docs/reference/ufl.md",
+            "tests/documentation/test_manual_api.py",
+        } or path.startswith(
             ("compiler/", "tests/fixtures/", "tests/forms/", "tests/jit/")
         ):
             suites.add("compiler")
-        if path in {".github/workflows/runtime.yml", "docs/adaptive-contract.md"} or path.startswith(
+        if path in {
+            ".github/workflows/runtime.yml",
+            "docs/adaptive-contract.md",
+            "docs/reference/python.md",
+        } or path.startswith(
             ("compiler/", "runtime/", "tests/", "examples/")
         ):
             suites.add("runtime")

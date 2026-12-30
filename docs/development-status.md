@@ -1,7 +1,7 @@
 # First-release verification status
 
 This record covers the planned **2D serial** configuration, checked on
-2026-12-29 against base revision `b96be16cd9d3025f28c9fe4a485965eab3f03c6c`.
+2026-12-29 against [base revision `b96be16`](https://github.com/dealii/py-dealii/tree/b96be16cd9d3025f28c9fe4a485965eab3f03c6c). Results describe that revision and those environments.
 This record accompanies the [verification plan](verification.md). The older planning documents
 contain proposed work; the runnable tutorials document the exercised APIs.
 
