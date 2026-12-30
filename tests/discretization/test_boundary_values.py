@@ -150,7 +150,7 @@ def test_undistributed_handler_and_incompatible_mapping():
         )
 
 
-def test_invalid_arguments_and_unavailable_dimension_context():
+def test_invalid_arguments_and_mismatched_dimension_context():
     dh = square_layout()
     interpolate = d.VectorTools.interpolate_boundary_values
     with pytest.raises(TypeError, match="DoFHandler"):
@@ -171,8 +171,6 @@ def test_invalid_arguments_and_unavailable_dimension_context():
             interpolate(dh, 0, value)
     with pytest.raises(ValueError, match=r"expects dimensions \(3, 3\), got \(2, 2\)"):
         d.Dimensions(3).VectorTools.interpolate_boundary_values(dh, 0, 0.)
-    with pytest.raises(NotImplementedError, match="interpolate_boundary_values is unavailable"):
-        d.Dimensions(1, 3).VectorTools.interpolate_boundary_values(object(), 0, 0.)
 
 
 def test_coordinate_snapshot_rejects_foreign_domains_and_renumbering():

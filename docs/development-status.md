@@ -133,8 +133,9 @@ The [dimension context API](dimensions-contract.md) dispatches installed
 operations by topological and spatial dimension. The module shorthand and
 `Dimensions(2)` use the same `(2, 2)` registrations. `Dimensions(1)` and
 `Dimensions(3)` enable interval and hexahedral discretization and assembled
-linear solves, respectively. `Dimensions(2, 3)` enables an assembled
-surface path on quadrilateral patches and spheres. The two `(2, 2)` cell
+linear solves, respectively. `Dimensions(1, 2)` and `Dimensions(1, 3)` enable
+assembled linear solves on straight embedded intervals. `Dimensions(2, 3)`
+enables an assembled surface path on quadrilateral patches and spheres. The two `(2, 2)` cell
 families share a context.
 UFL facet forms are deferred for all rows, and unsupported operations report
 their dimension pair.
@@ -142,8 +143,8 @@ their dimension pair.
 | Pair and reference cell | Grid and DoF layout | Field spaces | Public FEValues and facets | Standalone UFL and JIT for H¹ cell forms |
 | --- | --- | --- | --- | --- |
 | `(1, 1)` interval | Interval generation, endpoint IDs, global refinement and DoF support points tested | Scalar Q1/Q2 and singleton vector tested | Endpoint constraints tested. Public FEValues and point-face evaluation unavailable | Scalar values and physical derivatives tested |
-| `(1, 2)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | Scalar values and ambient gradient slots tested |
-| `(1, 3)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | Scalar and singleton-vector values and ambient gradient slots tested |
+| `(1, 2)` interval | Straight segment, endpoint IDs, refinement and two-coordinate support points tested | Scalar Q1/Q2 and default two-component Q1 tested | Arclength, tangential gradients and endpoint constraints tested. Public evaluators and normals deferred | Scalar values and ambient gradient slots tested |
+| `(1, 3)` interval | Straight segment, endpoint IDs, refinement and three-coordinate support points tested | Scalar Q1/Q2 and default three-component Q1 tested | Arclength, tangential gradients and endpoint constraints tested. Public evaluators and normals deferred | Scalar and singleton-vector values and ambient gradient slots tested |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Scalar and one- or two-component Q1/Q2 tested | Adaptive step-6 and T5 planned | Tested |
 | `(2, 2)` triangle | Geometry and explicit DoF layouts tested | Scalar Lagrange P1/P2 tested through the UFL runtime | T5 planned | P1/P2 physical slots tested |
 | `(2, 3)` quadrilateral | Parallelogram and sphere generation, global refinement and three-coordinate DoF support points tested | Scalar Q1/Q2, default three-component and explicit two-component Q1 tested | Surface measure and tangential gradients tested through cell assembly. Public evaluators and normals deferred | Scalar values and ambient gradient slots tested for quadrilaterals and triangles |
@@ -152,8 +153,8 @@ their dimension pair.
 | Pair and reference cell | Global cell assembly and constrained solve | FEValues and MatrixFree action | Nonlinear solve | Adaptive traversal, estimator, transfer and output |
 | --- | --- | --- | --- | --- |
 | `(1, 1)` interval | Scalar Q1/Q2 cell assembly and constrained solve tested, including inhomogeneous lifting. Singleton vector Q1 reaction–diffusion tested | Deferred | Deferred | Deferred |
-| `(1, 2)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
-| `(1, 3)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
+| `(1, 2)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Two-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
+| `(1, 3)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Tested for scalar and one- or two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
 | `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues action and MatrixFree deferred | Deferred | T6 follow-up |
 | `(2, 3)` quadrilateral | Scalar cell assembly, constrained planar solve and closed-sphere reaction–diffusion convergence tested. Two- and three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |

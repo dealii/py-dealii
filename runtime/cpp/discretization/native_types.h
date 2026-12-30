@@ -48,6 +48,10 @@ namespace py_dealii
     hyper_cube(double left, double right, bool colorize);
 
     void
+    line_segment(const std::array<double, spacedim> &start,
+                 const std::array<double, spacedim> &end);
+
+    void
     hyper_shell(const std::array<double, spacedim> &center,
                 double inner_radius, double outer_radius,
                 unsigned int n_cells, bool colorize);

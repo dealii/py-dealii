@@ -131,19 +131,22 @@ namespace py_dealii
   void
   register_data_out(nb::module_ &module)
   {
-    using Patches = DataOutPatches<dim, spacedim>;
-    nb::class_<Patches>(module, "_DataOutPatches")
-      .def("write_vtu", &Patches::write_vtu, nb::arg("path"))
-      .def("vtk_arrays", &Patches::vtk_arrays);
-    module.def("_build_data_out_patches",
-               [](std::shared_ptr<typename Patches::Layout> layout,
-                  std::shared_ptr<const typename Patches::Mapping> mapping,
-                  const FunctionFields &fields,
-                  const unsigned int subdivisions) {
-                 return std::make_unique<Patches>(
-                   std::move(layout), std::move(mapping), fields, subdivisions);
-               },
-               nb::arg("handler"), nb::arg("mapping"), nb::arg("fields"), nb::arg("subdivisions"));
+    if constexpr (dim == spacedim || dim == 2)
+      {
+        using Patches = DataOutPatches<dim, spacedim>;
+        nb::class_<Patches>(module, "_DataOutPatches")
+          .def("write_vtu", &Patches::write_vtu, nb::arg("path"))
+          .def("vtk_arrays", &Patches::vtk_arrays);
+        module.def("_build_data_out_patches",
+                   [](std::shared_ptr<typename Patches::Layout> layout,
+                      std::shared_ptr<const typename Patches::Mapping> mapping,
+                      const FunctionFields &fields,
+                      const unsigned int subdivisions) {
+                     return std::make_unique<Patches>(
+                       std::move(layout), std::move(mapping), fields, subdivisions);
+                   },
+                   nb::arg("handler"), nb::arg("mapping"), nb::arg("fields"), nb::arg("subdivisions"));
+      }
   }
 
 #define PY_DEALII_PAIR(dim, spacedim) \

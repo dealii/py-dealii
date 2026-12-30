@@ -21,8 +21,7 @@ same numerical operations available on the module. For example, use
 with `s = d.Dimensions(2)`. A quadrature descriptor such as `d.QGauss(3)`
 can be shared across contexts.
 
-All six pairs satisfying `1 <= dim <= spacedim <= 3` can be constructed.
-The installed pairs include `(1, 1)`, `(2, 2)`, `(2, 3)` and `(3, 3)`.
+The runtime includes all six pairs satisfying `1 <= dim <= spacedim <= 3`.
 Calls requiring an unavailable operation raise `NotImplementedError`. A mismatched operand's
 dimensions raise `ValueError` with the expected and actual pair. See the
 [dimension contract](../dimensions-contract.md) for the shapes and the
@@ -67,6 +66,12 @@ the circumferential cell count. Specify an integer of at least three for an
 explicit count. `colorize=True` labels the inner and outer boundaries 0 and 1.
 Both generators require an empty triangulation and reject invalid geometry
 and counts before population.
+
+For `s = d.Dimensions(1, 2)` or `s = d.Dimensions(1, 3)`, use
+`s.GridGenerator.line_segment(tria, start, end)` on an empty triangulation.
+Pass distinct endpoints with `s.spacedim` finite coordinates. Boundary IDs
+0 and 1 follow `start` and `end`. See the
+[embedded interval examples](../dimensions-contract.md#embedded-interval-reactiondiffusion).
 
 For `s = d.Dimensions(2, 3)`, use
 `s.GridGenerator.parallelogram(tria, origin, edge_u, edge_v)` to create one

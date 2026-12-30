@@ -1,10 +1,11 @@
-"""Closed-form checks for the native interval runtime and its 2D compatibility."""
+"""Closed-form checks for intrinsic and embedded intervals."""
 
 import numpy as np
 import pytest
 import ufl
 
 import dealii as d
+from dealii_ufl.forms import FormLoweringError
 
 
 TOL = 1e-12
@@ -34,22 +35,24 @@ def _poisson_forms(space, forcing=2):
     return ufl.inner(ufl.grad(trial), ufl.grad(test)) * dx, forcing * test * dx
 
 
-def _reference_system(cells, degree):
+def _reference_system(cells, degree, reaction=0):
     # Local nodes are ordered by position. These integrals use the exact
     # derivatives of the linear or quadratic Lagrange basis on [0, 1].
     h = 1 / cells
     if degree == 1:
         stiffness = np.array([[1, -1], [-1, 1]]) / h
+        mass = h * np.array([[2, 1], [1, 2]]) / 6
         load = h * np.ones(2)
     else:
         stiffness = np.array([[7, -8, 1], [-8, 16, -8], [1, -8, 7]]) / (3 * h)
+        mass = h * np.array([[4, 2, -1], [2, 16, 2], [-1, 2, 4]]) / 30
         load = h * np.array([1, 4, 1]) / 3
 
     size = cells * degree + 1
     matrix, rhs = np.zeros((size, size)), np.zeros(size)
     for cell in range(cells):
         nodes = slice(cell * degree, (cell + 1) * degree + 1)
-        matrix[nodes, nodes] += stiffness
+        matrix[nodes, nodes] += stiffness + reaction * mass
         rhs[nodes] += load
     return matrix, rhs
 
@@ -221,3 +224,204 @@ def test_singleton_vector_and_dimension_diagnostics(interval, tmp_path):
         d.assemble(a, cache_dir=tmp_path)
     with pytest.raises(ValueError, match=r"assemble expects dimensions \(1, 1\), got \(2, 2\)"):
         interval.assemble(a, mapping=d.MappingQ1(), cache_dir=tmp_path)
+
+
+@pytest.fixture(params=[(3 / 5, 4 / 5), (2 / 7, -3 / 7, 6 / 7)], ids=["1_2", "1_3"])
+def curve(request):
+    pytest.importorskip("dealii._native")
+    tangent = np.array(request.param)
+    origin = np.array([0.25, -0.375, 0.5])[:tangent.size]
+    return d.Dimensions(1, tangent.size), origin, tangent
+
+
+def test_embedded_interval_registration(curve):
+    api, origin, tangent = curve
+    tria = api.Triangulation()
+    assert (tria.dim, tria.spacedim) == (1, tangent.size)
+    with pytest.raises(ValueError, match="distinct endpoints"):
+        api.GridGenerator.line_segment(tria, origin, origin)
+    with pytest.raises(ValueError, match="finite endpoints"):
+        api.GridGenerator.line_segment(tria, origin, np.full(tangent.size, np.inf))
+    assert tria.generation == tria.n_active_cells() == 0
+    api.GridGenerator.line_segment(tria, origin, origin + tangent)
+    assert tria.ufl_domain().ufl_cell() == ufl.interval
+    assert (tria.n_active_cells(), tria.boundary_ids()) == (1, [0, 1])
+    assert isinstance(tria.get_default_mapping(), api.Mapping)
+    with pytest.raises(ValueError, match="must be empty"):
+        api.GridGenerator.line_segment(tria, origin, origin + tangent)
+
+    fe = api.FE_Q(2)
+    dh = api.DoFHandler(tria)
+    dh.distribute_dofs(fe)
+    explicit = api.FunctionSpace(tria, fe, dh)
+    assert explicit.dof_handler is dh and explicit.finite_element is fe
+    assert explicit.n_dofs == api.FunctionSpace(tria, "Q", 2).n_dofs == 3
+    assert (fe.dim, fe.spacedim) == (1, tangent.size)
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_embedded_interval_reaction_diffusion_and_reversal(curve, degree, tmp_path):
+    api, origin, tangent = curve
+    options = dict(quadrature=d.QGauss(3), cache_dir=tmp_path)
+    for reversed_orientation in (False, True):
+        start, end = origin, origin + tangent
+        if reversed_orientation:
+            start, end = end, start
+        tria = api.Triangulation()
+        api.GridGenerator.line_segment(tria, start, end)
+
+        dx = ufl.dx(domain=tria)
+        x = ufl.SpatialCoordinate(tria)
+        assert x.ufl_shape == (api.spacedim,)
+        assert api.assemble(1 * dx, **options) == pytest.approx(1., abs=TOL)
+        for coordinate, center in zip(x, origin + tangent / 2, strict=True):
+            assert api.assemble(coordinate * dx, **options) == pytest.approx(center, abs=TOL)
+
+        for cells in (1, 4):
+            if cells == 4:
+                tria.refine_global(2)
+            assert tria.n_active_cells() == cells and tria.boundary_ids() == [0, 1]
+            space = api.FunctionSpace(tria, "Q", degree)
+            points = api.DoFTools.map_dofs_to_support_points(space.dof_handler)
+            assert points.shape == (space.n_dofs, api.spacedim)
+            s = (points - origin) @ tangent
+            order = np.argsort(s)
+            np.testing.assert_allclose(s[order], np.linspace(0, 1, cells * degree + 1),
+                                       atol=TOL, rtol=0)
+            np.testing.assert_allclose(points, origin + s[:, None] * tangent, atol=TOL, rtol=0)
+
+            p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+            assert ufl.grad(p).ufl_shape == (api.spacedim,)
+            stiffness = ufl.inner(ufl.grad(p), ufl.grad(v)) * dx
+            mass = p * v * dx
+            load = 2 * v * dx
+            if cells == 1:
+                coordinate_field = api.Function(space)
+                for axis, projected in enumerate(np.outer(tangent, tangent)):
+                    coordinate_field.assign(points[:, axis])
+                    gradient = ufl.grad(coordinate_field)
+                    error = gradient - ufl.as_vector(projected)
+                    assert abs(api.assemble(ufl.inner(error, error) * dx, **options)) < 1e-14
+
+            for reaction in (0, 1):
+                form = stiffness + reaction * mass
+                matrix, rhs = _reference_system(cells, degree, reaction)
+                raw = api.assemble(form, **options)
+                assert (raw.dim, raw.spacedim) == (1, api.spacedim)
+                np.testing.assert_allclose(_dense(raw, order), matrix, atol=TOL, rtol=0)
+                np.testing.assert_allclose(api.assemble(load, **options)[order], rhs,
+                                           atol=TOL, rtol=0)
+                if cells == 1:
+                    continue
+
+                # Marker 0 follows the start vertex on reversal. Prescribe
+                # different physical endpoint values using ambient coordinates.
+                trace = 1 + 2 * ufl.dot(x - ufl.as_vector(origin), ufl.as_vector(tangent))
+                bcs = [api.DirichletBC(space, trace, marker) for marker in (0, 1)]
+                system = api.assemble_system(form, load, bcs, **options)
+                assert [system.constraints.is_constrained(int(i)) for i in order] == (
+                    [True] + [False] * (space.n_dofs - 2) + [True]
+                )
+                start_dof = int(order[-1] if reversed_orientation else order[0])
+                end_dof = int(order[0] if reversed_orientation else order[-1])
+                assert api.VectorTools.interpolate_boundary_values(
+                    space.dof_handler, 0, 0.
+                ) == {start_dof: 0.}
+                assert api.VectorTools.interpolate_boundary_values(
+                    space.dof_handler, 1, 0.
+                ) == {end_dof: 0.}
+
+                endpoints = [1., 3.]
+                free_rhs = rhs[1:-1] - matrix[1:-1, [0, -1]] @ endpoints
+                np.testing.assert_allclose(system.rhs[order][1:-1], free_rhs, atol=TOL, rtol=0)
+                free_solution = np.linalg.solve(matrix[1:-1, 1:-1], free_rhs)
+                reference = np.r_[endpoints[0], free_solution, endpoints[1]]
+                solution = api.Function(space)
+                assert api.solve(system, solution, backend="gmres").converged
+                np.testing.assert_allclose(solution.snapshot()[1][order], reference, atol=TOL, rtol=0)
+
+
+def test_embedded_interval_vectors_and_unsupported_geometry(curve, tmp_path):
+    api, origin, tangent = curve
+    tria = api.Triangulation()
+    api.GridGenerator.line_segment(tria, origin, origin + tangent)
+    space = api.VectorFunctionSpace(tria, "Lagrange", 1)
+    p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    assert p.ufl_shape == (api.spacedim,)
+    assert ufl.grad(v).ufl_shape == (api.spacedim, api.spacedim)
+    assert space.n_dofs == 2 * api.spacedim
+
+    dx = ufl.dx(domain=tria)
+    mass = ufl.inner(p, v) * dx
+    matrix = api.assemble(mass, cache_dir=tmp_path)
+    assert sum(matrix.vmult(np.ones(space.n_dofs))) == pytest.approx(api.spacedim, abs=TOL)
+    field = api.Function(space)
+    field.assign(np.ones(space.n_dofs))
+    # Cartesian components have a nonzero projection perpendicular to the line.
+    perpendicular = np.zeros_like(tangent)
+    perpendicular[:2] = [-tangent[1], tangent[0]]
+    flux = api.assemble(ufl.dot(field, ufl.as_vector(perpendicular)) * dx, cache_dir=tmp_path)
+    assert flux == pytest.approx(sum(perpendicular), abs=TOL)
+
+    pair = rf"\(1, {api.spacedim}\)"
+    with pytest.raises(NotImplementedError, match=rf"FEValues.*{pair}"):
+        api.FEValues(space, d.QGauss(2), flags=d.update_normal_vectors)
+    with pytest.raises(NotImplementedError, match=rf"FEFaceValues.*{pair}"):
+        api.FEFaceValues(space, d.QGauss(2))
+    with pytest.raises(NotImplementedError, match=rf"apply.*{pair}"):
+        api.apply(mass, field)
+    with pytest.raises(NotImplementedError, match=rf"nonlinear solve.*{pair}"):
+        api.solve(mass == 0, field)
+    with pytest.raises(NotImplementedError, match=rf"DataOut.*{pair}"):
+        api.DataOut(u=field)
+    with pytest.raises(FormLoweringError, match="CellNormal"):
+        api.assemble(ufl.CellNormal(tria.ufl_domain())[0] * dx, cache_dir=tmp_path)
+    with pytest.raises(FormLoweringError, match="Only whole-domain cell integrals"):
+        api.assemble(1 * ufl.ds(domain=tria), cache_dir=tmp_path)
+
+
+def test_embedded_intervals_share_a_process_but_keep_layouts_and_caches_separate(interval, tmp_path):
+    cases = []
+    for dim, spacedim in [(1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)]:
+        api = d.Dimensions(dim, spacedim)
+        tria = api.Triangulation()
+        if dim == spacedim:
+            api.GridGenerator.hyper_cube(tria)
+        elif dim == 1:
+            api.GridGenerator.line_segment(tria, [0.] * spacedim, [1.] + [0.] * (spacedim - 1))
+        else:
+            api.GridGenerator.parallelogram(tria, (0., 0., 0.), (1., 0., 0.), (0., 1., 0.))
+        form = 2 * ufl.dx(domain=tria)
+        cases.append((api, tria, form, api.bind_form(form, cache_dir=tmp_path)))
+
+    assert len({bound.kernel.path for _, _, _, bound in cases}) == len(cases)
+    for api, tria, form, bound in reversed(cases):
+        assert api.bind_form(form, cache_dir=tmp_path).kernel.path == bound.kernel.path
+        assert api.assemble(bound) == pytest.approx(2., abs=TOL)
+
+    plane, tria2, form2, bound2 = cases[1]
+    space, tria3, form3, bound3 = cases[2]
+    plane_layout = plane.FunctionSpace(tria2, "Q", 1)
+    space_layout = space.FunctionSpace(tria3, "Q", 1)
+    assert plane_layout.n_dofs == space_layout.n_dofs == 2
+    rejected = tmp_path / "rejected"
+    with pytest.raises(ValueError, match=r"assemble expects dimensions \(1, 2\), got \(1, 3\)"):
+        plane.assemble(form2, mapping=tria3.get_default_mapping(), cache_dir=rejected)
+    with pytest.raises(ValueError, match=r"assemble expects dimensions \(1, 3\), got \(1, 2\)"):
+        space.assemble(bound2, cache_dir=rejected)
+    with pytest.raises(ValueError, match=r"DoFHandler expects dimensions \(1, 2\), got \(1, 3\)"):
+        plane.DoFHandler(tria3)
+    with pytest.raises(ValueError, match=r"FunctionSpace expects dimensions \(1, 3\), got \(1, 2\)"):
+        space.FunctionSpace(tria3, plane_layout.finite_element, plane_layout.dof_handler)
+    assert not rejected.exists()
+
+    for api, tria, layout, bound, form in (
+        (plane, tria2, plane_layout, bound2, form2),
+        (space, tria3, space_layout, bound3, form3),
+    ):
+        tria.refine_global(1)
+        with pytest.raises(ValueError, match="stale after a triangulation change"):
+            api.assemble(bound)
+        with pytest.raises(ValueError, match="mesh changed after distribution"):
+            api.DoFTools.map_dofs_to_support_points(layout.dof_handler)
+        assert api.assemble(form, cache_dir=tmp_path) == pytest.approx(2., abs=TOL)
