@@ -9,6 +9,10 @@ from unittest.mock import patch
 
 import nbformat
 
+from scripts.generate_notebooks import GUIDES, catalog_entries
+from scripts.guide_catalog import SCHEMA
+from scripts.notebook_reuse import stage as stage_executions
+
 from notebook_downloads import stage_downloads, trusted_downloads, verify_downloads
 from smoke_notebooks import rerun
 from scripts.tutorial_catalog import CATALOG, PINS, read_catalog
@@ -19,6 +23,61 @@ FIXTURE = ROOT / "scripts/tests/fixtures/notebook_execution"
 
 
 class ImageDownloadsTest(unittest.TestCase):
+    def test_guide_index_and_selective_fresh_execution(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        work = Path(temporary.name)
+        repository = work / "source"
+
+        def write(relative, contents):
+            target = repository / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(contents if isinstance(contents, bytes) else contents.encode())
+            return target
+
+        write("notebooks/Start.ipynb", (ROOT / "notebooks/Start.ipynb").read_bytes())
+        write("site/catalog/catalog.json", '{"schema_version": 1, "entries": []}')
+        write(SCHEMA, (ROOT / SCHEMA).read_bytes())
+        guides = []
+        for name in ("first", "second"):
+            source = f"examples/guides/{name}/check.py"
+            write(source, f'# %% [markdown] id="intro"\n# # {name}\n# %% id="value"\nprint(12)\n')
+            guides.append({"id": name, "route": f"guides/{name}", "title": name.capitalize(),
+                           "description": "A synthetic guide", "status": "published", "source": source,
+                           "related": [], "inputs": [], "run_profile": {"command": "python check.py"},
+                           "expected_outputs": [{"cell": "value", "kind": "text"}]})
+        write(GUIDES, json.dumps({"schema_version": 1, "entries": guides}))
+        output = work / "first"
+        self.assertEqual(stage_downloads(repository, output), "guide/first/check.ipynb")
+        notebooks = verify_downloads(repository, output)
+        self.assertEqual([entry["id"] for entry, _ in notebooks], ["first", "second"])
+        for entry, name in notebooks:
+            bundle = output / "downloads/guide" / entry["id"]
+            rerun(entry, bundle, name)
+        start = nbformat.read(output / "Start.ipynb", as_version=4)
+        index = next(cell.source for cell in start.cells if cell.id == "catalog-index")
+        self.assertIn("## Guides\n\n- [First](downloads/guide/first/check.ipynb)", index)
+        self.assertIn("[Second](downloads/guide/second/check.ipynb)", index)
+
+        seed = output / "downloads"
+        entries = catalog_entries(repository, {"published"})
+        write("docs/reference/python.md", "An API-only change.")
+        write("site/scripts/notebook-chapters.mjs", "A renderer-only change.")
+        untouched = work / "untouched"
+        self.assertEqual(stage_executions(entries, repository, untouched, seed=seed, runtime_id="local"), [])
+        (repository / guides[0]["source"]).write_text('# %% [markdown] id="intro"\n# # First\n'
+                                                       '# %% id="value"\nprint(13)\n')
+        changed = work / "changed"
+        self.assertEqual(stage_downloads(repository, changed, untouched), "guide/first/check.ipynb")
+        rebuilt = changed / "downloads/guide"
+        self.assertEqual((rebuilt / "second/check.ipynb").read_bytes(),
+                         (seed / "guide/second/check.ipynb").read_bytes())
+        current = nbformat.read(rebuilt / "first/check.ipynb", as_version=4)
+        self.assertEqual(current.cells[1].outputs[0].text, "13\n")
+        (rebuilt / "second/check.ipynb").unlink()
+        with self.assertRaisesRegex(ValueError, "missing guide/second/check.ipynb"):
+            verify_downloads(repository, changed)
+
     def test_add_remove_reuse_and_reject_stale_bundles(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

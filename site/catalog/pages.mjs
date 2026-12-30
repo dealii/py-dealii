@@ -1,5 +1,5 @@
 import { github, sitePath } from '../scripts/site-base.mjs'
-import tutorialGuides from '../scripts/tutorial-guides.json' with { type: 'json' }
+import { guideCatalog } from '../scripts/guide-catalog.mjs'
 
 export const catalogLandings = [
   { collection: 'tutorial', slug: 'tutorials', title: 'Tutorials',
@@ -84,7 +84,7 @@ function catalogGraph(entries) {
   ]]))
 }
 
-function landingPage(landing, entries, graph) {
+function landingPage(landing, entries, graph, guides) {
   const topics = new Map()
   for (const entry of entries) {
     if (!topics.has(entry.topic)) topics.set(entry.topic, [])
@@ -93,7 +93,8 @@ function landingPage(landing, entries, graph) {
 
   return [
     landing.collection === 'tutorial'
-      ? tutorialGuides.map(({ landingLabel, slug }) => link(landingLabel, sitePath(`${slug}/`))).join(' · ')
+      ? guides.filter(({ landingLabel, status }) => landingLabel && status !== 'implemented')
+        .map(({ landingLabel, route }) => link(landingLabel, sitePath(`${route}/`))).join(' · ')
       : '',
     'Planned entries link to the original deal.II documentation.',
     landing.collection === 'tutorial' ? '## Browse by number' : '## Browse by title',
@@ -116,7 +117,7 @@ function landingPage(landing, entries, graph) {
   ].filter(Boolean).join('\n\n')
 }
 
-export function catalogPages(catalog) {
+export function catalogPages(catalog, guides = guideCatalog()) {
   const entries = catalog.entries
   const graph = catalogGraph(entries)
   const landings = catalogLandings.map((landing) => {
@@ -124,7 +125,7 @@ export function catalogPages(catalog) {
     group.sort(landing.collection === 'tutorial'
       ? (left, right) => Number(left.id.slice(5)) - Number(right.id.slice(5))
       : (left, right) => left.title.localeCompare(right.title, 'en'))
-    return { ...landing, body: landingPage(landing, group, graph), tableOfContents: { maxHeadingLevel: 2 } }
+    return { ...landing, body: landingPage(landing, group, graph, guides), tableOfContents: { maxHeadingLevel: 2 } }
   })
   const published = entries.filter((entry) => entry.status === 'published').map((entry) => ({
     slug: chapterPath(entry),

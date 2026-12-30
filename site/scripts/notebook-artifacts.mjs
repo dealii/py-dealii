@@ -44,8 +44,9 @@ function verifyCells(notebook, entry) {
     `cell ${cell.id} was not executed`)
   }
   const first = notebook.cells[0]
-  requireArtifact(first?.cell_type === 'markdown' && /^# +\S.*\n/.test(first.source),
-    'expected the original links under the title in the first Markdown cell')
+  requireArtifact(first?.cell_type === 'markdown' && /^# +\S[^\n]*(?:\n|$)/.test(first.source),
+    'expected a title in the first Markdown cell')
+  if (entry.collection === 'guide') return
   const linkLine = first.source.split('\n')[2] ?? ''
   const links = [...linkLine.matchAll(/\[[^\]]+\]\((?:<(https:\/\/[^>\s]+)>|(https:\/\/[^)<>\s]+))\)/g)]
   const pinnedTargets = [entry.upstream.documentation, entry.upstream.source,

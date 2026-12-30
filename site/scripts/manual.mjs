@@ -1,8 +1,10 @@
 import { posix } from 'node:path'
 import { catalogLandings } from '../catalog/pages.mjs'
-import tutorials from './tutorial-guides.json' with { type: 'json' }
+import { readCatalog } from '../catalog/validate.mjs'
+import { guideCatalog, guidePages } from './guide-catalog.mjs'
+import { publicationRepository } from './notebook-site.mjs'
 
-const tutorialsIn = (group) => tutorials.filter((guide) => guide.group === group)
+const standalone = guidePages(readCatalog(publicationRepository), guideCatalog(publicationRepository))
 
 export const sections = [
   {
@@ -28,7 +30,11 @@ export const sections = [
   },
   {
     label: 'Tutorials',
-    guides: [...catalogLandings, ...tutorialsIn('Tutorials')],
+    guides: catalogLandings,
+  },
+  {
+    label: 'Guides',
+    guides: standalone,
   },
   {
     label: 'Python API',
@@ -48,7 +54,6 @@ export const sections = [
         source: 'docs/reference/ufl.md',
         description: 'Find the form-lowering, standalone header and JIT entry points and supported forms.',
       },
-      ...tutorialsIn('UFL compiler and JIT'),
     ],
   },
   {

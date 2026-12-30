@@ -109,23 +109,69 @@ Add numbered tutorials as `examples/stepN/stepN.py` and Gallery projects as
 generates its links, chapter and downloads from the pinned upstream inventory.
 See the [catalog authoring contract](catalog/README.md).
 
-The three existing standalone guides are registered in
-[`scripts/tutorial-guides.json`](scripts/tutorial-guides.json) along with their
-repository inputs. Register other manual chapters under the appropriate sidebar
-group in [`scripts/manual.mjs`](scripts/manual.mjs). Write each Markdown chapter
-under [`docs/`](../docs/) with a top-level heading.
-Use file-relative links in the Markdown source. Published Markdown targets
-resolve to their site pages. Other repository links, such as a notebook or
-Python script, resolve to GitHub. Put local images next to their guide or in
-a repository asset directory and reference them with relative Markdown
-image paths. The content loader reads canonical files directly. The splash
-page lives in [`src/content/docs/`](src/content/docs/).
+### Add a standalone Guide
 
-Existing guides can use `$...$` for inline math and `$$` or `\[` / `\]` on
-separate lines for display math. The Poisson tutorial is at
-`/tutorials/poisson/` and the notebook instructions are at `/start/notebooks/`
-relative to the project prefix. Future guides can use `/tutorials/...` and
-the API reference can use `/reference/...`.
+Create one English UTF-8 percent script at `examples/guides/<id>/<name>.py`.
+Begin with a Markdown cell containing an H1 title. Assign every cell a stable
+`id`, for example `# %% [markdown] id="intro"` or `# %% id="results"`.
+Use `$...$` for inline math and `$$` for display math. Keep images and other
+local files under `examples/` and declare them as inputs. Relative references
+within the notebook use the staged target path.
+
+Add one entry to [`scripts/tutorial-guides.json`](scripts/tutorial-guides.json).
+For example, a guide named `my-guide` with one numerical table can use this entry.
+
+```json
+{
+  "id": "my-guide",
+  "route": "guides/my-guide",
+  "title": "My guide",
+  "description": "Compute a result and check it against a known value.",
+  "source": "examples/guides/my-guide/example.py",
+  "status": "published",
+  "inputs": [],
+  "related": ["step-1"],
+  "run_profile": {
+    "command": "python example.py",
+    "execution": {
+      "checks": [{"cell": "results", "name": "value", "expected": 2.5, "atol": 1e-12, "rtol": 0}]
+    }
+  },
+  "expected_outputs": [{"cell": "results", "kind": "table"}]
+}
+```
+
+Each input has `path` in the repository, `target` in the bundle and
+`attribution`. `related` takes existing numbered or Code Gallery IDs. Use
+`implemented` while a guide is available for local execution and the notebook
+image only, then use `published` to add it to the Pages Guides index. Existing
+Markdown guides use `static`. The same catalog preserves the Poisson, compiler and hyperelasticity URLs.
+
+Run the following from the repository root with the pinned notebook conversion
+toolchain. Install `scripts/requirements-notebook-execution.txt` and the guide's
+runtime packages for the second command. A guide that needs neither native
+package can execute without them. After installing dependencies, both commands
+can run offline.
+
+```sh
+python scripts/generate_notebooks.py --guide my-guide --output build/converted
+python scripts/generate_notebooks.py --guide my-guide --execute --output build/published
+python scripts/generate_notebooks.py --guide my-guide --execute --check --output build/published
+```
+
+Pages renders and downloads the verified execution under `guide/my-guide/`.
+The notebook image stages the same bundle format and links its executed
+notebook in `Start.ipynb`. Use the short execution profile for fast repeatable
+checks. Publish reference numbers through the `application/json` notebook
+output keyed by the `run_profile.execution.checks` name. Supported visible
+output kinds include `text`, `table`, `math` and `image`. The shared executor
+starts a fresh headless kernel and validates the declared results and files.
+
+Register other manual Markdown chapters under the appropriate sidebar group in
+[`scripts/manual.mjs`](scripts/manual.mjs). Write each chapter under
+[`docs/`](../docs/) with a top-level heading. File-relative links to published
+Markdown targets resolve to their site pages. Other repository links resolve to
+GitHub. The splash page lives in [`src/content/docs/`](src/content/docs/).
 
 ### Preview and verify executed chapters
 

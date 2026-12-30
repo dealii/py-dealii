@@ -219,12 +219,45 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
             await run(python, [fixture, 'check', clean], { cwd: clean, env })
           }
         }
+        const guideRoute = `${prefix}guides/measure-integral/`
+        const guidePage = [...elements(parse(await (await get(guideRoute)).text()))]
+        const guideCells = guidePage.filter((node) => attrs(node)['data-notebook-cell'])
+        assert.deepEqual(guideCells.map((node) => attrs(node)['data-notebook-cell']),
+          ['intro', 'measure', 'interpretation', 'geometry'])
+        const result = [...elements(guideCells[1])]
+        assert.ok(result.some((node) => node.tagName === 'td' && text(node) === '2.500'))
+        const guideImage = result.find((node) => node.tagName === 'img' && /Blue bar/.test(attrs(node).alt))
+        assert.ok(guideImage)
+        assert.match((await get(attrs(guideImage).src)).headers.get('content-type'), /^image\/png/)
+        assert.ok(guidePage.some((node) => attrs(node).href === `${prefix}tutorials/step-1/`))
+        const guideDownloads = `${prefix}downloads/guide/measure-integral/`
+        const guideZip = unzipSync(new Uint8Array(await (await get(guideDownloads + 'bundle.zip')).arrayBuffer()))
+        for (const name of ['measure.py', 'measure.ipynb', 'manifest.json', 'data/value.txt', 'helper.py', 'assets/reference.svg']) {
+          const bytes = readFileSync(path.join(env.PY_DEALII_NOTEBOOKS, 'guide/measure-integral', name))
+          assert.deepEqual(Buffer.from(guideZip[name]), bytes)
+          if (!name.endsWith('.svg')) {
+            assert.deepEqual(Buffer.from(await (await get(guideDownloads + name)).arrayBuffer()), bytes)
+          }
+        }
+        const legacy = [...elements(parse(await (await get(`${prefix}tutorials/poisson/`)).text()))]
+        assert.ok(legacy.some((node) => attrs(node).href === `${prefix}downloads/tutorials/poisson/Poisson.ipynb`))
+        if (directory === 'project') {
+          const clean = path.join(root, 'offline-guide')
+          for (const [filename, bytes] of Object.entries(guideZip)) {
+            const target = path.join(clean, filename)
+            mkdirSync(path.dirname(target), { recursive: true })
+            writeFileSync(target, bytes)
+          }
+          assert.equal((await run(python, ['measure.py'], { cwd: clean, env })).stdout, 'Measured <value> = 2.500\n')
+          await run(python, [fixture, 'check', clean], { cwd: clean, env })
+        }
         const { createInstance } = await import(pathToFileURL(path.join(outDir, 'pagefind/pagefind.js')))
         const search = createInstance({ basePath: origin + prefix + 'pagefind/', baseUrl: prefix })
         const query = await search.search('quadraturefixture')
         const urls = await Promise.all(query.results.map(async (result) => (await result.data()).url))
         assert.ok(urls.includes(prefix + 'tutorials/step-1/'), urls.join(', '))
         assert.ok(urls.includes(prefix + 'code-gallery/mcmc-laplace/'), urls.join(', '))
+        assert.ok(urls.includes(guideRoute), urls.join(', '))
       } finally {
         await server.stop()
       }
@@ -429,7 +462,8 @@ test('one committed percent script produces a checked chapter, downloads and the
   git('init', '--quiet')
   git('config', 'user.name', 'Tutorial preview')
   git('config', 'user.email', 'tutorial-preview@example.invalid')
-  for (const file of ['site/catalog/catalog.json', 'site/catalog/upstream.json', 'notebooks/Start.ipynb']) {
+  for (const file of ['site/catalog/catalog.json', 'site/catalog/upstream.json',
+    'site/catalog/guides.schema.json', 'site/scripts/tutorial-guides.json', 'notebooks/Start.ipynb']) {
     put(file, readFileSync(path.join(project, file)))
   }
   put('examples/step2/step2.py', '# %% [markdown]\n# # Existing sibling\n# %%\nprint(7)\n')

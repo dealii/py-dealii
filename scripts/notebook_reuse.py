@@ -10,17 +10,15 @@ from time import monotonic
 import nbformat
 
 if __package__:
-    from .tutorial_catalog import read_catalog
     from .generate_notebooks import (
-        REPOSITORY, build_bundle, bundle_path, file_record, json_bytes, output_file, write_file,
+        REPOSITORY, build_bundle, bundle_path, catalog_entries, file_record, json_bytes, output_file, write_file,
     )
     from .notebook_execution import (
         effective_profile, environment_record, execute_bundle, tool_versions, verify_bundle,
     )
 else:
-    from tutorial_catalog import read_catalog
     from generate_notebooks import (
-        REPOSITORY, build_bundle, bundle_path, file_record, json_bytes, output_file, write_file,
+        REPOSITORY, build_bundle, bundle_path, catalog_entries, file_record, json_bytes, output_file, write_file,
     )
     from notebook_execution import (
         effective_profile, environment_record, execute_bundle, tool_versions, verify_bundle,
@@ -32,16 +30,6 @@ PROFILE = "short"
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def catalog_entries(repository, statuses):
-    catalog = read_catalog(repository)
-    if catalog["schema_version"] != 1:
-        raise ValueError("unsupported tutorial catalog version")
-    entries = [entry for entry in catalog["entries"] if entry["status"] in statuses]
-    if len({bundle_path(entry) for entry in entries}) != len(entries):
-        raise ValueError("duplicate notebook bundle")
-    return entries
 
 
 def code_cells(notebook):

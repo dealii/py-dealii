@@ -15,13 +15,15 @@ import nbformat
 
 
 if __package__:
+    from .guide_catalog import GUIDES, runnable_guides
     from .tutorial_catalog import CATALOG, MARKER, read_catalog
 else:
+    from guide_catalog import GUIDES, runnable_guides
     from tutorial_catalog import CATALOG, MARKER, read_catalog
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-COLLECTIONS = ("tutorial", "gallery")
+COLLECTIONS = ("tutorial", "gallery", "guide")
 RUNNABLE = {"implemented", "published"}
 SEGMENT = r"[A-Za-z0-9_.-]+"
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -62,6 +64,8 @@ def convert(entry, source):
     for index, (line, marker) in enumerate(markers):
         end = markers[index + 1][0] - 1 if index + 1 < len(markers) else len(lines)
         contents = lines[line:end]
+        if entry["collection"] == "guide" and not marker["id"]:
+            raise ValueError(f"{name}:{line}: guide cells require an explicit ID")
         cell_id = marker["id"] or f"cell-{index + 1}"
         if cell_id in ids:
             raise ValueError(f"{name}:{line}: duplicate cell ID {cell_id}")
@@ -77,28 +81,8 @@ def convert(entry, source):
             if index == 0:
                 if not markdown or not re.fullmatch(r"# +\S.*", markdown[0]):
                     raise ValueError(f"{name}:{line + 1}: first Markdown line must be a level-one title")
-                upstream = entry["upstream"]
-                chapter, pinned_source = upstream["documentation"], upstream["source"]
-                if any(not re.fullmatch(r"https://[^\s<>]+", url) for url in (chapter, pinned_source)):
-                    raise ValueError(f"{entry['id']}: expected HTTPS upstream links from the catalog")
-                original = ("Original C++ tutorial" if entry["collection"] == "tutorial"
-                            else "Original Code Gallery entry")
-                links = [f"[{original}](<{chapter}>)", f"[Pinned source](<{pinned_source}>)"]
-                program = upstream.get("program")
-                if program:
-                    if not re.fullmatch(r"https://[^\s<>]+", program):
-                        raise ValueError(f"{entry['id']}: expected an HTTPS link to the original program")
-                    links.append(f"[Original C++ source](<{program}>)")
-                first_text = next((i for i in range(1, len(markdown)) if markdown[i].strip()), None)
-                authored_links = re.findall(r"\[[^\]]+\]\(<?(https://[^>\s)]+)>?\)",
-                                            markdown[first_text]) if first_text is not None else []
-                if chapter in authored_links and pinned_source in authored_links:
-                    if program and program not in authored_links:
-                        markdown[first_text] += f" · {links[-1]}"
-                else:
-                    markdown[1:1] = ["", " · ".join(links)]
-                    if len(markdown) > 3 and markdown[3]:
-                        markdown.insert(3, "")
+                if entry["collection"] != "guide":
+                    add_upstream_links(entry, markdown)
             cells.append(nbformat.v4.new_markdown_cell("\n".join(markdown), id=cell_id))
         else:
             if index == 0:
@@ -122,6 +106,44 @@ def convert(entry, source):
     )
     nbformat.validate(notebook)
     return notebook
+
+
+def add_upstream_links(entry, markdown):
+    upstream = entry["upstream"]
+    chapter, pinned_source = upstream["documentation"], upstream["source"]
+    if any(not re.fullmatch(r"https://[^\s<>]+", url) for url in (chapter, pinned_source)):
+        raise ValueError(f"{entry['id']}: expected HTTPS upstream links from the catalog")
+    original = ("Original C++ tutorial" if entry["collection"] == "tutorial"
+                else "Original Code Gallery entry")
+    links = [f"[{original}](<{chapter}>)", f"[Pinned source](<{pinned_source}>)"]
+    program = upstream.get("program")
+    if program:
+        if not re.fullmatch(r"https://[^\s<>]+", program):
+            raise ValueError(f"{entry['id']}: expected an HTTPS link to the original program")
+        links.append(f"[Original C++ source](<{program}>)")
+    first_text = next((i for i in range(1, len(markdown)) if markdown[i].strip()), None)
+    authored_links = re.findall(r"\[[^\]]+\]\(<?(https://[^>\s)]+)>?\)",
+                                markdown[first_text]) if first_text is not None else []
+    if chapter in authored_links and pinned_source in authored_links:
+        if program and program not in authored_links:
+            markdown[first_text] += f" · {links[-1]}"
+    else:
+        markdown[1:1] = ["", " · ".join(links)]
+        if len(markdown) > 3 and markdown[3]:
+            markdown.insert(3, "")
+
+
+def catalog_entries(repository, statuses):
+    """Select bundles from the numbered, Gallery and standalone guide catalogs."""
+    catalog = read_catalog(repository)
+    if catalog["schema_version"] != 1:
+        raise ValueError("unsupported tutorial catalog version")
+    entries = catalog["entries"]
+    entries.extend(runnable_guides(repository, entries))
+    selected = [entry for entry in entries if statuses is None or entry["status"] in statuses]
+    if len({bundle_path(entry) for entry in selected}) != len(selected):
+        raise ValueError("duplicate notebook bundle")
+    return selected
 
 
 def relative_path(value):
@@ -174,6 +196,10 @@ def build_bundle(entry, repository=REPOSITORY):
         source_dir = f"examples/{stem}"
         if source_path != f"{source_dir}/{stem}.py":
             raise ValueError(f"{entry_id}: expected the canonical source {source_dir}/{stem}.py")
+    elif collection == "guide":
+        source_dir = f"examples/guides/{entry_id}"
+        if entry_id != entry["slug"] or not source_path.endswith(".py"):
+            raise ValueError(f"{entry_id}: invalid guide ID or Python source")
     else:
         if not GALLERY.fullmatch(entry_id) or not source_path.endswith(".py"):
             raise ValueError(f"{entry_id}: invalid Gallery ID or Python source")
@@ -317,6 +343,7 @@ def main():
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--step", type=int, metavar="N", help="convert numbered tutorial N")
     selection.add_argument("--gallery", metavar="ID", help="convert a case-sensitive Gallery project ID")
+    selection.add_argument("--guide", metavar="ID", help="convert a standalone guide ID")
     selection.add_argument("--all", action="store_true", help="convert all implemented and published entries")
     parser.add_argument("--output", type=Path, required=True, help="directory for generated downloads")
     parser.add_argument("--check", action="store_true", help="report missing, changed or unexpected files without writing")
@@ -326,15 +353,15 @@ def main():
     if args.profile and not args.execute:
         parser.error("--profile requires --execute")
     try:
-        catalog = read_catalog(REPOSITORY)
-        if catalog["schema_version"] != 1:
-            raise ValueError("unsupported tutorial catalog version")
-        if args.all:
-            entries = [entry for entry in catalog["entries"] if entry["status"] in RUNNABLE]
-        else:
-            collection, entry_id = (("tutorial", f"step-{args.step}") if args.step is not None
-                                    else ("gallery", args.gallery))
-            entries = [entry for entry in catalog["entries"]
+        entries = catalog_entries(REPOSITORY, RUNNABLE if args.all else None)
+        if not args.all:
+            if args.step is not None:
+                collection, entry_id = "tutorial", f"step-{args.step}"
+            elif args.gallery is not None:
+                collection, entry_id = "gallery", args.gallery
+            else:
+                collection, entry_id = "guide", args.guide
+            entries = [entry for entry in entries
                        if (entry["collection"], entry["id"]) == (collection, entry_id)]
             if not entries:
                 raise ValueError(f"unknown {collection} entry {entry_id}")

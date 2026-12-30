@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { displayMath, guideContent, linkFromGuide, readGuide } from './guides.mjs'
 import { guides } from './manual.mjs'
 import { github, sitePath } from './site-base.mjs'
-import tutorials from './tutorial-guides.json' with { type: 'json' }
+import { guideCatalog, guidePages } from './guide-catalog.mjs'
+
+const tutorials = guideCatalog()
 
 test('registered tutorial guides are all included in the manual navigation', () => {
   const slugs = (entries) => entries.map(({ slug }) => slug).sort()
   assert.deepEqual(slugs(guides.filter((guide) => guide.slug.startsWith('tutorials/'))),
-    slugs(tutorials))
+    tutorials.map(({ route }) => route).sort())
 })
 
 test('guide downloads are tracked as publication inputs', () => {
   for (const guide of tutorials) {
     for (const download of guide.downloads ?? []) {
-      assert.ok(guide.inputs.includes(download), `${guide.slug} must list ${download} as an input`)
+      assert.ok(guide.inputs.includes(download), `${guide.route} must list ${download} as an input`)
     }
   }
 })
@@ -87,4 +92,21 @@ test('routes guide links to the site and preserves source files and images', () 
   assert.equal(image.url, 'assets/poisson-convergence.png')
   assert.throws(() => transform({ type: 'root', children: [{ type: 'link', url: 'missing.md' }] }, poisson),
     /Invalid guide link missing.md/)
+})
+
+
+test('standalone guide registration rejects duplicate routes and unknown chapters', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'guides-catalog-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const file = path.join(root, 'site/scripts/tutorial-guides.json')
+  mkdirSync(path.dirname(file), { recursive: true })
+  const [original] = tutorials
+  const write = (...entries) => writeFileSync(file, JSON.stringify({ schema_version: 1, entries }))
+  write(original, { ...original, id: 'copy' })
+  assert.throws(() => guideCatalog(root), /Duplicate guide ID or route/)
+  write({ ...original, related: ['step-999'] })
+  assert.throws(() => guidePages({ entries: [] }, guideCatalog(root)), /unknown related chapter step-999/)
+  write({ ...original, route: 'tutorials/step-1' })
+  const numbered = { entries: [{ collection: 'tutorial', id: 'step-1', slug: 'step-1' }] }
+  assert.throws(() => guidePages(numbered, guideCatalog(root)), /conflicts with a catalog page/)
 })
