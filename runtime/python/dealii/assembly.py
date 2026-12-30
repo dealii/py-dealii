@@ -340,7 +340,11 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     space = _reference_space(bound)
     rank = bound.lowered.rank
     native = _native()
-    if hasattr(native, "_assemble_grouped_form"):
+    if _has_exterior_integrals(bound):
+        if not hasattr(native, "_assemble_grouped_form"):
+            raise NotImplementedError(
+                "assemble for this dimension pair does not support exterior integrals (ds)",
+            )
         _check_gauss(quadrature)
         prepared = (bound.prepare_groups(),)
         rules = _integration_rules((bound,), space, quadrature)
@@ -349,7 +353,6 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
             space.dof_handler._handle, mapping, rank, volume, exterior,
         )
     else:
-        _require_cell_integrals("assemble for this dimension pair", bound)
         prepared = bound.prepare()
         _check_spaces(prepared, space, allow_vector=True)
         n = _quadrature_size((bound,), space, quadrature)
@@ -371,7 +374,11 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
         raise ValueError("assemble_system expects a bilinear form and a linear form")
     space = forms[0].test_space
     native = _native()
-    if hasattr(native, "_assemble_grouped_system"):
+    if any(_has_exterior_integrals(form) for form in forms):
+        if not hasattr(native, "_assemble_grouped_system"):
+            raise NotImplementedError(
+                "assemble_system for this dimension pair does not support exterior integrals (ds)",
+            )
         _check_gauss(quadrature)
         groups = tuple(form.prepare_groups() for form in forms)
         rules = _integration_rules(forms, space, quadrature)
@@ -384,7 +391,6 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
             space.dof_handler._handle, mapping, volume, exterior, conditions,
         )
     else:
-        _require_cell_integrals("assemble_system for this dimension pair", *forms)
         prepared = tuple(form.prepare() for form in forms)
         for form in prepared:
             _check_spaces(form, space, allow_vector=True)
