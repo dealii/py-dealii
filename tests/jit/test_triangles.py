@@ -12,8 +12,8 @@ from dealii_ufl.ir import Slot
 from dealii_ufl.jit import compile_kernel, generate_header
 
 
-def space(cell, degree, shape=(), *, geometric_dimension=2):
-    domain = ufl.Mesh(basix.ufl.element("Lagrange", cell, 1, shape=(geometric_dimension,)))
+def space(cell, degree, shape=()):
+    domain = ufl.Mesh(basix.ufl.element("Lagrange", cell, 1, shape=(2,)))
     return domain, ufl.FunctionSpace(domain, basix.ufl.element("Lagrange", cell, degree, shape=shape))
 
 
@@ -112,10 +112,7 @@ def test_reference_cell_separates_equivalent_kernels(degree, tmp_path):
         assert manifest["reference_cell"] == cell
 
 
-def test_triangle_does_not_lower_geometric_terminals_or_embeddings():
+def test_triangle_does_not_lower_geometric_terminals():
     mesh, V = space("triangle", 1)
     with pytest.raises(FormLoweringError, match="CellVolume"):
         lower_form(ufl.CellVolume(mesh) * ufl.TestFunction(V) * ufl.dx)
-    _, surface = space("triangle", 1, geometric_dimension=3)
-    with pytest.raises(FormLoweringError, match="full-dimensional"):
-        lower_form(ufl.TestFunction(surface) * ufl.dx)

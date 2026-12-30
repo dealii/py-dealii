@@ -1,4 +1,4 @@
-"""Pointwise analysis for real H¹ forms on triangles, quadrilaterals and hexahedra."""
+"""Pointwise analysis for real H¹ cell forms in physical coordinates."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -101,8 +101,8 @@ _COMPARISONS = {
 
 
 class _Factorization:
-    def __init__(self, arguments, coefficients, constants, dim):
-        self.dim = dim
+    def __init__(self, arguments, coefficients, constants, geometric_dimension):
+        self.geometric_dimension = geometric_dimension
         self.arguments = arguments
         self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
         self.constant_numbers = {value: i for i, value in enumerate(constants)}
@@ -199,7 +199,7 @@ class _Factorization:
             raise FormLoweringError(f"{type(node).__name__} requires argument-independent operands")
         return polynomial.get((), _ZERO)
 
-    def pointwise(self, polynomial, reference_cell):
+    def pointwise(self, polynomial, reference_cell, topological_dimension):
         rank = len(self.arguments)
         for monomial, factor in polynomial.items():
             if factor != _ZERO and tuple(n for n, _ in monomial) != tuple(range(rank)):
@@ -216,8 +216,9 @@ class _Factorization:
                 polynomial.get(((0, i), (1, j)), _ZERO) for i in test_slots for j in trial_slots
             )
         return PointwiseForm(
-            self.dim, rank, tuple(self.inputs), test_slots, trial_slots, outputs,
+            self.geometric_dimension, rank, tuple(self.inputs), test_slots, trial_slots, outputs,
             reference_cell=reference_cell,
+            topological_dimension=topological_dimension,
         )
 
     def _field_slots(self, number):
@@ -233,7 +234,7 @@ class _Factorization:
             slots.extend(
                 Slot("gradient", component, axis)
                 for component in components
-                for axis in range(self.dim)
+                for axis in range(self.geometric_dimension)
             )
         return tuple(slots)
 
@@ -251,17 +252,23 @@ def _check_domain(form):
     if len(domains) != 1 or not isinstance(domains[0], ufl.Mesh):
         raise FormLoweringError("Expected exactly one UFL mesh domain")
     domain = domains[0]
-    dim = domain.geometric_dimension
     cell = domain.ufl_cell()
-    if dim != domain.topological_dimension or cell not in (
+    if cell not in (
+        ufl.interval,
         ufl.triangle,
         ufl.quadrilateral,
         ufl.hexahedron,
     ):
         raise FormLoweringError(
-            "Only full-dimensional triangles, quadrilaterals and hexahedra are supported"
+            f"Unsupported reference cell {cell}; expected an interval, triangle, "
+            "quadrilateral or hexahedron"
         )
-    return domain, dim, cell.cellname
+    pair = (domain.topological_dimension, domain.geometric_dimension)
+    if not 1 <= pair[0] <= pair[1] <= 3:
+        raise FormLoweringError(
+            f"Unsupported dimension pair {pair}; expected 1 <= dim <= spacedim <= 3"
+        )
+    return domain, cell.cellname
 
 
 def _check_fields(fields):
@@ -288,7 +295,7 @@ def lower_form(form):
     """
     if not isinstance(form, ufl.Form):
         raise FormLoweringError("Expected a UFL Form")
-    domain, dim, reference_cell = _check_domain(form)
+    domain, reference_cell = _check_domain(form)
     arguments = form.arguments()
     if len(arguments) > 2 or any(
         arg.number() != i or arg.part() is not None for i, arg in enumerate(arguments)
@@ -329,7 +336,7 @@ def lower_form(form):
     except (ArityMismatch, ValueError, NotImplementedError) as error:
         raise FormLoweringError(f"Could not normalize UFL form. {error}") from error
 
-    factorization = _Factorization(arguments, coefficients, constants, dim)
+    factorization = _Factorization(arguments, coefficients, constants, domain.geometric_dimension)
     polynomial = {}
     estimated_degrees = []
     for integral in integrals:
@@ -342,9 +349,13 @@ def lower_form(form):
             and len(estimated_degrees) == len(integrals)):
         if all(isinstance(d, int) for d in estimated_degrees):
             estimated = max(estimated_degrees)
-        elif all(isinstance(d, tuple) and len(d) == dim for d in estimated_degrees):
+        elif all(
+            isinstance(d, tuple) and len(d) == domain.topological_dimension
+            for d in estimated_degrees
+        ):
             estimated = tuple(map(max, zip(*estimated_degrees)))
     return LoweredForm(
-        factorization.pointwise(polynomial, reference_cell), domain, coefficients, constants,
+        factorization.pointwise(polynomial, reference_cell, domain.topological_dimension),
+        domain, coefficients, constants,
         explicit_degrees.pop(), estimated,
     )

@@ -65,6 +65,8 @@ def main():
     (output / "kernel.hpp").write_text(generate_header(form))
     (output / "layout.json").write_text(json.dumps({
         "reference_cell": form.reference_cell,
+        "topological_dimension": form.topological_dimension,
+        "geometric_dimension": form.geometric_dimension,
         "inputs": [asdict(slot) for slot in form.inputs],
         "test_slots": [asdict(slot) for slot in form.test_slots],
         "rank": form.rank,
