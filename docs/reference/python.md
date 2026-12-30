@@ -11,6 +11,7 @@ for dependency requirements and the [Poisson](../tutorials/poisson.md) and
 ```text wrap
 d.Triangulation()
 d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)
+d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False)
 d.DoFHandler(triangulation)
 d.FunctionSpace(triangulation, element, degree_or_handler)
 d.VectorFunctionSpace(triangulation, family, degree)
@@ -19,7 +20,8 @@ d.VectorFunctionSpace(triangulation, family, degree)
 Create a `Triangulation` and populate it with `GridGenerator`. For a
 rectangular domain, `repetitions` gives the cell counts along each axis and
 `p1` and `p2` give the lower and upper corners. Set `colorize=True` to
-assign different boundary IDs by side. The [Poisson example](../tutorials/poisson.md)
+assign different boundary IDs by side. The simplex variant splits each
+rectangle into two triangles. The [Poisson example](../tutorials/poisson.md)
 builds a unit square this way. For UFL coordinates, pass
 `tria.ufl_domain()` to `ufl.SpatialCoordinate`. The triangulation chooses the
 default linear geometry mapping, available through `tria.get_default_mapping()`.
@@ -40,11 +42,14 @@ symbols loads `dealii._native`.
 d.Mapping
 d.MappingQ1()
 d.FE_Q(degree)
+d.FE_SimplexP(degree)
 d.FESystem(base_element, multiplicity)
 ```
 
 `Mapping` is the native mapping base type, and `MappingQ1` supplies its
-concrete quadrilateral Q1 implementation. With the explicit space construction
+concrete quadrilateral Q1 implementation. `FE_SimplexP` creates a scalar P1
+or P2 triangle element handle. The variational runtime currently uses
+quadrilateral spaces. With the explicit space construction
 path, distribute the selected element with `dh.distribute_dofs(fe)` and
 inspect the layout with `dh.n_dofs()`. The handler and space retain the same
 triangulation. The space checks the identity of the triangulation and the
