@@ -60,7 +60,9 @@ class GeneratorTests(unittest.TestCase):
         self.script = self.repository / "scripts/generate_notebooks.py"
         self.script.parent.mkdir()
         shutil.copyfile(generator.__file__, self.script)
-        catalog = json.loads((generator.REPOSITORY / generator.CATALOG).read_bytes())
+        shutil.copyfile(Path(generator.__file__).with_name("tutorial_catalog.py"),
+                        self.script.with_name("tutorial_catalog.py"))
+        catalog = generator.read_catalog(generator.REPOSITORY)
         by_id = {entry["id"]: entry for entry in catalog["entries"]}
         self.step = self.runnable(by_id["step-1"], "examples/step1/step1.py", STEP)
         self.gallery = self.runnable(

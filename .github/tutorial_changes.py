@@ -5,12 +5,38 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.tutorial_catalog import CATALOG, effective_catalog, read_catalog
 
 
 GUIDES = "site/scripts/tutorial-guides.json"
-CATALOG = "site/catalog/catalog.json"
 CONTENT_ROOTS = ("docs/tutorials/", "docs/code-gallery/")
 COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery"}
+
+EXECUTION_ROOTS = ("compiler/src/", "runtime/cpp/", "runtime/python/")
+PUBLICATION_FILES = {
+    "compiler/pyproject.toml",
+    "docker/Dockerfile",
+    "runtime/CMakeLists.txt",
+    "runtime/pyproject.toml",
+    "scripts/generate_notebooks.py",
+    "scripts/notebook_execution.py",
+    "scripts/notebook_kernel.py",
+    "scripts/notebook_reuse.py",
+    "scripts/tutorial_catalog.py",
+    "site/catalog/pages.mjs",
+    "site/catalog/schema.json",
+    "site/catalog/validate.mjs",
+    "site/scripts/guides.mjs",
+    "site/scripts/notebook-artifacts.mjs",
+    "site/scripts/notebook-chapters.mjs",
+    "site/scripts/notebook-downloads.mjs",
+    "site/scripts/notebook-site.mjs",
+    "site/scripts/page-render-cache.mjs",
+}
 
 
 def git(*args):
@@ -30,7 +56,7 @@ def catalog_paths(entry):
 def registered_paths():
     root = Path(__file__).resolve().parents[1]
     guides = json.loads((root / GUIDES).read_bytes())
-    catalog = json.loads((root / CATALOG).read_bytes())
+    catalog = read_catalog(root)
     return set().union(*(guide_paths(guide) for guide in guides),
                        *(catalog_paths(entry) for entry in catalog["entries"]))
 
@@ -89,7 +115,11 @@ def snapshot(revision):
             metadata = {key: value for key, value in guide.items() if key != "inputs"}
             add_entry(slug, metadata, guide_paths(guide))
     if CATALOG in files:
-        catalog = json.loads(git("show", f"{revision}:{CATALOG}"))
+        def read(path):
+            return git("show", f"{revision}:{path}")
+
+        regular_files = {path for path, info in files.items() if info.startswith(("100644 ", "100755 "))}
+        catalog = effective_catalog(json.loads(read(CATALOG)), regular_files, read)
         for slug, metadata, paths in catalog_entries(catalog):
             add_entry(slug, metadata, paths)
     return {
@@ -97,7 +127,7 @@ def snapshot(revision):
         "navigation": {"groups": groups, "tutorials_landing": guide_links},
         "unassigned": {
             path: info for path, info in files.items()
-            if (path.startswith(CONTENT_ROOTS) or path == "site/scripts/notebook-chapters.mjs")
+            if (path.startswith(CONTENT_ROOTS + EXECUTION_ROOTS) or path in PUBLICATION_FILES)
             and path not in assigned
         },
     }

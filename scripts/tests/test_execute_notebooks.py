@@ -19,7 +19,9 @@ import psutil
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures/notebook_execution"
-TOOLS = ("generate_notebooks.py", "notebook_execution.py", "notebook_kernel.py")
+TOOLS = ("generate_notebooks.py", "notebook_execution.py", "notebook_kernel.py", "tutorial_catalog.py")
+sys.path.insert(0, str(REPOSITORY))
+from scripts.tutorial_catalog import read_catalog
 RENDERER = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW", "vtkOSOpenGLRenderWindow")
 ATOL = 1e-12
 RTOL = 1e-12
@@ -40,7 +42,7 @@ class ExecutionTests(unittest.TestCase):
         self.generated = self.root / "generated"
         self.bundle = self.output / "tutorial/step-1"
         self.catalog = self.repository / "site/catalog/catalog.json"
-        catalog = json.loads((REPOSITORY / "site/catalog/catalog.json").read_bytes())
+        catalog = read_catalog(REPOSITORY)
         by_id = {entry["id"]: entry for entry in catalog["entries"]}
         self.step = self.runnable(by_id["step-1"], "examples/step1/step1.py",
                                   (FIXTURE / "step1.py").read_text())

@@ -24,7 +24,9 @@ function chapterPath(entry) {
 }
 
 function label(entry) {
-  return entry.collection === 'tutorial' ? `${entry.id} · ${entry.title}` : entry.title
+  if (entry.collection !== 'tutorial') return entry.title
+  const startsWithStep = new RegExp(`^step[ -]+${entry.id.slice(5)}\\b`, 'i')
+  return startsWithStep.test(entry.title) ? entry.title : `${entry.id} · ${entry.title}`
 }
 
 function readingURL(entry) {
@@ -41,6 +43,7 @@ function originals(entry) {
   return [
     link(description, upstream.documentation),
     link('Pinned source', upstream.source),
+    ...(upstream.program ? [link('Original C++ source', upstream.program)] : []),
   ].join(' · ') + ` · ${attribution(entry)}`
 }
 
@@ -77,7 +80,7 @@ function catalogGraph(entries) {
   }
   return new Map(entries.map((entry) => [entry.id, [
     reading(entry.prerequisites.map((id) => byId.get(id)), 'Read before this entry'),
-    reading(followUps.get(entry.id), 'Read after this entry'),
+    reading(entry.followups?.map((id) => byId.get(id)) ?? followUps.get(entry.id), 'Read after this entry'),
   ]]))
 }
 
@@ -106,6 +109,7 @@ function landingPage(landing, entries, graph) {
       `<a id="reading-${entry.slug}"></a>`,
       `### ${entryLink(entry)}`,
       `**${statusText[entry.status]}**`,
+      entry.description ? escapeMarkdown(entry.description) : '',
       originals(entry),
       ...graph.get(entry.id),
     ]),
@@ -127,6 +131,7 @@ export function catalogPages(catalog) {
     entry,
     title: label(entry),
     source: entry.page,
+    description: entry.description,
     before: originals(entry),
     attribution: attribution(entry),
     after: ['## Reading links', ...graph.get(entry.id)].join('\n\n'),

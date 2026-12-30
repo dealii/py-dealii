@@ -99,9 +99,10 @@ and a changed and unchanged chapter after deployment.
 
 ## Add a chapter
 
-Register numbered tutorials and Code Gallery ports in the
-[shared catalog](catalog/README.md). List their runnable Python source, page,
-assets and staged inputs there so a shared file selects each consumer.
+Add numbered tutorials as `examples/stepN/stepN.py` and Gallery projects as
+`examples/gallery/<ID>/<ID>.py`. The catalog discovers the percent script and
+generates its links, chapter and downloads from the pinned upstream inventory.
+See the [catalog authoring contract](catalog/README.md).
 
 The three existing standalone guides are registered in
 [`scripts/tutorial-guides.json`](scripts/tutorial-guides.json) along with their
@@ -133,14 +134,14 @@ PY_DEALII_NOTEBOOKS="$PWD/build/published" npm run build --prefix site
 npm run preview --prefix site
 ```
 
-Only catalog entries marked `published` use the execution bundles. The
+Discovered chapters use verified execution bundles. The
 static build validates bundle identity, source and input digests, the saved
 notebook, the original entry links and the declared outputs by cell ID.
-It renders the notebook cells in order and appends the cataloged Markdown
-page as supplemental notes. Put the chapter narrative and code in the Python
-percent script. Place math and tables beside the calculations that produce
+It renders the notebook cells in order and adds reading links from the
+upstream catalog. Put the chapter narrative and code in the Python percent
+script. Place math and tables beside the calculations that produce
 them, and label figures with alternate text and captions. Use inline PNGs
-for results, or reference a local static image declared in the catalog.
+for results, or reference a local static image bundled with the example.
 Raw HTML in narrative cells displays as text. Rich output uses a restricted
 HTML element and attribute set. SVG figures are cleaned and published as PNGs.
 

@@ -19,6 +19,10 @@ JOB_URL = re.compile(
 )
 
 
+def trusted_event(repository, ref, event):
+    return repository == REPOSITORY and ref == "refs/heads/main" and event in {"push", "workflow_dispatch"}
+
+
 def api(path, *, paginate=False):
     args = ["gh", "api"]
     if paginate:
@@ -121,7 +125,10 @@ def main():
     parser.add_argument("action", choices=("plan", "seed", "fresh", "deploy"))
     args = parser.parse_args()
     candidate = os.environ["GITHUB_SHA"]
-    manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+    event = os.environ["GITHUB_EVENT_NAME"]
+    if args.action != "seed" and not trusted_event(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REF"], event):
+        parser.error("Pages publication requires a trusted event on upstream main")
+    manual = event == "workflow_dispatch"
     outputs = {}
     if args.action == "seed":
         deployment = last_publication()

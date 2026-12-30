@@ -10,6 +10,8 @@ on:
       - docker/**
       - notebooks/**
       - site/catalog/catalog.json
+      - site/catalog/upstream.json
+      - scripts/tutorial_catalog.py
       - scripts/generate_notebooks.py
       - scripts/notebook_execution.py
       - scripts/notebook_kernel.py

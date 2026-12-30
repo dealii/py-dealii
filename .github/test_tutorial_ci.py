@@ -204,6 +204,87 @@ class TutorialTreeTest(unittest.TestCase):
         self.assertTrue(self.eligible(self.baseline, self.baseline, self.legacy))
 
 
+    def test_discovered_catalog_tracks_add_edit_and_rename(self):
+        repository = Path(__file__).resolve().parents[1]
+        for file in (CATALOG, "site/catalog/upstream.json"):
+            self.write(file, (repository / file).read_text(encoding="utf-8"))
+        source = "examples/step104/step104.py"
+        sibling = "examples/step2/step2.py"
+        code = '# %% [markdown]\n# # Discovered title\n# %% id="result"\nprint(42)\n'
+        self.write(sibling, code)
+        self.write("examples/step6/step6.py", '"""Original numerical driver."""\nprint(6)\n')
+        base = self.commit()
+        self.assertIsNone(snapshot(base)["entries"]["tutorials/step-6"]["metadata"]["python"])
+
+        self.write(source, code)
+        head = self.commit()
+        self.assertEqual(self.git("diff", "--name-only", base, head), source)
+        before, after = snapshot(base), snapshot(head)
+        metadata = after["entries"]["tutorials/step-104"]["metadata"]
+        self.assertEqual(metadata["prerequisites"], ["step-22", "step-64"])
+        self.assertEqual(metadata["title"], "Discovered title")
+        self.assertEqual(difference(before, after)["entries"]["tutorials/step-104"]["paths"], [source])
+        self.assertEqual(before["entries"]["tutorials/step-2"], after["entries"]["tutorials/step-2"])
+        self.assertIn("notebook_generation", select([source], tutorials=True, revisions=(before, after)))
+        self.assertTrue(self.eligible(head, head, base))
+        self.assertFalse(self.eligible(head, head, head))
+
+        self.write(source, code.replace("42", "43"))
+        edited = self.commit()
+        delta = difference(after, snapshot(edited))
+        self.assertEqual(set(delta["entries"]), {"tutorials/step-104"})
+        self.assertFalse(delta["entries"]["tutorials/step-104"]["metadata"])
+
+        Path(source).rename(Path(source).with_name("helper.py"))
+        deleted = self.commit()
+        removed = snapshot(deleted)
+        self.assertIsNone(removed["entries"]["tutorials/step-104"]["metadata"]["python"])
+        self.assertIn("notebook", select([source], tutorials=True, revisions=(after, removed)))
+
+    def test_gallery_source_and_conventional_assets(self):
+        repository = Path(__file__).resolve().parents[1]
+        for file in (CATALOG, "site/catalog/upstream.json"):
+            self.write(file, (repository / file).read_text(encoding="utf-8"))
+        base = self.commit()
+        gallery = "examples/gallery/MCMC-Laplace/"
+        self.write(gallery + "MCMC-Laplace.py", "# %% [markdown]\n# # Local Gallery title\n# %%\nprint(12)\n")
+        self.write(gallery + "assets/data.txt", "3 4")
+        after = snapshot(self.commit())
+        entry = after["entries"]["code-gallery/mcmc-laplace"]["metadata"]
+        self.assertEqual(entry["title"], "Local Gallery title")
+        self.assertEqual(entry["upstream"]["authors"], ["Wolfgang Bangerth"])
+        self.assertIn("code_gallery_MCMC_Laplace.html", entry["upstream"]["documentation"])
+        self.assertEqual(entry["inputs"][0]["target"], "assets/data.txt")
+        self.assertEqual(entry["inputs"][0]["path"], gallery + "assets/data.txt")
+        self.assertIn("code-gallery/mcmc-laplace", difference(snapshot(base), after)["entries"])
+
+
+    def test_rejects_bad_pins_ids_and_metadata_without_running_source(self):
+        repository = Path(__file__).resolve().parents[1]
+        for file in (CATALOG, "site/catalog/upstream.json"):
+            self.write(file, (repository / file).read_text(encoding="utf-8"))
+        percent = '# %% [markdown]\n# # Candidate\n# %%\nraise RuntimeError("planner ran this")\n'
+        source = "examples/step104/step104.py"
+        self.write(source, percent)
+        self.assertEqual(snapshot(self.commit())["entries"]["tutorials/step-104"]["metadata"]["python"], source)
+
+        for file, contents, error in (
+            ("examples/step52/step52.py", percent, "absent from the pinned tutorial inventory"),
+            ("examples/step0104/step0104.py", percent, "absent from the pinned tutorial inventory"),
+            ("examples/step104/notebook.json", '{"inputs": [{"path":"../outside"}]}', "invalid input"),
+            ("examples/step3/step3.py", "# %% [markdown]\n# Missing heading\n", "level-one heading"),
+        ):
+            with self.subTest(file=file):
+                self.write(file, contents)
+                with self.assertRaisesRegex(ValueError, error):
+                    snapshot(self.commit())
+                Path(file).unlink()
+
+        self.write("site/catalog/upstream.json", "{}")
+        with self.assertRaisesRegex(ValueError, "inventory is out of date"):
+            snapshot(self.commit())
+
+
 class PullRequestSelectionTest(unittest.TestCase):
     def test_registered_inputs_are_real_files(self):
         root = Path(__file__).resolve().parents[1]

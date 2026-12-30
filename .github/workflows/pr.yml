@@ -30,6 +30,12 @@ jobs:
           git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
           python3 .github/pr_checks.py --revisions HEAD^1 HEAD < "$RUNNER_TEMP/files" >> "$GITHUB_OUTPUT"
 
+      - name: Verify changed tutorial inventory against the upstream pins
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- site/catalog/upstream.json site/catalog/catalog.json site/catalog/refresh.py; then
+            python3 site/catalog/refresh.py --verify-upstream
+          fi
+
   compiler:
     needs: changes
     if: needs.changes.outputs.compiler == 'true'

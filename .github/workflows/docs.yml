@@ -49,10 +49,9 @@ jobs:
         id: catalog
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          from pathlib import Path
+          from scripts.tutorial_catalog import read_catalog
 
-          catalog = json.loads(Path('site/catalog/catalog.json').read_bytes())
+          catalog = read_catalog()
           published = any(entry['status'] == 'published' for entry in catalog['entries'])
           print(f'execute={str(published).lower()}')
           PY

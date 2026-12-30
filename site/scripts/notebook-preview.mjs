@@ -10,6 +10,7 @@ import { unzipSync } from 'fflate'
 import { parse } from 'parse5'
 import sharp from 'sharp'
 import { readExecutedBundle, sha256 } from './notebook-artifacts.mjs'
+import { readCatalog } from '../catalog/validate.mjs'
 import { renderNotebookChapter } from './notebook-chapters.mjs'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
@@ -134,9 +135,12 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
             ['intro', 'measure', 'interpretation', 'geometry'])
           const [intro, measure, interpretation, geometry] = cells.map((node) => [...elements(node)])
           const links = intro.filter(({ tagName }) => tagName === 'a').map((node) => attrs(node).href)
-          assert.deepEqual(links.slice(0, 4), [
-            port.upstream.documentation, port.upstream.source, download + 'data/value.txt', '#interpretation',
-          ])
+          const introLinks = [
+            port.upstream.documentation, port.upstream.source,
+            ...(port.upstream.program ? [port.upstream.program] : []),
+            download + 'data/value.txt', '#interpretation',
+          ]
+          assert.deepEqual(links.slice(0, introLinks.length), introLinks)
           assert.ok(interpretation.some((node) => attrs(node).id === 'interpretation'))
           assert.ok(links.includes('#rendered-notebook'))
           assert.equal(attrs(cells[1]).id, 'rendered-notebook')
@@ -221,7 +225,7 @@ test('incremental Pages matches a clean build and drops obsolete downloads', { t
     ASTRO_TELEMETRY_DISABLED: '1',
   }
   execFileSync(python, [fixture, 'prepare', repository], { env, stdio: 'inherit' })
-  const originalCatalog = JSON.parse(readFileSync(path.join(site, 'catalog/catalog.json')))
+  const originalCatalog = readCatalog()
   const step = path.join(repository, 'examples/step1/step1.py')
   const gallery = path.join(repository, 'examples/gallery/MCMC-Laplace/driver.py')
   const originalStep = readFileSync(step, 'utf8')
@@ -364,4 +368,132 @@ test('incremental Pages matches a clean build and drops obsolete downloads', { t
       await server.stop()
     }
   })
+})
+
+test('one committed percent script produces a checked chapter, downloads and the Jupyter index', {
+  timeout: 180_000,
+}, async (t) => {
+  const project = path.resolve(site, '..')
+  const build = path.join(project, 'build')
+  mkdirSync(build, { recursive: true })
+  const root = mkdtempSync(path.join(build, 'one-script-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const repository = path.join(root, 'repository')
+  mkdirSync(repository)
+  const env = {
+    ...process.env,
+    PY_DEALII_CATALOG_ROOT: repository,
+    PY_DEALII_SITE_URL: 'https://manual.test',
+    PY_DEALII_BASE: '/py-dealii/',
+    PY_DEALII_RENDER_CACHE: '',
+    PY_DEALII_RENDER_SEED: '',
+    ASTRO_TELEMETRY_DISABLED: '1',
+  }
+  const py = (args, options = {}) => execFileSync(python, args, {
+    cwd: repository, env, encoding: 'utf8', ...options,
+  })
+  const git = (...args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim()
+  const put = (file, contents) => {
+    const target = path.join(repository, file)
+    mkdirSync(path.dirname(target), { recursive: true })
+    writeFileSync(target, contents)
+  }
+  const commit = (message) => {
+    git('add', '-A')
+    git('commit', '--quiet', '-m', message)
+    return git('rev-parse', 'HEAD')
+  }
+
+  git('init', '--quiet')
+  git('config', 'user.name', 'Tutorial preview')
+  git('config', 'user.email', 'tutorial-preview@example.invalid')
+  for (const file of ['site/catalog/catalog.json', 'site/catalog/upstream.json', 'notebooks/Start.ipynb']) {
+    put(file, readFileSync(path.join(project, file)))
+  }
+  put('examples/step2/step2.py', '# %% [markdown]\n# # Existing sibling\n# %%\nprint(7)\n')
+  const base = commit('Publish an existing sibling')
+  const script = 'examples/step104/step104.py'
+  const source = '# %% [markdown]\n# # One-file Stokes fixture\n# %% id="answer"\nprint("verified value", 6 * 7)\n'
+  const executions = path.join(root, 'executions')
+  const cold = path.join(root, 'baseline')
+  const stage = path.join(project, 'scripts/notebook_reuse.py')
+  const produce = (output, seed) => py([stage, '--repository', repository, '--output', output,
+    '--runtime-id', 'one-file-test', ...(seed ? ['--seed', seed] : [])])
+  assert.match(produce(cold), /Execution summary: 0 reused, 1 executed/)
+
+  put(script, source)
+  const head = commit('Add the canonical script only')
+  assert.equal(git('diff', '--name-status', base, head), 'A\t' + script)
+  const entry = readCatalog(repository).entries.find(({ id }) => id === 'step-104')
+  assert.equal(entry.title, 'One-file Stokes fixture')
+  assert.deepEqual(entry.prerequisites, ['step-22', 'step-64'])
+  assert.match(entry.description, /Portable matrix-free Stokes solver/)
+  assert.match(entry.upstream.program, /examples\/step-104\/step-104\.cc$/)
+  assert.equal(entry.page, null)
+
+  const paths = Buffer.from(script + '\0')
+  const plan = py([path.join(project, '.github/pr_checks.py'), '--revisions', base, head],
+    { input: paths, stdio: ['pipe', 'pipe', 'pipe'] })
+  for (const suite of ['notebook_generation', 'notebook', 'docs']) assert.match(plan, new RegExp(suite + '=true'))
+  assert.match(plan, /compiler=false/)
+  py(['-c', [
+    'import sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'from pages_publication import publication, trusted_event',
+    'base, head = sys.argv[2:]',
+    'assert publication(head, head, base, manual=False)[0]',
+    'assert not publication(head, head, head, manual=False)[0]',
+    'assert trusted_event("dealii/py-dealii", "refs/heads/main", "push")',
+    'assert not trusted_event("dealii/py-dealii", "refs/pull/42/merge", "pull_request")',
+    'assert not trusted_event("fork/py-dealii", "refs/heads/main", "push")',
+  ].join('\n'), path.join(project, '.github'), base, head])
+
+  assert.match(produce(executions, cold), /Execution summary: 1 reused, 1 executed/)
+  const dist = path.join(root, 'dist')
+  execFileSync(process.execPath, [astro, 'build', '--outDir', dist], {
+    cwd: site, env: { ...env, PY_DEALII_NOTEBOOKS: executions }, stdio: 'pipe',
+  })
+  const prefix = 'tutorial/step-104'
+  const chapter = 'tutorials/step-104/'
+  const landing = readFileSync(path.join(dist, 'tutorials/index.html'), 'utf8')
+  assert.ok(landing.includes('/py-dealii/' + chapter))
+  assert.ok(landing.includes('id="reading-step-104"'))
+  assert.ok(landing.includes('href="/py-dealii/tutorials/#reading-step-64"'))
+  const article = readFileSync(path.join(dist, chapter, 'index.html'), 'utf8')
+  assert.match(article, /<pre>verified value 42/)
+  assert.ok(article.includes(entry.upstream.documentation))
+  assert.ok(article.includes(entry.upstream.program))
+  const downloads = path.join(dist, 'downloads', prefix)
+  const zip = unzipSync(readFileSync(path.join(downloads, 'bundle.zip')))
+  for (const file of ['step104.py', 'step104.ipynb', 'manifest.json']) {
+    assert.deepEqual(Buffer.from(zip[file]), readFileSync(path.join(downloads, file)))
+  }
+  assert.equal(Buffer.from(zip['step104.py']).toString(), source)
+  const notebook = JSON.parse(Buffer.from(zip['step104.ipynb']))
+  assert.match(notebook.cells[0].source, /Original C\+\+ tutorial/)
+  assert.equal(notebook.cells[1].execution_count, 1)
+  assert.match(JSON.stringify(notebook.cells[1].outputs), /verified value 42/)
+
+  const image = path.join(root, 'image')
+  assert.match(py(['-c', [
+    'import sys',
+    'from pathlib import Path',
+    'sys.path[:0] = [sys.argv[1], sys.argv[1] + "/docker"]',
+    'from notebook_downloads import stage_downloads, verify_downloads',
+    'root, image, seed = map(Path, sys.argv[2:])',
+    'stage_downloads(root, image, seed, runtime_id="one-file-test")',
+    'assert len(verify_downloads(root, image)) == 2',
+  ].join('\n'), project, repository, image, executions]), /Execution summary: 2 reused, 0 executed/)
+  assert.match(readFileSync(path.join(image, 'Start.ipynb'), 'utf8'), /downloads\/tutorial\/step-104\/step104.ipynb/)
+  assert.deepEqual(readFileSync(path.join(image, 'downloads', prefix, 'step104.ipynb')),
+    Buffer.from(zip['step104.ipynb']))
+
+  rmSync(path.join(repository, script))
+  const deleted = commit('Remove the canonical script only')
+  const removal = py([path.join(project, '.github/pr_checks.py'), '--revisions', head, deleted],
+    { input: paths, stdio: ['pipe', 'pipe', 'pipe'] })
+  assert.match(removal, /notebook=true/)
+  const clean = path.join(root, 'removed')
+  assert.match(produce(clean, executions), /Execution summary: 1 reused, 0 executed/)
+  assert.ok(!existsSync(path.join(clean, prefix)))
 })

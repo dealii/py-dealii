@@ -47,7 +47,11 @@ function verifyCells(notebook, entry) {
   requireArtifact(first?.cell_type === 'markdown' && /^# +\S.*\n/.test(first.source),
     'expected the original links under the title in the first Markdown cell')
   const original = entry.collection === 'tutorial' ? 'Original C++ tutorial' : 'Original Code Gallery entry'
-  const originalLinks = `[${original}](<${entry.upstream.documentation}>) · [Pinned source](<${entry.upstream.source}>)`
+  const originalLinks = [
+    `[${original}](<${entry.upstream.documentation}>)`,
+    `[Pinned source](<${entry.upstream.source}>)`,
+    ...(entry.upstream.program ? [`[Original C++ source](<${entry.upstream.program}>)`] : []),
+  ].join(' · ')
   requireArtifact(first.source.split('\n')[2] === originalLinks,
     'first Markdown cell has incorrect original documentation or pinned source links')
 }

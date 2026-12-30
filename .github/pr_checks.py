@@ -7,7 +7,7 @@ from notebook_generation_changes import affects_notebook_generation, affects_not
 from tutorial_changes import CONTENT_ROOTS, registered_paths, report, snapshot
 
 
-def select(paths, *, tutorials=None):
+def select(paths, *, tutorials=None, revisions=None):
     paths = set(paths)
     all_suites = {".github/pr_checks.py", ".github/workflows/pr.yml"}
     if all_suites.intersection(paths):
@@ -67,9 +67,9 @@ def select(paths, *, tutorials=None):
             ("docs/", "site/")
         ):
             suites.add("docs")
-    if affects_notebook_generation(paths):
+    if affects_notebook_generation(paths, revisions=revisions):
         suites.add("notebook_generation")
-    if affects_notebook_image_inputs(paths):
+    if affects_notebook_image_inputs(paths, revisions=revisions):
         suites.add("notebook")
     return suites
 
@@ -80,10 +80,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     paths = sys.stdin.buffer.read().decode(errors="surrogateescape").split("\0")
     tutorials = None
+    revisions = None
     if args.revisions:
         before, after = map(snapshot, args.revisions)
+        revisions = (before, after)
         tutorials = before != after
         print(report(before, after), file=sys.stderr)
-    selected = select(paths, tutorials=tutorials)
+    selected = select(paths, tutorials=tutorials, revisions=revisions)
     for name in ("compiler", "runtime", "notebook", "docs", "dependencies", "notebook_generation"):
         print(f"{name}={str(name in selected).lower()}")

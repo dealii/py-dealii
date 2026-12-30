@@ -14,15 +14,19 @@ from pathlib import Path, PurePosixPath
 import nbformat
 
 
+if __package__:
+    from .tutorial_catalog import CATALOG, MARKER, read_catalog
+else:
+    from tutorial_catalog import CATALOG, MARKER, read_catalog
+
+
 REPOSITORY = Path(__file__).resolve().parents[1]
-CATALOG = "site/catalog/catalog.json"
 COLLECTIONS = ("tutorial", "gallery")
 RUNNABLE = {"implemented", "published"}
 SEGMENT = r"[A-Za-z0-9_.-]+"
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 STEP = re.compile(r"step-([1-9][0-9]*)")
 GALLERY = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*")
-MARKER = re.compile(r'# %%(?: +(?P<markdown>\[markdown\]))?(?: +id="(?P<id>[A-Za-z0-9_-]{1,64})")? *')
 
 
 def convert(entry, source):
@@ -79,7 +83,13 @@ def convert(entry, source):
                     raise ValueError(f"{entry['id']}: expected HTTPS upstream links from the catalog")
                 original = ("Original C++ tutorial" if entry["collection"] == "tutorial"
                             else "Original Code Gallery entry")
-                markdown[1:1] = ["", f"[{original}](<{chapter}>) · [Pinned source](<{pinned_source}>)"]
+                links = [f"[{original}](<{chapter}>)", f"[Pinned source](<{pinned_source}>)"]
+                program = upstream.get("program")
+                if program:
+                    if not re.fullmatch(r"https://[^\s<>]+", program):
+                        raise ValueError(f"{entry['id']}: expected an HTTPS link to the original program")
+                    links.append(f"[Original C++ source](<{program}>)")
+                markdown[1:1] = ["", " · ".join(links)]
                 if len(markdown) > 3 and markdown[3]:
                     markdown.insert(3, "")
             cells.append(nbformat.v4.new_markdown_cell("\n".join(markdown), id=cell_id))
@@ -309,7 +319,7 @@ def main():
     if args.profile and not args.execute:
         parser.error("--profile requires --execute")
     try:
-        catalog = json.loads((REPOSITORY / CATALOG).read_bytes())
+        catalog = read_catalog(REPOSITORY)
         if catalog["schema_version"] != 1:
             raise ValueError("unsupported tutorial catalog version")
         if args.all:
