@@ -94,3 +94,12 @@ gh issue edit "$issue" -R "$repo" --remove-label in-progress &&
   clear a reservation. Elapsed time alone never transfers ownership.
 - Monitor checks on the final revision. Report failures and missing checks.
   Merge only with explicit authorization.
+
+## Keep pull request checks complete
+
+The required check on main is `Required PR checks`. The unfiltered
+[PR workflow](.github/workflows/pr.yml) selects suites using
+[the changed paths](.github/pr_checks.py). When adding a suite, register its
+paths, output, reusable workflow call and dependency in the final check.
+Test a matching change and an unrelated change. Keep deployment and
+package publication limited to trusted events. Auto-merge is opt-in per PR.

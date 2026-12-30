@@ -1,14 +1,7 @@
 name: Runtime on deal.II 9.8.0
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/runtime.yml
-      - compiler/**
-      - runtime/**
-      - tests/**
-      - examples/**
-      - docs/adaptive-contract.md
+  workflow_call:
   push:
     branches: [main]
     paths:
