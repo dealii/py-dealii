@@ -31,7 +31,7 @@ def check(degree, geometry):
         np.testing.assert_allclose(fe.shape_values, phi, atol=1e-12, rtol=0)
         np.testing.assert_allclose(fe.shape_gradients, grad, atol=1e-12, rtol=0)
         np.testing.assert_allclose(fe.shape_hessians, hess, atol=1e-12, rtol=0)
-        np.testing.assert_allclose(weights.sum(), cell.measure(), atol=1e-12, rtol=0)
+        np.testing.assert_allclose(weights.sum(), cell.measure, atol=1e-12, rtol=0)
 
         size = len(fe.dof_indices())
         mass, stiffness, load = np.zeros((size, size)), np.zeros((size, size)), np.zeros(size)

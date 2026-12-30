@@ -59,7 +59,7 @@ def test_scalar_cell_and_field(geometry, points_per_rule, degree):
         np.testing.assert_allclose(fe.shape_values.sum(axis=1), 1, atol=1e-12, rtol=0)
         np.testing.assert_allclose(fe.shape_gradients.sum(axis=1), 0, atol=1e-12, rtol=0)
         np.testing.assert_allclose(fe.shape_hessians.sum(axis=1), 0, atol=1e-12, rtol=0)
-        np.testing.assert_allclose(fe.JxW.sum(), cell.measure(), atol=1e-12, rtol=0)
+        np.testing.assert_allclose(fe.JxW.sum(), cell.measure, atol=1e-12, rtol=0)
         x, y = fe.quadrature_points.T
         np.testing.assert_allclose(fe.get_function_values(u), 1 + 2 * x - 3 * y, atol=1e-12, rtol=0)
         np.testing.assert_allclose(fe.get_function_gradients(u), np.tile([2, -3], (len(x), 1)),

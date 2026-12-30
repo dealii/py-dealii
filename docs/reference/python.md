@@ -202,8 +202,9 @@ unit-source load on a single cell, first in loops and then with NumPy.
 import dealii as d
 import numpy as np
 
-tria = d.Triangulation()
-d.GridGenerator.hyper_cube(tria)
+s = d.Dimensions(2)
+tria = s.Triangulation()
+s.GridGenerator.hyper_cube(tria)
 V = d.FunctionSpace(tria, "Q", 2)
 fe = d.FEValues(V, d.QGauss(3))
 fe.reinit(next(iter(V.active_cells())))
