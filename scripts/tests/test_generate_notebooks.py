@@ -280,6 +280,12 @@ class GeneratorTests(unittest.TestCase):
             self.gallery["python"],
             self.input,
             "scripts/generate_notebooks.py",
+            "scripts/notebook_execution.py",
+            "scripts/notebook_kernel.py",
+            "scripts/requirements-notebook-execution.txt",
+            "scripts/tests/test_execute_notebooks.py",
+            "scripts/tests/fixtures/notebook_execution/samples.txt",
+            "site/catalog/executed-manifest.schema.json",
             ".github/workflows/notebook-generation.yml",
         ):
             self.assertTrue(affects({filename}, self.repository), filename)

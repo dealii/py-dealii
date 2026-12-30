@@ -48,7 +48,34 @@
       "required": ["command"],
       "properties": {
         "command": { "$ref": "#/definitions/text" },
-        "description": { "$ref": "#/definitions/text" }
+        "description": { "$ref": "#/definitions/text" },
+        "execution": { "$ref": "#/definitions/execution_profile" },
+        "full": { "$ref": "#/definitions/execution_profile" }
+      }
+    },
+    "execution_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "args": { "type": "array", "items": { "type": "string" } },
+        "timeout_seconds": { "type": "integer", "minimum": 1 },
+        "threads": { "type": "integer", "minimum": 1 },
+        "memory_mib": { "type": "integer", "minimum": 1 },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cell", "name", "expected", "atol", "rtol"],
+            "properties": {
+              "cell": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+              "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+              "expected": { "type": "number" },
+              "atol": { "type": "number", "minimum": 0 },
+              "rtol": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
       }
     },
     "output": {
@@ -57,7 +84,7 @@
       "required": ["cell", "kind"],
       "properties": {
         "cell": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
-        "kind": { "enum": ["text", "table", "image"] }
+        "kind": { "enum": ["text", "table", "math", "image"] }
       }
     },
     "entry": {

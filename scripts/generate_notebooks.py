@@ -224,31 +224,47 @@ def write_file(path, data):
             temp.unlink(missing_ok=True)
 
 
-def stage(entries, output, repository, *, check, all_entries):
+def stage(entries, output, repository, *, check, all_entries, execute=False, profile="short"):
     if output.is_symlink() or (output.exists() and not output.is_dir()):
         raise ValueError(f"{output}: expected an output directory without a symlink")
     output = output.resolve()
+    if execute:
+        if __package__:
+            from . import notebook_execution
+        else:
+            import notebook_execution
+
     expected = {}
     selected = set()
+    problems = []
     for entry in entries:
         base = bundle_path(entry)
         if base in selected:
             raise ValueError(f"duplicate bundle {base}")
         selected.add(base)
-        for filename, data in build_bundle(entry, repository).items():
+        files = build_bundle(entry, repository)
+        if execute:
+            try:
+                if check:
+                    current = {}
+                    for filename in files:
+                        path = output_file(output, base / filename)
+                        if path.exists():
+                            current[filename] = path.read_bytes()
+                        else:
+                            problems.append(f"missing {base / filename}")
+                    if len(current) == len(files):
+                        notebook_execution.verify_bundle(entry, files, current, profile)
+                else:
+                    files = notebook_execution.execute_bundle(entry, files, profile)
+            except ImportError as error:
+                raise ValueError(f"{base}: install requirements-notebook-execution.txt ({error})") from error
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, nbformat.ValidationError) as error:
+                raise ValueError(f"{base}: {error}") from error
+        for filename, data in files.items():
             expected[base / filename] = data
 
-    changed = {}
-    problems = []
-    for relative, data in expected.items():
-        path = output_file(output, relative)
-        if not path.exists():
-            problems.append(f"missing {relative}")
-            changed[path] = data
-        elif path.read_bytes() != data:
-            problems.append(f"changed {relative}")
-            changed[path] = data
-    if check:
+    if check or execute:
         scopes = map(PurePosixPath, COLLECTIONS) if all_entries else sorted(selected)
         for scope in scopes:
             folder = output / scope
@@ -259,6 +275,19 @@ def stage(entries, output, repository, *, check, all_entries):
                 relative = path.relative_to(output)
                 if (path.is_symlink() or not path.is_dir()) and relative not in expected:
                     problems.append(f"unexpected {relative}")
+        if execute and (check or problems):
+            return problems
+
+    changed = {}
+    for relative, data in expected.items():
+        path = output_file(output, relative)
+        if not path.exists():
+            problems.append(f"missing {relative}")
+            changed[path] = data
+        elif path.read_bytes() != data:
+            problems.append(f"changed {relative}")
+            changed[path] = data
+    if check:
         return problems
 
     for path, data in changed.items():
@@ -274,7 +303,11 @@ def main():
     selection.add_argument("--all", action="store_true", help="convert all implemented and published entries")
     parser.add_argument("--output", type=Path, required=True, help="directory for generated downloads")
     parser.add_argument("--check", action="store_true", help="report missing, changed or unexpected files without writing")
+    parser.add_argument("--execute", action="store_true", help="save verified results from a fresh kernel")
+    parser.add_argument("--profile", choices=("short", "full"), help="execution profile (default: short)")
     args = parser.parse_args()
+    if args.profile and not args.execute:
+        parser.error("--profile requires --execute")
     try:
         catalog = json.loads((REPOSITORY / CATALOG).read_bytes())
         if catalog["schema_version"] != 1:
@@ -288,12 +321,14 @@ def main():
                        if (entry["collection"], entry["id"]) == (collection, entry_id)]
             if not entries:
                 raise ValueError(f"unknown {collection} entry {entry_id}")
-        problems = stage(entries, args.output, REPOSITORY, check=args.check, all_entries=args.all)
+        problems = stage(entries, args.output, REPOSITORY, check=args.check, all_entries=args.all,
+                         execute=args.execute, profile=args.profile or "short")
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
     if problems:
         parser.exit(1, "\n".join(problems) + "\n")
-    print(f"{'Checked' if args.check else 'Generated'} {len(entries)} notebook bundle(s).")
+    action = "Checked" if args.check else "Executed" if args.execute else "Generated"
+    print(f"{action} {len(entries)} notebook bundle(s).")
 
 
 if __name__ == "__main__":

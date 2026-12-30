@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Executed py-dealii notebook bundle manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "stage", "entry", "source", "notebook", "inputs", "run_profile", "outputs", "execution"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "stage": { "const": "executed" },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collection", "id", "slug"],
+      "properties": {
+        "collection": { "enum": ["tutorial", "gallery"] },
+        "id": { "type": "string" },
+        "slug": { "type": "string" }
+      }
+    },
+    "source": { "allOf": [{ "$ref": "#/definitions/file" }, { "required": ["repository_path"] }] },
+    "notebook": { "$ref": "#/definitions/file" },
+    "inputs": {
+      "type": "array",
+      "items": { "allOf": [{ "$ref": "#/definitions/file" }, { "required": ["repository_path", "attribution"] }] }
+    },
+    "run_profile": { "type": "object", "required": ["command"] },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cell", "kinds"],
+        "properties": {
+          "cell": { "$ref": "#/definitions/cell" },
+          "kinds": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": { "enum": ["text", "table", "math", "image"] }
+          }
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "settings", "environment", "tools", "checks"],
+      "properties": {
+        "profile": { "enum": ["short", "full"] },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["args", "timeout_seconds", "threads", "memory_mib", "checks"],
+          "properties": {
+            "args": { "type": "array", "items": { "type": "string" } },
+            "timeout_seconds": { "$ref": "#/definitions/limit" },
+            "threads": { "$ref": "#/definitions/limit" },
+            "memory_mib": { "$ref": "#/definitions/limit" },
+            "checks": { "type": "array", "items": { "$ref": "#/definitions/check" } }
+          }
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["python", "platform", "machine", "packages"],
+          "properties": {
+            "python": { "type": "string" },
+            "platform": { "type": "string" },
+            "machine": { "type": "string" },
+            "packages": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["runner_sha256", "nbformat", "nbclient", "ipykernel"],
+          "properties": {
+            "runner_sha256": { "$ref": "#/definitions/digest" },
+            "nbformat": { "type": "string" },
+            "nbclient": { "type": "string" },
+            "ipykernel": { "type": "string" }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              { "$ref": "#/definitions/check" },
+              { "required": ["actual"] }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "cell": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "limit": { "type": "integer", "minimum": 1 },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" },
+        "sha256": { "$ref": "#/definitions/digest" },
+        "repository_path": { "type": "string" },
+        "attribution": { "type": "string" }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cell", "name", "expected", "atol", "rtol"],
+      "properties": {
+        "cell": { "$ref": "#/definitions/cell" },
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+        "expected": { "type": "number" },
+        "atol": { "type": "number", "minimum": 0 },
+        "rtol": { "type": "number", "minimum": 0 },
+        "actual": { "type": "number" }
+      }
+    }
+  }
+}
