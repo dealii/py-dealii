@@ -15,7 +15,9 @@ def test_legacy_python_exports_import_without_native():
         [
             sys.executable,
             "-c",
-            "import sys\nfrom dealii import Function, FunctionSpace, Mesh, QGauss, solve\n"
+            "import sys\n"
+            "from dealii import DoFHandler, Function, FunctionSpace, GridGenerator, "
+            "QGauss, Triangulation, solve\n"
             "assert 'dealii._native' not in sys.modules",
         ],
         check=True,
@@ -24,21 +26,21 @@ def test_legacy_python_exports_import_without_native():
 
 def test_legacy_explicit_and_convenient_square_solve(tmp_path):
     pytest.importorskip("dealii._native")
-    from dealii import DoFHandler, FE_Q, MappingQ1, Triangulation
+    from dealii import DoFHandler, FE_Q, GridGenerator, Triangulation
 
     tria = Triangulation()
-    tria.generate_unit_square(2, 2)
-    mesh = d.Mesh(tria, MappingQ1())
+    GridGenerator.subdivided_hyper_rectangle(tria, [2, 2], (0., 0.), (1., 1.))
     element = FE_Q(1)
     handler = DoFHandler(tria)
     handler.distribute_dofs(element)
-    explicit = d.FunctionSpace(mesh, element, handler)
-    convenient = d.FunctionSpace(mesh, "Q", 1)
+    explicit = d.FunctionSpace(tria, element, handler)
+    convenient = d.FunctionSpace(tria, "Q", 1)
 
     assert (tria.dim, tria.spacedim) == (2, 2)
     assert explicit.n_dofs == convenient.n_dofs == 9
     assert explicit.dof_handler is handler and explicit.finite_element is element
-    assert ufl.SpatialCoordinate(mesh).ufl_shape == (2,)
+    assert explicit.triangulation is handler.triangulation is tria
+    assert ufl.SpatialCoordinate(tria).ufl_shape == (2,)
 
     def solve(space):
         p, v = ufl.TrialFunction(space), ufl.TestFunction(space)

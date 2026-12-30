@@ -102,7 +102,7 @@ class GridGenerator:
     """Populate an empty triangulation with a deal.II grid."""
 
     @staticmethod
-    def subdivided_hyper_rectangle(tria, repetitions, p1, p2, colorize=False):
+    def subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False):
         """Generate a 2D quadrilateral grid between opposite corners p1 and p2."""
         if not isinstance(tria, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
