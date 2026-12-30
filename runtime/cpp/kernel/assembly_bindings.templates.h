@@ -6,6 +6,7 @@
 #include "local_cell_assembly.h"
 
 #include "action/matrix_free_action.h"
+#include "assembly/affine_constraints_bindings.h"
 #include "assembly/matrix_tools_bindings.h"
 #include "assembly/boundary_values_bindings.h"
 #include "assembly/scalar_assembly.h"
@@ -363,9 +364,7 @@ namespace py_dealii::detail
     static void
     check_constraints(const DofLayout &layout, const SystemConstraints &constraints)
     {
-      constraints.validate();
-      if (&layout != constraints.layout.get())
-        throw std::invalid_argument("constraints belong to another DoF handler");
+      constraints.validate_for(layout);
     }
 
     static std::vector<double>
@@ -475,8 +474,8 @@ namespace py_dealii::detail
                const linear::SerialSolveOptions &options,
                const std::optional<std::vector<double>> &initial_field = std::nullopt)
     {
-      matrix.validate_layout(*constraints.layout);
       constraints.validate();
+      matrix.validate_layout(*constraints.layout);
       if (constraints.size != matrix.entries.m())
         throw std::invalid_argument("the constraints and matrix sizes differ");
       Vector solution;
@@ -584,22 +583,7 @@ namespace py_dealii::detail
           matrix.entries.vmult(result, values);
           return to_list(result);
         });
-      nb::class_<SystemConstraints>(module, "AffineConstraints")
-        .def_prop_ro("dim", [](const SystemConstraints &) { return dim; })
-        .def_prop_ro("spacedim", [](const SystemConstraints &) { return spacedim; })
-        .def_prop_ro("_mapping", [](const SystemConstraints &system) { return system.mapping; })
-        .def("is_constrained", [](const SystemConstraints &system, DofIndex i) {
-          system.validate();
-          check_index(i, system.size);
-          return system.constraints.is_constrained(i);
-        })
-        .def("inhomogeneity", [](const SystemConstraints &system, DofIndex i) {
-          system.validate();
-          check_index(i, system.size);
-          return system.constraints.get_inhomogeneity(i);
-        })
-        .def("distribute", &apply_constraints, "values"_a)
-        .def("homogeneous", &SystemConstraints::homogeneous);
+      register_affine_constraints(module, &apply_constraints);
       register_boundary_values<dim, spacedim>(module);
       module.def("prepare_constraints", &SystemConstraints::prepare, "layout"_a, "mapping"_a, "bcs"_a);
       if constexpr (dim == 2 && spacedim == 2)

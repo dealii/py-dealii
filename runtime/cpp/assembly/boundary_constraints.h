@@ -2,6 +2,7 @@
 #define PY_DEALII_BOUNDARY_CONSTRAINTS_H
 
 #include "boundary_trace.h"
+#include "prescribed_boundary_values.h"
 
 #include <deal.II/base/function_lib.h>
 #include <deal.II/dofs/dof_tools.h>
@@ -39,12 +40,7 @@ namespace py_dealii::assembly
     dealii::DoFTools::make_hanging_node_constraints(dofs, constraints);
     BoundaryValueMap prescribed;
     const auto merge = [&](const BoundaryValueMap &values) {
-      for (const auto &[dof, value] : values)
-        {
-          const auto [entry, inserted] = prescribed.emplace(dof, value);
-          if (!inserted && entry->second != value)
-            throw std::invalid_argument("conflicting Dirichlet values on one DoF");
-        }
+      merge_prescribed_boundary_values(prescribed, values);
     };
 
     const auto &element = dofs.get_fe();
@@ -91,12 +87,7 @@ namespace py_dealii::assembly
           }
       }
 
-    for (const auto &[dof, value] : prescribed)
-      if (!constraints.is_constrained(dof))
-        {
-          constraints.add_line(dof);
-          constraints.set_inhomogeneity(dof, value);
-        }
+    add_prescribed_boundary_values(constraints, prescribed);
     constraints.close();
     return constraints;
   }

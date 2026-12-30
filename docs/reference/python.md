@@ -532,7 +532,7 @@ writer works without PyVista or Python VTK. Open the file in ParaView or use
 ## Boundary interpolation
 
 ```text wrap
-d.VectorTools.interpolate_boundary_values(dh, boundary_id, value, *, mapping=None)
+d.VectorTools.interpolate_boundary_values(dh, boundary_id, value, constraints=None, *, mapping=None)
 ```
 
 Use a distributed serial scalar Q1/Q2 or triangular P1/P2 handler. Pass a
@@ -545,11 +545,15 @@ compatible `mapping=` to override it for one call. The same operation is
 available through `d.Dimensions(2).VectorTools` and
 `d.Dimensions(3).VectorTools` for their supported scalar spaces.
 
-The result is a read-only snapshot keyed by global DoF index. It supports
-`len(values)`, iteration, `values[index]` and `dict(values)`. Pass one
+The three-argument call returns a read-only snapshot keyed by global DoF
+index. It supports `len(values)`, iteration, `values[index]` and `dict(values)`. Pass one
 numeric boundary ID. For example, ID `0` selects every side of an uncolored
 square, while a colored side includes its own corners and any edge DoFs.
 An absent ID raises `ValueError`.
+
+Pass an open [`AffineConstraints`](#affine-constraints) object as the fourth
+argument to add boundary prescriptions through the same mapped trace. This
+form returns `None` and supports serial scalar Q1/Q2 in two dimensions.
 
 Use this snapshot to inspect prescribed values or when eliminating boundary
 DoFs explicitly. Use `DirichletBC` for assembly and solves that prepare
@@ -569,6 +573,63 @@ requires a mesh without hanging nodes. Its elimination applies known values
 at individual DoFs, while a hanging DoF is tied to other DoFs by an affine
 relation. Use the [constrained assembly path](https://github.com/dealii/py-dealii/issues/19)
 to incorporate those relations when scattering and reconstructing the field.
+
+## Affine constraints
+
+```text wrap
+d.AffineConstraints()
+d.DoFTools.make_hanging_node_constraints(dh, constraints)
+constraints.close()
+constraints.is_constrained(i)
+constraints.entries(i)
+constraints.inhomogeneity(i)
+constraints.homogeneous()
+constraints.distribute(values)
+```
+
+In the explicit step-6 path, start with an open object and populate it with
+hanging relations and boundary values. The first successful population binds
+it to the exact DoF handler and layout generation, even when it adds zero
+rows. Populate both kinds of constraints in either order. Prescriptions
+that meet at one DoF must agree, and hanging relations take precedence over
+direct prescriptions. deal.II resolves chains and substitutes prescribed
+masters into the offsets when you close. Closing again on the current layout
+is harmless. Closing before population or populating after close raises
+`ValueError`, including for the closed constraints returned by assembly.
+
+On a closed layout, a row represents
+`u[i] = offset + sum(weight * u[master] for master, weight in entries)`.
+`entries(i)` returns `None` for a free DoF, `()` for a prescribed value with no
+masters, or an independent immutable tuple of `(global_master, weight)` pairs.
+`inhomogeneity(i)` returns the offset (zero for a free DoF). Invalid indices
+raise `IndexError` when out of range and `TypeError` for nonintegers.
+`homogeneous()` returns closed constraints with the same rows and zero offsets.
+
+With an adaptive step-6 space `V` and boundary ID 0, inspect the closed rows and
+distribute them into the field `u`.
+
+```python
+s = d.Dimensions(2)
+dh = V.dof_handler
+constraints = s.AffineConstraints()
+s.DoFTools.make_hanging_node_constraints(dh, constraints)
+s.VectorTools.interpolate_boundary_values(dh, 0, 0.0, constraints)
+constraints.close()
+
+for i in range(dh.n_dofs()):
+    row = constraints.entries(i)
+    if row:
+        print(i, constraints.inhomogeneity(i), row)
+constraints.distribute(u)
+```
+
+Use the same inspection and distribution methods on `system.constraints`.
+`distribute(u)` updates a compatible `Function` in place, advances its revision
+once and returns `None`. A sequence of DoF values still returns a distributed
+list and leaves the input sequence untouched. Open constraints, an unrelated
+handler, or a stale layout after mesh adaptation, DoF redistribution or
+renumbering raise `ValueError`. Distribution during a field edit raises
+`RuntimeError`. Failed population or distribution preserves the inputs.
 
 ## Fields and mutation
 

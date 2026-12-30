@@ -1,3 +1,4 @@
+#include <deal.II/base/function_lib.h>
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/dofs/dof_renumbering.h>
@@ -55,6 +56,43 @@ namespace
       return point.square();
     }
   };
+
+  void
+  print_constraint_rows(const unsigned int degree, const std::string_view boundary)
+  {
+    using namespace dealii;
+    Triangulation<2> tria;
+    // The seven-cell nonconforming square from the step-6 reference.
+    GridGenerator::subdivided_hyper_cube(tria, 2, 0., 1., boundary == "bottom");
+    tria.begin_active()->set_refine_flag();
+    tria.execute_coarsening_and_refinement();
+    const FE_Q<2> element(degree);
+    DoFHandler<2> dofs(tria);
+    dofs.distribute_dofs(element);
+
+    AffineConstraints<double> constraints;
+    DoFTools::make_hanging_node_constraints(dofs, constraints);
+    if (boundary != "none")
+      VectorTools::interpolate_boundary_values(
+        get_default_linear_mapping(tria), dofs, boundary == "bottom" ? 2 : 0,
+        Functions::ConstantFunction<2>(boundary == "bottom" ? 3.5 : 0.0), constraints);
+    constraints.close();
+
+    Vector<double> field(dofs.n_dofs());
+    for (types::global_dof_index i = 0; i < field.size(); ++i)
+      field[i] = i + 0.25;
+    constraints.distribute(field);
+    for (types::global_dof_index i = 0; i < field.size(); ++i)
+      {
+        const auto *entries = constraints.get_constraint_entries(i);
+        std::cout << (entries != nullptr) << ' ' << constraints.get_inhomogeneity(i)
+                  << ' ' << field[i];
+        if (entries != nullptr)
+          for (const auto &[master, weight] : *entries)
+            std::cout << ' ' << master << ' ' << weight;
+        std::cout << '\n';
+      }
+  }
 
   void
   evaluate_boundary(const unsigned int degree, const bool adaptive)
@@ -169,6 +207,12 @@ namespace
 int
 main(int argc, char **argv)
 {
+  if (argc == 4 && std::string_view(argv[1]) == "--constraint-rows")
+    {
+      std::cout << std::setprecision(17);
+      print_constraint_rows(std::string_view(argv[2]) == "2" ? 2 : 1, argv[3]);
+      return 0;
+    }
   if (argc == 2 && std::string_view(argv[1]) == "--cuthill-mckee")
     {
       print_cuthill_mckee_cells();

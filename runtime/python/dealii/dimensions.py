@@ -15,6 +15,7 @@ from ufl.equation import Equation
 _DEFAULT_PAIR = (2, 2)
 _ACTIVE_PAIR = ContextVar("dealii_dimensions", default=_DEFAULT_PAIR)
 _NATIVE_EXPORTS = {
+    "AffineConstraints",
     "SphericalManifold",
     "Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
     "TriangulationCell", "TriangulationFace", "DoFCell",
@@ -75,6 +76,7 @@ _PLANNED_OPERATIONS = {
 _NAMESPACES = {
     "DoFRenumbering": {"Cuthill_McKee"},
     "DoFTools": {
+        "make_hanging_node_constraints",
         "make_sparsity_pattern",
         "map_dofs_to_support_points",
     },
