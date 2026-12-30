@@ -1,0 +1,162 @@
+# Python API
+
+Import the runtime as `import dealii as d`. This reference covers the
+implemented real-double serial 2D APIs for scalar Q1/Q2 and repeated scalar
+elements for two-component fields. See the [installation guide](../installation.md)
+for dependency requirements and the [Poisson](../tutorials/poisson.md) and
+[hyperelastic](../tutorials/hyperelastic.md) tutorials for complete programs.
+
+## Triangulation and function spaces
+
+```text wrap
+d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)
+d.DoFHandler(triangulation)
+d.FunctionSpace(triangulation, element, degree_or_handler)
+d.VectorFunctionSpace(triangulation, family, degree)
+```
+
+Create a `Triangulation` and populate it with `GridGenerator`. For a
+rectangular domain, `repetitions` gives the cell counts along each axis and
+`p1` and `p2` give the lower and upper corners. Set `colorize=True` to
+assign different boundary IDs by side. The [Poisson example](../tutorials/poisson.md)
+builds a unit square this way. For UFL coordinates, pass
+`tria.ufl_domain()` to `ufl.SpatialCoordinate`. The triangulation chooses the
+default linear geometry mapping, available through `tria.get_default_mapping()`.
+
+`FunctionSpace(tria, "Q", degree)` creates a scalar space. The explicit form
+`FunctionSpace(tria, fe, dh)` retains an already distributed handler and the
+element it was distributed with. `VectorFunctionSpace(tria, "Q", degree)`
+constructs a repeated scalar Q element for two components. Both convenience
+constructors also accept `"Lagrange"`. Use the actual space in UFL arguments
+and fields. `V.triangulation`, `V.n_dofs`, `V.dof_handler` and
+`V.finite_element` expose the runtime layout.
+
+The mapping and finite element types below are lazy native exports.
+Importing `dealii` loads the Python module, while requesting one of these
+symbols loads `dealii._native`.
+
+```text wrap
+d.Mapping
+d.MappingQ1()
+d.FE_Q(degree)
+d.FESystem(base_element, multiplicity)
+```
+
+`Mapping` is the native mapping base type, and `MappingQ1` supplies its
+concrete quadrilateral Q1 implementation. With the explicit space construction
+path, distribute the selected element with `dh.distribute_dofs(fe)` and
+inspect the layout with `dh.n_dofs()`. The handler and space retain the same
+triangulation. The space checks the identity of the triangulation and the
+element the handler was distributed with.
+
+The triangulation supplies `n_active_cells()`, `boundary_ids()` and
+`refine_global(steps)`, and its `dim`, `spacedim` and `generation`
+properties are read-only.
+
+## Fields and mutation
+
+```text wrap
+d.Function(space)
+d.Constant(triangulation, value)
+```
+
+A `Function` is a UFL coefficient with a stable symbolic identity. Its
+`function_space` property returns the space that owns its layout.
+`u.snapshot()` returns a revision and an independent NumPy copy.
+`u.assign(values)` copies a compatible real array or a field on the same
+space. Within `with u.edit() as draft:`, modify the temporary array and
+commit by leaving the context normally. An exception discards the edit.
+A read during the edit raises `RuntimeError`.
+
+Changing coefficients or constants preserves compiled artifacts while
+refreshing sampled values. `c.value` and `c.snapshot()` return copies, and
+`c.assign(value)` preserves the symbolic shape.
+
+A space retains its triangulation generation and handler layout generation. After a
+mesh change or DoF redistribution, old fields and runtime operands reject
+operations that access the stale layout with `ValueError`. Build a fresh
+space, reconstruct the boundary conditions and UFL forms, and initialize
+its fields against the current DoF layout.
+
+## Quadrature, constraints and assembly
+
+```text wrap
+d.QGauss(n)
+d.DirichletBC(space, value, boundary)
+d.assemble(form, *, quadrature=None, cache_dir=None, compiler="c++")
+d.assemble_system(a, L, bcs=(), *, quadrature=None, cache_dir=None, compiler="c++")
+d.AssembledSystem(matrix, rhs, constraints)
+```
+
+`QGauss(n)` specifies the number of Gauss points per coordinate direction.
+The automatic rule uses polynomial degrees when the runtime can establish
+them and otherwise uses the largest element degree plus two points.
+For comparisons of nonpolynomial forms, use one explicit rule throughout.
+
+`DirichletBC` accepts a numeric boundary ID or `"on_boundary"`. Pass a real
+scalar value for a scalar space or a value per component for a vector space.
+`assemble` evaluates the raw functional, vector or matrix for a rank-zero,
+rank-one or rank-two UFL form, respectively. `assemble_system` applies
+closed constraints with joint matrix and right-hand-side assembly, including
+the lifting needed for nonzero boundary values.
+
+An `AssembledSystem` exposes its sparse `matrix`, NumPy `rhs` and native
+`constraints`. It can be unpacked as `A, b = system`. Use
+`A.vmult(values)` for the sparse matrix product. The equations retain the
+global DoF numbering, with constrained rows handled according to deal.II's
+`AffineConstraints` convention.
+
+## Solves and reports
+
+```text wrap
+d.solve(equation, u, bcs=(), *, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, **newton_options)
+d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials)
+d.LinearSolveError(message, report)
+```
+
+Pass a bilinear form equal to a linear form for a linear solve, or
+`R == 0` for a nonlinear residual. The nonlinear path accepts a tangent
+`J` or differentiates the residual with UFL. Newton keywords include
+`atol`, `rtol`, `max_iterations` and `max_backtracks`. The user field
+updates after successful solves and carries the last accepted iterate on
+numerical Newton failure. The [hyperelastic example](../tutorials/hyperelastic.md)
+checks both Jacobian choices and tests the residual independently.
+
+The serial default `backend="umfpack"` requires deal.II with UMFPACK.
+`backend="gmres"` explicitly selects GMRES with identity preconditioning,
+a zero starting vector, a 1000-iteration limit and a residual target of
+`max(1e-14, 1e-12 * ||rhs||₂)`. A missing backend or numerical linear
+failure raises `LinearSolveError` with its `.report`, preserving the input
+field. Numerical Newton failure raises `dealii.nonlinear.NewtonSolveError`
+with its `.report` and last accepted `.solution`.
+
+Successful calls return a `SolveReport`. A linear success reports one solve
+and the recomputed norm on the constrained algebraic system. Its
+`iterations` field counts that solve. Newton reports accepted updates and
+the free residual history, with trial and backtracking counts separate.
+The report gives diagnostic information, so use the independent tests in
+the [verification chapter](../development-status.md) for approximation error
+and equilibrium.
+
+## MatrixFree and FEValues operator actions
+
+```text wrap
+d.apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None, cache_dir=None)
+```
+
+`apply` evaluates the action of a bilinear form on a compatible
+`Function` increment without constructing a global matrix. Use the default
+`method="matrix_free"` for deal.II MatrixFree evaluation or
+`method="fe_values"` for a directly integrated directional residual. Both
+use homogeneous constraints for the increment, including when the supplied
+boundary condition has inhomogeneous state values. The physical coefficient
+used by the form must already contain its prescribed values. The returned
+array is in global DoF order with zero entries at constrained indices.
+
+Compare the two actions with the assembled matrix using the
+[same quadrature and constraints](../../tests/integration/test_operator_action.py).
+Adaptive assembly and transfer, the planned CG overload, MPI and 3D runtime
+execution belong to the [proposed adaptive contract](../adaptive-contract.md)
+and [project plan](../plan.md). The [standalone compiler](ufl.md) has its own,
+separate element and form coverage.

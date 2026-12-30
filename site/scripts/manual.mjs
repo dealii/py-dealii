@@ -1,6 +1,6 @@
 export const sections = [
   {
-    label: 'Get started',
+    label: 'Start here',
     guides: [
       {
         slug: 'start/notebooks',
@@ -11,12 +11,93 @@ export const sections = [
     ],
   },
   {
+    label: 'Installation',
+    guides: [
+      {
+        slug: 'installation',
+        source: 'docs/installation.md',
+        description: 'Use the notebook image or install the compiler and native runtime from source.',
+      },
+    ],
+  },
+  {
     label: 'Tutorials',
     guides: [
       {
         slug: 'tutorials/poisson',
         source: 'docs/tutorials/poisson.md',
         description: 'Solve scalar Poisson with UFL and verify Q1 and Q2 convergence.',
+      },
+      {
+        slug: 'tutorials/hyperelastic',
+        source: 'docs/tutorials/hyperelastic.md',
+        description: 'Solve and verify nonlinear equilibrium for a compressible hyperelastic material.',
+      },
+    ],
+  },
+  {
+    label: 'Python API',
+    guides: [
+      {
+        slug: 'reference/python',
+        source: 'docs/reference/python.md',
+        description: 'Construct runtime objects and use the public assembly, solve and action APIs.',
+      },
+    ],
+  },
+  {
+    label: 'UFL compiler and JIT',
+    guides: [
+      {
+        slug: 'reference/ufl',
+        source: 'docs/reference/ufl.md',
+        description: 'Find the form-lowering, standalone header and JIT entry points and supported forms.',
+      },
+      {
+        slug: 'tutorials/compiler',
+        source: 'docs/tutorials/compiler.md',
+        description: 'Generate C++ and check scalar JIT, batched and SIMD evaluations.',
+      },
+    ],
+  },
+  {
+    label: 'Numerical verification',
+    guides: [
+      {
+        slug: 'verification/results',
+        source: 'docs/development-status.md',
+        sections: ['Tested configurations', 'Hyperelastic evidence', 'Measured costs'],
+        description: 'Review historical configurations, numerical outcomes and measured agreement.',
+      },
+      {
+        slug: 'verification/plan',
+        source: 'docs/verification.md',
+        description: 'Read the proposed independent checks for each implementation milestone.',
+      },
+    ],
+  },
+  {
+    label: 'Developers',
+    guides: [
+      {
+        slug: 'developers/plan',
+        source: 'docs/plan.md',
+        description: 'Review design decisions, proposed work and milestone scope.',
+      },
+      {
+        slug: 'developers/contracts',
+        source: 'docs/contracts.md',
+        description: 'Read the proposed interfaces between UFL, the compiler and the runtime.',
+      },
+      {
+        slug: 'developers/adaptive-contract',
+        source: 'docs/adaptive-contract.md',
+        description: 'Read the proposed ownership and assembly contract for adaptive examples.',
+      },
+      {
+        slug: 'developers/work-packages',
+        source: 'docs/work-packages.md',
+        description: 'See the planning baseline and the M6 package responsibilities.',
       },
     ],
   },

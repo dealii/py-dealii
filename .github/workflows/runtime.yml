@@ -10,6 +10,7 @@ on:
       - runtime/**
       - tests/**
       - examples/**
+      - docs/reference/python.md
   workflow_dispatch:
 
 permissions:
@@ -43,7 +44,7 @@ jobs:
           docker run --rm -i --entrypoint bash -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
           workspace=$(mktemp -d)
-          cp -R /source/compiler /source/runtime /source/tests /source/examples "$workspace/"
+          cp -R /source/compiler /source/runtime /source/tests /source/examples /source/docs "$workspace/"
           cd "$workspace"
           uv venv --python /usr/bin/python3 .test-env
           source .test-env/bin/activate

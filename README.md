@@ -2,6 +2,8 @@
 
 Assemble and solve variational problems written in UFL with [deal.II](https://www.dealii.org/). The Jupyter image includes deal.II 9.8.0 and the two Python packages built from this repository.
 
+Read the [py-dealii manual](https://dealii.github.io/py-dealii/) for installation, tutorials and API references.
+
 ## Start Jupyter locally
 
 From the repository root on Linux or macOS, build the image once. This works without access to the project's GitHub Container Registry (GHCR) package.

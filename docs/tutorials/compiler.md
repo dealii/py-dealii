@@ -17,7 +17,7 @@ configure and compile inside an active compute allocation.
 # Use the node's selected Python when provided.
 "${PY_DEALII_PYTHON:-python3}" -m venv .venv
 .venv/bin/python -m pip install ./compiler
-.venv/bin/python -m pip install fenics-basix==0.11.0
+.venv/bin/python -m pip install fenics-basix==0.12.0
 .venv/bin/python -m pip check
 ```
 
