@@ -5,8 +5,8 @@ import Ajv from 'ajv'
 import schema from './schema.json' with { type: 'json' }
 import pins from './upstream.json' with { type: 'json' }
 
-export const catalogFile = fileURLToPath(new URL('./catalog.json', import.meta.url))
-const repository = fileURLToPath(new URL('../../', import.meta.url))
+export const catalogRepository = fileURLToPath(new URL('../../', import.meta.url))
+export const catalogFile = path.join(catalogRepository, 'site/catalog/catalog.json')
 const validateShape = new Ajv().compile(schema)
 
 function checkFile(repository, root, filename, field) {
@@ -76,7 +76,7 @@ function validateEntry(entry, repository) {
   }
 }
 
-export function validateCatalog(catalog, root = repository) {
+export function validateCatalog(catalog, root = catalogRepository) {
   if (!validateShape(catalog)) {
     throw new Error(`Invalid catalog: ${validateShape.errors.map(({ instancePath, message }) =>
       `${instancePath || '/'} ${message}`).join(', ')}`)
@@ -111,6 +111,6 @@ export function validateCatalog(catalog, root = repository) {
   return catalog
 }
 
-export function readCatalog() {
-  return validateCatalog(JSON.parse(readFileSync(catalogFile, 'utf8')))
+export function readCatalog(root = catalogRepository) {
+  return validateCatalog(JSON.parse(readFileSync(path.join(root, 'site/catalog/catalog.json'), 'utf8')), root)
 }

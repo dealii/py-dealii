@@ -5,6 +5,7 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { linkFromGuide } from './scripts/guides.mjs'
 import { sections } from './scripts/manual.mjs'
+import { notebookDownloads } from './scripts/notebook-downloads.mjs'
 import { base, github } from './scripts/site-base.mjs'
 
 export default defineConfig({
@@ -39,5 +40,6 @@ export default defineConfig({
         items: guides.map(({ slug }) => ({ slug })),
       })),
     }),
+    notebookDownloads(),
   ],
 })

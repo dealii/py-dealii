@@ -1,0 +1,126 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import Ajv from 'ajv'
+import manifestSchema from '../catalog/executed-manifest.schema.json' with { type: 'json' }
+
+export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const validManifest = new Ajv().compile(manifestSchema)
+
+function requireArtifact(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+export function readArtifact(root, relative) {
+  requireArtifact(typeof relative === 'string' && relative.split('/').every((part) =>
+    /^[A-Za-z0-9_.-]+$/.test(part) && part !== '.' && part !== '..'), `unsafe file path ${relative}`)
+  const filename = realpathSync(path.join(root, relative))
+  requireArtifact(path.relative(root, filename) === relative && statSync(filename).isFile(),
+    `expected a regular file at ${relative} without symlinks`)
+  return readFileSync(filename)
+}
+
+export function notebookText(value) {
+  if (typeof value === 'string') return value
+  requireArtifact(Array.isArray(value) && value.every((line) => typeof line === 'string'),
+    'expected notebook text')
+  return value.join('')
+}
+
+function verifyCells(notebook, entry) {
+  requireArtifact(notebook.nbformat === 4 && notebook.nbformat_minor >= 5
+    && notebook.metadata?.kernelspec?.name === 'python3' && Array.isArray(notebook.cells),
+  'expected an nbformat 4 notebook with cell IDs and a python3 kernel')
+  const ids = new Set()
+  for (const cell of notebook.cells) {
+    requireArtifact(/^[A-Za-z0-9_-]{1,64}$/.test(cell.id ?? '') && !ids.has(cell.id),
+      `invalid or duplicate cell ID ${cell.id}`)
+    ids.add(cell.id)
+    cell.source = notebookText(cell.source)
+    requireArtifact(cell.cell_type === 'markdown' || cell.cell_type === 'code', `unsupported cell ${cell.id}`)
+    requireArtifact(cell.cell_type !== 'code' || Array.isArray(cell.outputs)
+      && Number.isInteger(cell.execution_count) && cell.execution_count > 0,
+    `cell ${cell.id} was not executed`)
+  }
+  const first = notebook.cells[0]
+  requireArtifact(first?.cell_type === 'markdown' && /^# +\S.*\n/.test(first.source),
+    'expected the original links under the title in the first Markdown cell')
+  const original = entry.collection === 'tutorial' ? 'Original C++ tutorial' : 'Original Code Gallery entry'
+  const originalLinks = `[${original}](<${entry.upstream.documentation}>) · [Pinned source](<${entry.upstream.source}>)`
+  requireArtifact(first.source.split('\n')[2] === originalLinks,
+    'first Markdown cell has incorrect original documentation or pinned source links')
+}
+
+function verifyChecks(execution, notebook) {
+  requireArtifact(isDeepStrictEqual(execution.settings.checks,
+    execution.checks.map(({ actual, ...declaration }) => declaration)),
+  'recorded numerical checks do not match the execution settings')
+  const cells = new Map(notebook.cells.map((cell) => [cell.id, cell]))
+  for (const { cell, name, actual, expected, atol, rtol } of execution.checks) {
+    const values = (cells.get(cell)?.outputs ?? [])
+      .map((output) => output.data?.['application/json'])
+      .filter((data) => Object.hasOwn(data ?? {}, name))
+      .map((data) => data[name])
+    requireArtifact(values.length === 1 && values[0] === actual
+      && [actual, expected, atol, rtol].every(Number.isFinite)
+      && atol >= 0 && rtol >= 0
+      && Math.abs(actual - expected) <= Math.max(atol, rtol * Math.max(Math.abs(actual), Math.abs(expected))),
+    `cell ${cell} has a missing or inconsistent numerical check for ${name}`)
+  }
+}
+
+export function readExecutedBundle(entry, repository, artifactRoot) {
+  try {
+    requireArtifact(artifactRoot, 'set PY_DEALII_NOTEBOOKS to the executed bundle root')
+    const root = realpathSync(artifactRoot)
+    const prefix = `${entry.collection}/${entry.slug}`
+    const read = (filename) => readArtifact(root, `${prefix}/${filename}`)
+    const manifestBytes = read('manifest.json')
+    const manifest = JSON.parse(manifestBytes)
+    const identity = { collection: entry.collection, id: entry.id, slug: entry.slug }
+    requireArtifact(manifest.schema_version === 1 && manifest.stage === 'executed',
+      'expected an executed manifest with schema version 1')
+    if (!validManifest(manifest)) {
+      const { instancePath, message } = validManifest.errors[0]
+      throw new Error(`invalid executed manifest at ${instancePath || '/'}: ${message}`)
+    }
+    requireArtifact(isDeepStrictEqual(manifest.entry, identity), 'manifest entry does not match the catalog')
+    requireArtifact(isDeepStrictEqual(manifest.run_profile, entry.run_profile), 'stale manifest run profile')
+
+    const files = new Map([['manifest.json', manifestBytes]])
+    function load(record, expected, repositoryPath) {
+      requireArtifact(record?.path === expected && record.repository_path === repositoryPath,
+        `unexpected manifest path for ${expected}`)
+      requireArtifact(![...files.keys()].some((file) => file === expected
+        || file.startsWith(expected + '/') || expected.startsWith(file + '/')),
+      `conflicting bundle path ${expected}`)
+      const bytes = read(expected)
+      requireArtifact(sha256(bytes) === record.sha256, `stale or corrupt digest for ${expected}`)
+      if (repositoryPath) {
+        requireArtifact(bytes.equals(readArtifact(repository, repositoryPath)),
+          `stale artifact for ${repositoryPath}`)
+      }
+      files.set(expected, bytes)
+      return bytes
+    }
+
+    const sourcePath = path.posix.basename(entry.python)
+    const notebookPath = sourcePath.replace(/\.py$/, '.ipynb')
+    load(manifest.source, sourcePath, entry.python)
+    const notebook = JSON.parse(load(manifest.notebook, notebookPath))
+    requireArtifact(Array.isArray(manifest.inputs) && manifest.inputs.length === entry.inputs.length,
+      'manifest inputs do not match the catalog')
+    const inputs = new Map(manifest.inputs.map((input) => [input.path, input]))
+    for (const { path: repositoryPath, target, attribution } of entry.inputs) {
+      const input = inputs.get(target)
+      requireArtifact(input?.attribution === attribution, `missing or mismatched input ${target}`)
+      load(input, target, repositoryPath)
+    }
+    verifyCells(notebook, entry)
+    verifyChecks(manifest.execution, notebook)
+    return { manifest, notebook, files, sourcePath, notebookPath, prefix }
+  } catch (error) {
+    throw new Error(`${entry.id}: ${error.message}`, { cause: error })
+  }
+}
