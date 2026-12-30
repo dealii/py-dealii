@@ -11,13 +11,15 @@ to describe UFL elements and is installed separately.
 dealii_ufl.forms.lower_form(form)
 ```
 
-`lower_form` returns a `dealii_ufl.forms.LoweredForm`. Its `pointwise`
-attribute describes the rank, reference cell, topological and geometric
-dimensions, ordered input slots, test/trial slots and output expressions.
-The geometric dimension sets the number of physical coordinate axes and scalar
-gradient slots. Coefficient and constant references retain the binding back to
-the original form operands. Read the slot lists to pack samples in the
-expected order.
+`lower_form` returns a `dealii_ufl.forms.LoweredForm` with the common
+`domain`, `rank`, original `coefficients` and `constants`, and a tuple of
+`groups`. Each `dealii_ufl.forms.IntegralGroup` holds a `pointwise`
+descriptor and an `estimated_polynomial_degree`. The descriptor records
+the integration kind, selector, explicit quadrature degree, rank,
+reference cell, topological and geometric dimensions, ordered inputs,
+test/trial slots and output expressions. A pure `dx` form also exposes
+`pointwise`, `quadrature_degree` and `estimated_polynomial_degree`
+directly on the lowered form. For forms with facets, use `groups`.
 
 A `dealii_ufl.forms.FormLoweringError` signals an unsupported expression,
 domain or integral. The compiler supports real single-domain H¹ cell
@@ -28,10 +30,60 @@ and quadrilateral surfaces in three dimensions. The caller supplies coordinates 
 gradients expressed in physical axes, including for embedded cells. Geometry terminals such as `CellNormal` remain
 outside the supported subset.
 
+### Exterior facet dispatch
+
+Scalar H¹ linear and bilinear forms can use `ds` and `ds(id)`, alone or
+alongside `dx`. The pointwise `integral_type` is `"cell"` or
+`"exterior_facet"`. The `subdomain_id` is `"everywhere"` or the explicit
+nonnegative integer boundary ID, including zero. The
+`quadrature_degree` is the explicit metadata value or `None`.
+Terms with the same kind, selector and quadrature degree share a group.
+When the same facet selector has several quadrature degrees, dispatch each
+group with its own rule. A degree estimate describes the integrand and
+can guide the caller's choice of quadrature.
+
+```python
+import basix.ufl
+import ufl
+from dealii_ufl.forms import lower_form
+
+mesh = ufl.Mesh(basix.ufl.element("Lagrange", "triangle", 1, shape=(2,)))
+space = ufl.FunctionSpace(mesh, basix.ufl.element("Lagrange", "triangle", 1))
+v = ufl.TestFunction(space)
+x = ufl.SpatialCoordinate(mesh)
+n = ufl.FacetNormal(mesh)
+flux = ufl.dot(ufl.grad(ufl.exp(-ufl.dot(x, x))), n)
+load = lower_form(v * ufl.dx + 2 * v * ufl.ds + flux * v * ufl.ds(0))
+assert {(g.pointwise.integral_type, g.pointwise.subdomain_id) for g in load.groups} == {
+    ("cell", "everywhere"), ("exterior_facet", "everywhere"), ("exterior_facet", 0)
+}
+```
+
+For either local or global assembly, execute cell groups at cell
+quadrature points and facet groups at exterior face quadrature points.
+On a face with boundary ID `b`, add every `"everywhere"` facet group
+and every facet group with selector `b`. The same rule applies to each
+form of a pair independently. A missing group contributes zero.
+The runtime owns face selection, traversal, basis contraction and
+multiplication by physical `JxW` exactly once per contribution.
+
+Pack inputs in each descriptor's order. Coefficient and constant numbers
+index the corresponding original form tuples even when only one group
+uses an operand. Each group has its own test/trial slot lists, with values
+before physical gradients. In a facet group, the requested coordinate
+components come before the requested normal components, each in ascending
+physical axis order. For `Input.source == "normal"`, the operand number
+is zero and `Slot("value", (i,))` requests component `i` of the physical
+outward unit normal at that point. A group can use a subset of the
+components. Facet kernels can be evaluated with the same scalar, batch and
+templated header interfaces as cell kernels.
+
 Supported scalar predicates are `lt`, `le`, `gt` and `ge` in
 argument-independent `conditional` expressions. Unsupported cases include
-facet forms, mixed domains, complex data, test-dependent predicates and
-unsupported pullbacks. See the [standalone tutorial](../tutorials/compiler.md#piecewise-coefficients)
+interior facet measures, explicit restrictions, jumps, averages, cell
+markers, a facet normal in a volume integral, mixed domains, complex data,
+test-dependent predicates and unsupported pullbacks. See the
+[standalone tutorial](../tutorials/compiler.md#piecewise-coefficients)
 for the piecewise step-6 coefficient and its strict interface test.
 
 ## Expression analysis
@@ -115,8 +167,8 @@ negative value. In checked kernels, `ln(J)` requires positive `J` and
 dealii_ufl.jit.generate_header(form)
 ```
 
-Pass the `pointwise` descriptor from either lowering entry point to obtain a
-self-contained C++17 header.
+Pass a `pointwise` descriptor from an integral group or a lowered expression
+to obtain a self-contained C++17 header. Generate each group independently.
 A caller provides physical samples in input slot order and stores the
 pointwise result in an output array. For a rank-two form the outputs are
 test-row/trial-column coefficients. Basis gathering, contraction and
@@ -145,12 +197,15 @@ and return zeros. The batched Python interface loops over scalar calls.
 The templated header provides the separate SIMD route.
 
 The compilation cache keys the structural expression, layout and toolchain.
-Both manifest layouts record `reference_cell`, `topological_dimension` and
+The manifests record `reference_cell`, `topological_dimension` and
 `geometric_dimension`. Cell integrals use version 3 with form rank and
 argument slots. Expressions use version 4 with `kind: "expression"` and
-`output_shape`, for example `[]`, `[4]` or `[2, 2]`. They share the v1 C ABI,
-with sample-major batch rows and the first failing active row reported as
-a one-based status. Different
+`output_shape`, for example `[]`, `[4]` or `[2, 2]`. Exterior facets use version 5 with
+`integral: "exterior_facet"`, form rank, argument slots, `subdomain_id` and
+`quadrature_degree`. Facet selectors and explicit degrees get separate
+artifacts even when they produce identical C++. Cache each group separately.
+The manifests share the v1 C ABI, with sample-major batch rows and
+the first failing active row reported as a one-based status. Different
 shapes, dimensions or layout kinds get separate cache entries even when
 they generate identical C++. Updating numerical samples reuses the
 artifact. Python raises `FloatingPointError` on checked evaluation

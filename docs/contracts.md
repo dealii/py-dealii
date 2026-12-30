@@ -63,7 +63,7 @@ The compiler accepts UFL forms independently of the runtime bindings. Emit a man
 
 For the JIT, a kernel artifact pairs a manifest with a loadable function and owned library handle. The manifest declares its format version, scalar type, dimension, integral kind, ordered inputs and outputs, required evaluation flags and supported batch layout. For the first scalar interface, use read-only input buffers, writable output buffers and a status return. Every call overwrites all declared outputs. Accumulation belongs to the caller. No C++ exception may cross the binary boundary.
 
-The point function reads field samples, constants and requested coordinates. It has no mesh, quadrature weight, basis index, global vector, Python object or deal.II header. Provide both scalar and batched entry points from M1. Each active lane must give the scalar result for its inputs. Prevent invalid operations in inactive lanes before evaluating nonlinear functions. A failure in an active lane must identify that lane. Measure packing and call overhead with FEValues and MatrixFree before choosing a permanent layout.
+The point function reads field samples, constants and requested coordinates. Exterior facet groups can also request components of the physical outward unit normal. It has no mesh, quadrature weight, basis index, global vector, Python object or deal.II header. Provide both scalar and batched entry points from M1. Each active lane must give the scalar result for its inputs. Prevent invalid operations in inactive lanes before evaluating nonlinear functions. A failure in an active lane must identify that lane. Measure packing and call overhead with FEValues and MatrixFree before choosing a permanent layout.
 
 - Generate source from supported expression nodes and controlled symbols. Compile with an explicit argument list. Keep source and compiler diagnostics available on failure.
 - Include the normalized expression, manifest, generator and UFL versions, compiler identity, flags, target and ABI in the cache key. Exclude coefficient values, DoF numbering and mesh size. Rebind per execution. Cache symbolic artifacts separately from mesh-dependent assembly data.
@@ -76,7 +76,7 @@ The point function reads field samples, constants and requested coordinates. It 
 
 **Assembly.** Set up `FEValues` using the union of required flags. Evaluate discrete coefficients once per point for each requested quantity. Compute the kernel result once per point outside basis loops. Use extractor views for vector fields, respect the element's local numbering and contract against test and trial slots. Multiply by `JxW` once. Reuse scratch storage. Combine local contributions with `AffineConstraints` as appropriate.
 
-**Boundary selection.** Use integer `boundary_id` values assigned by the mesh generator or `"on_boundary"` for all boundary faces. The mesh generator is responsible for marking faces. Future `ds(id)` integrals should use the same numbering.
+**Boundary selection.** Use integer `boundary_id` values assigned by the mesh generator or `"on_boundary"` for all boundary faces. The mesh generator is responsible for marking faces. The runtime dispatches both `ds` and every matching `ds(id)` group on each active exterior face, using the same boundary numbering. See the [compiler's group and input contract](reference/ufl.md#exterior-facet-dispatch).
 
 **Scalar boundary trace.** The internal
 `assembly::scalar_boundary_support_points` in

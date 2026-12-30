@@ -1,6 +1,7 @@
 """Pointwise expression and slot types shared by form analysis and code generation."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 
 def _is_supported_expression_shape(shape):
@@ -23,7 +24,7 @@ class Slot:
 
 @dataclass(frozen=True)
 class Input:
-    """A slot of an operand in the coefficient, constant or coordinate buffer."""
+    """A scalar sample of a coefficient, constant, coordinate or facet normal."""
 
     source: str
     number: int
@@ -51,7 +52,8 @@ class PointwiseForm:
     Rank two uses a dense row-major array with test rows and trial columns.
     UFL lowering sets the reference cell and topological dimension. The
     existing dim argument describes the geometric dimension. Manually
-    constructed forms default to a full-dimensional layout.
+    constructed forms default to a full-dimensional cell layout. The
+    integration metadata describes the caller's dispatch for this kernel.
     """
 
     dim: int
@@ -62,6 +64,9 @@ class PointwiseForm:
     outputs: tuple[Expr, ...]
     reference_cell: str | None = None
     topological_dimension: int | None = None
+    integral_type: Literal["cell", "exterior_facet"] = "cell"
+    subdomain_id: int | Literal["everywhere"] = "everywhere"
+    quadrature_degree: int | None = None
 
     def __post_init__(self):
         if self.topological_dimension is None:

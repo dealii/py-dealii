@@ -69,6 +69,16 @@ def test_laplacian_and_rank_zero():
     np.testing.assert_array_equal(evaluate(scalar), [2.5])
 
 
+def test_cell_integrand_simplified_to_zero_keeps_its_descriptor():
+    mesh, _ = make_space()
+    density = ufl.grad(ufl.Constant(mesh))[0]
+    lowered = lower_form(density * ufl.dx(domain=mesh, metadata={"quadrature_degree": 3}))
+    assert lowered.quadrature_degree == 3
+    assert lowered.estimated_polynomial_degree is None
+    assert lowered.pointwise.rank == 0
+    np.testing.assert_array_equal(evaluate(lowered.pointwise), [0])
+
+
 def test_asymmetric_and_rectangular_blocks():
     _, space = make_space()
     p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
@@ -156,8 +166,8 @@ def test_hyperelastic_energy_residual_tangent_and_action(dim):
 def test_reject_unsupported_integrals_arities_and_elements():
     mesh, space = make_space()
     p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
-    with pytest.raises(FormLoweringError, match="whole-domain cell"):
-        lower_form(p * v * ufl.ds)
+    with pytest.raises(FormLoweringError, match="interior_facet"):
+        lower_form(p * v * ufl.dS)
     with pytest.raises(FormLoweringError, match="whole-domain cell"):
         lower_form(p * v * ufl.dx(1))
     with pytest.raises(FormLoweringError, match="linear|arity|overlapping"):
