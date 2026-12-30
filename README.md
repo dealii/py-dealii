@@ -48,6 +48,49 @@ bash docker/smoke-test.sh py-dealii:local
 
 The [image workflow](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml) tests AMD64 and ARM64 on native runners. Changes to the library, notebook, image or workflow trigger a build. Pull requests only run checks. Successful builds on `main` publish `latest`, `9.8.0` and `sha-<full commit>` to GHCR. A manual run on `main` can rebuild the image.
 
+#### Dependency image
+
+The separate [dependency image workflow](https://github.com/dealii/py-dealii/actions/workflows/dependencies.yml)
+prepares the deal.II toolchain and Python environment on native AMD64 and ARM64
+runners. The image contains the external dependencies for CI and notebooks.
+Each validation run builds both project wheels from its checkout in a container
+with networking disabled.
+
+Dispatch from upstream `main` to rebuild the default release. The deal.II version
+and output tag are independent. For a toolchain rebuild under a separate tag,
+keep `dealii_version=9.8.0` and use `image_tag=9.8.0-r2`.
+
+```sh
+gh workflow run dependencies.yml -R dealii/py-dealii --ref main \
+  -f dealii_version=9.8.0 -f image_tag=9.8.0
+```
+
+The run summary records the upstream and published index digests, the tested
+platform digests and their compressed layer sizes, and the Python package lock
+checksum. If either platform fails, the workflow leaves the requested tag as
+it was. GHCR may create the package as private. On first publication, a package
+admin may need to set the [dependency package](https://github.com/orgs/dealii/packages/container/package/py-dealii-dependencies)
+visibility to **Public**. Rerun the failed anonymous pull jobs on both native
+runners before adopting the image.
+
+For a CI digest update, use the index digest from the successful anonymous
+pull jobs in `ghcr.io/dealii/py-dealii-dependencies:<tag>@sha256:<index-digest>`.
+Keep the previous digest in version control so a rollback can restore that
+reference even after the tag moves. Re-run the affected checks for either change.
+
+From a committed checkout, build and test the recipe locally with Docker and
+Buildx. Use `amd64` on x86-64 or `arm64` on AArch64. To override the upstream
+base locally, pass a matching digest-pinned deal.II image as
+`--build-arg BASE_IMAGE=<image>@sha256:<index-digest>`.
+
+```sh
+docker build -f .github/dependencies/Dockerfile -t py-dealii-dependencies:local .github/dependencies
+bash .github/dependencies/smoke-test.sh py-dealii-dependencies:local 9.8.0 amd64
+```
+
+Update the direct Python pins in [requirements.in](.github/dependencies/requirements.in)
+and regenerate the checked-in lock with the command in its header.
+
 ## Python packages
 
 The goal is to write a variational problem in [UFL](https://docs.fenicsproject.org/ufl/main/manual/form_language.html) and solve it with deal.II. The repository contains two separately installable packages.

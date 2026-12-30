@@ -17,6 +17,7 @@ jobs:
       compiler: ${{ steps.paths.outputs.compiler }}
       runtime: ${{ steps.paths.outputs.runtime }}
       notebook: ${{ steps.paths.outputs.notebook }}
+      dependencies: ${{ steps.paths.outputs.dependencies }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -49,6 +50,11 @@ jobs:
       packages: write
     uses: ./.github/workflows/notebook.yml
 
+  dependencies:
+    needs: changes
+    if: needs.changes.outputs.dependencies == 'true'
+    uses: ./.github/workflows/dependencies-check.yml
+
   docs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
@@ -57,7 +63,7 @@ jobs:
   required:
     name: Required PR checks
     if: always()
-    needs: [changes, compiler, runtime, notebook, docs]
+    needs: [changes, compiler, runtime, notebook, docs, dependencies]
     runs-on: ubuntu-24.04
     steps:
       - name: Check every selected suite
