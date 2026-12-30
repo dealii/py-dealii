@@ -185,6 +185,12 @@ def test_triangle_geometry_uses_native_face_and_vertex_counts():
     )
     cells = list(tria.active_cells())
     assert len(cells) == 2
+    assert {cell.active_cell_index for cell in cells} == {0, 1}
+    generation = tria.generation
+    cells[0].set_refine_flag()
+    assert cells[0].refine_flag and not cells[1].refine_flag
+    cells[0].clear_refine_flag()
+    assert not cells[0].refine_flag and tria.generation == generation
     for cell, adjacent in (cells, reversed(cells)):
         assert cell.measure == pytest.approx(0.5, rel=0, abs=1e-14)
         assert len(cell.vertices) == len(cell.faces()) == 3
