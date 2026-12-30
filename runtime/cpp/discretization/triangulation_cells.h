@@ -50,6 +50,7 @@ namespace py_dealii
     virtual ~TriangulationCell() = default;
 
     const NativeTriangulation::cell_iterator &native() const;
+    const std::shared_ptr<Mesh> &triangulation() const { return owner; }
     std::string id() const;
     int level() const;
     dealii::types::global_cell_index active_cell_index() const;
