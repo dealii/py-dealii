@@ -32,8 +32,8 @@ def test_colored_square_geometry_and_neighbors(tria):
         assert isinstance(cell, d.TriangulationCell)
         assert cell.level == 0 and not cell.has_children and cell.children() == []
         assert cell.material_id == 3
-        assert cell.measure == pytest.approx(0.25, abs=1e-14)
-        assert cell.diameter == pytest.approx(math.sqrt(0.5), abs=1e-14)
+        assert cell.measure == pytest.approx(0.25, rel=0, abs=1e-14)
+        assert cell.diameter == pytest.approx(math.sqrt(0.5), rel=0, abs=1e-14)
         x, y = cell.center
         assert [tuple(p) for p in cell.vertices] == [
             (x - 0.25, y - 0.25), (x + 0.25, y - 0.25),
@@ -186,10 +186,10 @@ def test_triangle_geometry_uses_native_face_and_vertex_counts():
     cells = list(tria.active_cells())
     assert len(cells) == 2
     for cell, adjacent in (cells, reversed(cells)):
-        assert cell.measure == pytest.approx(0.5, abs=1e-14)
+        assert cell.measure == pytest.approx(0.5, rel=0, abs=1e-14)
         assert len(cell.vertices) == len(cell.faces()) == 3
         expected_center = tuple(sum(axis) / 3 for axis in zip(*cell.vertices))
-        assert tuple(cell.center) == pytest.approx(expected_center, abs=1e-14)
+        assert tuple(cell.center) == pytest.approx(expected_center, rel=0, abs=1e-14)
         neighbors = [cell.neighbor(f) for f, face in enumerate(cell.faces())
                      if not face.at_boundary]
         assert [neighbor.id for neighbor in neighbors] == [adjacent.id]
