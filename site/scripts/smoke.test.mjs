@@ -100,6 +100,34 @@ test('the Poisson guide serves the executed notebook and displays its saved resu
   assert.ok(renderedImage.equals(savedImage), 'expected the exact saved field PNG')
 })
 
+test('Step 5 shows both experiments and the six measured cycles', () => {
+  const chapter = page('tutorials/step-5/index.html')
+  const cell = (id) => {
+    const node = chapter.find((entry) => attributes(entry)['data-notebook-cell'] === id)
+    assert.ok(node, `expected rendered notebook cell ${id}`)
+    return [...elements(node)]
+  }
+  for (const [id, description] of [
+    ['radial-profile', /analytical curve and interface/],
+    ['cg-plot', /compare SSOR and identity/],
+  ]) {
+    const image = cell(id).find((node) => node.tagName === 'img')
+    assert.ok(image, `expected a static figure for ${id}`)
+    const { src, alt } = attributes(image)
+    assert.ok(src.startsWith(base + 'downloads/_images/tutorial/step-5/'))
+    assert.match(alt, description)
+    assert.ok(cell(id).some((node) => node.tagName === 'figcaption'))
+  }
+  const diagnostics = cell('diagnostics')
+  assert.ok(diagnostics.some((node) => node.tagName === 'caption' && textOf(node) === 'CG convergence by cycle'))
+  const rows = diagnostics.filter((node) => node.tagName === 'tr')
+  assert.equal(rows.length, 7)
+  const cells = (row) => row.childNodes.filter((node) => ['th', 'td'].includes(node.tagName)).map(textOf)
+  assert.deepEqual(cells(rows[1]).slice(0, 4), ['0', '20', '20', '25'])
+  assert.deepEqual(cells(rows[6]).slice(0, 4), ['5', '20480', '27300', '20609'])
+  assert.ok(chapter.some((node) => attributes(node).href === base + 'downloads/tutorial/step-5/bundle.zip'))
+})
+
 test('local pages, assets and anchors resolve under the configured base', () => {
   const htmlFiles = readdirSync(dist, { recursive: true }).filter((file) => file.endsWith('.html'))
   assert.ok(htmlFiles.length >= 4, 'expected rendered site pages')
