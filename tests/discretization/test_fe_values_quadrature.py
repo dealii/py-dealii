@@ -181,8 +181,11 @@ def test_triangle_volume_and_line_faces_resolve_independently():
         endpoints = vertices[list(vertices_on_face)]
         assert_close(np.unique(line.quadrature_points, axis=0), np.unique(endpoints, axis=0))
         assert_close(line.JxW, np.full(2, np.linalg.norm(endpoints[0] - endpoints[1]) / 2))
-    for rule in (d.QGaussLobatto(2), d.QIterated(d.QTrapezoid(), 3)):
-        with pytest.raises(ValueError, match="Triangle"):
+    for rule, message in (
+        (d.QGaussLobatto(2), "tensor-product quadrature is incompatible"),
+        (d.QIterated(d.QTrapezoid(), 3), "requires a positive-dimensional hypercube"),
+    ):
+        with pytest.raises(ValueError, match=message):
             d.FEValues(V, rule).reinit(cell)
 
 
