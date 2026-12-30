@@ -3,6 +3,8 @@
 
 #include "native_types.h"
 
+#include <utility>
+
 namespace py_dealii
 {
   // Use native iterator types for both supported reference cells.
@@ -15,6 +17,10 @@ namespace py_dealii
   void
   check_triangulation_generation(const Mesh &owner, std::uint64_t generation);
 
+  unsigned int
+  checked_subface(const NativeTriangulation::cell_iterator &cell,
+                  unsigned int face, std::int64_t subface);
+
   class TriangulationFace
   {
   public:
@@ -24,6 +30,7 @@ namespace py_dealii
 
     CellPoint center() const;
     bool at_boundary() const;
+    unsigned int n_children() const;
     dealii::types::boundary_id boundary_id() const;
 
   private:
@@ -58,6 +65,9 @@ namespace py_dealii
     TriangulationFace face(std::int64_t index) const;
     std::optional<TriangulationCell> neighbor(std::int64_t index) const;
     bool neighbor_is_coarser(std::int64_t index) const;
+    unsigned int neighbor_face_no(std::int64_t index) const;
+    std::pair<unsigned int, unsigned int>
+    neighbor_of_coarser_neighbor(std::int64_t index) const;
     TriangulationCell neighbor_child_on_subface(std::int64_t face,
                                                std::int64_t subface) const;
 

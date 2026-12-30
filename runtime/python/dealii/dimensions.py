@@ -24,6 +24,7 @@ _SHARED_EXPORTS = {
     "update_quadrature_points": "fe_values",
     "update_JxW_values": "fe_values",
     "update_hessians": "fe_values",
+    "update_normal_vectors": "fe_values",
     "AssembledSystem": "assembly",
     "LinearSolveError": "linear",
     "SolveReport": "nonlinear",
@@ -47,7 +48,6 @@ _SUBMODULE_OPERATIONS = {
 }
 
 _PLANNED_OPERATIONS = {
-    "FEFaceValues", "FESubfaceValues",
     "SystemAssembler", "LocalAssembler", "CellData", "write_vtu",
 }
 

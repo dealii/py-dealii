@@ -3,6 +3,7 @@
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -96,6 +97,7 @@ namespace py_dealii
     nb::class_<TriangulationFace>(module, "TriangulationFace")
       .def_prop_ro("center", &TriangulationFace::center)
       .def_prop_ro("at_boundary", &TriangulationFace::at_boundary)
+      .def_prop_ro("n_children", &TriangulationFace::n_children)
       .def_prop_ro("boundary_id", &TriangulationFace::boundary_id);
 
     nb::class_<TriangulationCell>(module, "TriangulationCell")
@@ -113,6 +115,9 @@ namespace py_dealii
       .def("face", &TriangulationCell::face, nb::arg("f"))
       .def("neighbor", &TriangulationCell::neighbor, nb::arg("f"))
       .def("neighbor_is_coarser", &TriangulationCell::neighbor_is_coarser, nb::arg("f"))
+      .def("neighbor_face_no", &TriangulationCell::neighbor_face_no, nb::arg("f"))
+      .def("neighbor_of_coarser_neighbor", &TriangulationCell::neighbor_of_coarser_neighbor,
+           nb::arg("f"))
       .def("neighbor_child_on_subface", &TriangulationCell::neighbor_child_on_subface,
            nb::arg("f"), nb::arg("s"))
       .def_prop_ro("refine_flag", &TriangulationCell::refine_flag)

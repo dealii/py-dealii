@@ -1,6 +1,7 @@
 #include "fe_values_bindings.h"
 #include "dof_cells.h"
 
+#include <deal.II/base/quadrature_lib.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/fe_values.h>
 
@@ -14,6 +15,8 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 namespace nb = nanobind;
 
@@ -23,23 +26,25 @@ namespace py_dealii
   {
     using namespace dealii;
     using Mapping = dealii::Mapping<2>;
-    using NativeValues = dealii::FEValues<2>;
+    using NativeValues = FEValuesBase<2>;
     using Array = nb::ndarray<nb::numpy, const double, nb::c_contig>;
     using LocalValues = nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig>;
 
     const auto default_flags =
       update_values | update_gradients | update_quadrature_points | update_JxW_values;
-    const auto allowed_flags = static_cast<unsigned int>(default_flags | update_hessians);
+    const auto face_default_flags = default_flags | update_normal_vectors;
 
     UpdateFlags
-    checked_flags(const unsigned int flags)
+    checked_flags(const unsigned int flags, const UpdateFlags defaults)
     {
+      const auto allowed_flags = static_cast<unsigned int>(defaults | update_hessians);
       if ((flags & ~allowed_flags) != 0)
         throw std::invalid_argument("unsupported FEValues update flags");
       return static_cast<UpdateFlags>(flags);
     }
 
-    Quadrature<2>
+    template <int dim>
+    Quadrature<dim>
     checked_rule(const Mapping &mapping, const Element &element, const unsigned int order)
     {
       const auto cell = element.reference_cell();
@@ -47,7 +52,10 @@ namespace py_dealii
         throw std::invalid_argument("the mapping does not match the element reference cell");
       if (order == 0 || order > std::numeric_limits<unsigned int>::max() / order)
         throw std::invalid_argument("invalid FEValues quadrature order");
-      return cell.get_gauss_type_quadrature(order);
+      if constexpr (dim == 2)
+        return cell.get_gauss_type_quadrature(order);
+      else
+        return QGauss<1>(order);
     }
 
     template <class Fill>
@@ -79,8 +87,12 @@ namespace py_dealii
         write(out, tensor[d]);
     }
 
-    class CellValues
+    template <class Evaluator>
+    class Values
     {
+      static constexpr bool volume = std::is_same_v<Evaluator, dealii::FEValues<2>>;
+      static constexpr bool subface = std::is_same_v<Evaluator, dealii::FESubfaceValues<2>>;
+
       template <auto getter, UpdateFlags flag>
       auto
       shape_at(const std::int64_t i, const std::int64_t q,
@@ -90,23 +102,23 @@ namespace py_dealii
         if (vector && !component)
           throw std::invalid_argument("vector shape access requires a component index");
         return (values.get()->*getter)(checked_index(i, element->n_dofs_per_cell()),
-                                checked_index(q, values->n_quadrature_points),
-                                checked_index(component.value_or(0), element->n_components()));
+                                      checked_index(q, values->n_quadrature_points),
+                                      checked_index(component.value_or(0), element->n_components()));
       }
 
     public:
-      CellValues(std::shared_ptr<Mapping> mapping,
-                 std::shared_ptr<Element> element,
-                 const unsigned int quadrature_order,
-                 const unsigned int requested_flags,
-                 std::shared_ptr<DofLayout> layout,
-                 std::optional<bool> vector)
+      Values(std::shared_ptr<Mapping> mapping,
+             std::shared_ptr<Element> element,
+             const unsigned int quadrature_order,
+             const unsigned int requested_flags,
+             std::shared_ptr<DofLayout> layout,
+             std::optional<bool> vector)
         : mapping(std::move(mapping))
         , element(std::move(element))
         , layout(std::move(layout))
         , layout_generation(this->layout ? this->layout->layout_generation() : 0)
         , order(quadrature_order)
-        , flags(checked_flags(requested_flags))
+        , flags(checked_flags(requested_flags, volume ? default_flags : face_default_flags))
         , vector(vector.value_or(dynamic_cast<const FESystem<2> *>(this->element.get()) != nullptr))
       {
         if (this->layout && this->layout->finite_element() != this->element)
@@ -117,7 +129,8 @@ namespace py_dealii
       }
 
       void
-      reinit(std::shared_ptr<TriangulationCell> next)
+      reinit(std::shared_ptr<TriangulationCell> next,
+             const std::int64_t face_no = 0, const std::int64_t subface_no = 0)
       {
         check_layout();
         const auto &geometry = next->native();
@@ -138,15 +151,30 @@ namespace py_dealii
               throw std::invalid_argument("the finite element does not match the DoF cell");
           }
 
+        unsigned int face = 0;
+        unsigned int child = 0;
+        if constexpr (!volume)
+          face = checked_index(face_no, geometry->n_faces(), "face index out of range");
+        if constexpr (subface)
+          child = checked_subface(geometry, face, subface_no);
+
+        const auto reinit_native = [&](const auto &iterator) {
+          if constexpr (volume)
+            values->reinit(iterator);
+          else if constexpr (subface)
+            values->reinit(iterator, face, child);
+          else
+            values->reinit(iterator, face);
+        };
         if (!values)
           values = make_values();
         try
           {
             // Hold both cell owners while deal.II disconnects from the previous mesh.
             if (dof_cell)
-              values->reinit(dof_cell->native_dof_cell());
+              reinit_native(dof_cell->native_dof_cell());
             else
-              values->reinit(geometry);
+              reinit_native(geometry);
           }
         catch (...)
           {
@@ -199,6 +227,16 @@ namespace py_dealii
         return snapshot({values->n_quadrature_points}, [&](double *out) {
           const auto &weights = values->get_JxW_values();
           std::copy(weights.begin(), weights.end(), out);
+        });
+      }
+
+      Array
+      normal_vectors() const
+      {
+        check_access(update_normal_vectors);
+        return snapshot({values->n_quadrature_points, 2}, [&](double *out) {
+          for (const auto &normal : values->get_normal_vectors())
+            write(out, normal);
         });
       }
 
@@ -274,11 +312,12 @@ namespace py_dealii
       }
 
     private:
-      std::unique_ptr<NativeValues>
+      std::unique_ptr<Evaluator>
       make_values() const
       {
-        return std::make_unique<NativeValues>(
-          *mapping, *element, checked_rule(*mapping, *element, order), flags);
+        return std::make_unique<Evaluator>(
+          *mapping, *element,
+          checked_rule<Evaluator::integral_dimension>(*mapping, *element, order), flags);
       }
 
       void
@@ -300,10 +339,11 @@ namespace py_dealii
       }
 
       static unsigned int
-      checked_index(const std::int64_t index, const unsigned int size)
+      checked_index(const std::int64_t index, const unsigned int size,
+                    const char *description = "FEValues index is out of range")
       {
         if (index < 0 || static_cast<std::uint64_t>(index) >= size)
-          throw std::out_of_range("FEValues index is out of range");
+          throw std::out_of_range(description);
         return static_cast<unsigned int>(index);
       }
 
@@ -323,15 +363,63 @@ namespace py_dealii
       UpdateFlags flags;
       bool vector;
       std::shared_ptr<TriangulationCell> cell;
-      std::unique_ptr<NativeValues> values;
+      std::unique_ptr<Evaluator> values;
     };
+    template <class Evaluator>
+    void
+    bind_evaluator(nb::module_ &module, const char *name)
+    {
+      using namespace nb::literals;
+      using Bound = Values<Evaluator>;
+      nb::class_<Bound> cls(module, name);
+      cls.def(nb::init<std::shared_ptr<Mapping>, std::shared_ptr<Element>, unsigned int, unsigned int,
+                       std::shared_ptr<DofLayout>, std::optional<bool>>(),
+              "mapping"_a, "element"_a, "order"_a, "flags"_a, "layout"_a.none(), "vector"_a.none())
+        .def("quadrature_point_indices", [](const Bound &fe) {
+          return nb::module_::import_("builtins").attr("range")(fe.n_quadrature_points());
+        })
+        .def("dof_indices", [](const Bound &fe) {
+          return nb::module_::import_("builtins").attr("range")(fe.n_local_dofs());
+        })
+        .def("quadrature_point", &Bound::quadrature_point, "q"_a)
+        .def("shape_value", &Bound::shape_value, "i"_a, "q"_a, "component"_a = nb::none())
+        .def("shape_grad", &Bound::shape_grad, "i"_a, "q"_a, "component"_a = nb::none())
+        .def_prop_ro("quadrature_points", &Bound::quadrature_points, nb::rv_policy::reference)
+        .def_prop_ro("JxW", &Bound::JxW, nb::rv_policy::reference)
+        .def_prop_ro("shape_values", &Bound::template shapes<&NativeValues::shape_value_component,
+                                                        update_values, 0>, nb::rv_policy::reference)
+        .def_prop_ro("shape_gradients", &Bound::template shapes<&NativeValues::shape_grad_component,
+                                                           update_gradients, 1>,
+                     nb::rv_policy::reference)
+        .def_prop_ro("shape_hessians", &Bound::template shapes<&NativeValues::shape_hessian_component,
+                                                          update_hessians, 2>,
+                     nb::rv_policy::reference)
+        .def("get_function_values", &Bound::template sample<update_values, double>, "u"_a,
+             nb::rv_policy::reference)
+        .def("get_function_gradients", &Bound::template sample<update_gradients, Tensor<1, 2>>, "u"_a,
+             nb::rv_policy::reference);
+      if constexpr (std::is_same_v<Evaluator, dealii::FEValues<2>>)
+        cls.def("reinit", [](Bound &self, std::shared_ptr<TriangulationCell> cell) {
+          self.reinit(std::move(cell));
+        }, "cell"_a);
+      else
+        {
+          cls.def_prop_ro("normal_vectors", &Bound::normal_vectors, nb::rv_policy::reference);
+          if constexpr (std::is_same_v<Evaluator, dealii::FESubfaceValues<2>>)
+            cls.def("reinit", &Bound::reinit, "cell"_a, "face_no"_a, "subface_no"_a);
+          else
+            cls.def("reinit", [](Bound &self, std::shared_ptr<TriangulationCell> cell,
+                                const std::int64_t face_no) {
+              self.reinit(std::move(cell), face_no);
+            }, "cell"_a, "face_no"_a);
+        }
+    }
   } // namespace
 
   void
   register_fe_values(nb::module_ &module)
   {
     using namespace dealii;
-    using namespace nb::literals;
     module.attr("update_values") = nb::int_(static_cast<unsigned int>(update_values));
     module.attr("update_gradients") = nb::int_(static_cast<unsigned int>(update_gradients));
     module.attr("update_quadrature_points") =
@@ -340,33 +428,12 @@ namespace py_dealii
     module.attr("update_hessians") = nb::int_(static_cast<unsigned int>(update_hessians));
     module.attr("_fe_values_default_flags") = nb::int_(static_cast<unsigned int>(default_flags));
 
-    nb::class_<CellValues>(module, "_FEValues")
-      .def(nb::init<std::shared_ptr<Mapping>, std::shared_ptr<Element>, unsigned int, unsigned int,
-                    std::shared_ptr<DofLayout>, std::optional<bool>>(),
-           "mapping"_a, "element"_a, "order"_a, "flags"_a, "layout"_a.none(), "vector"_a.none())
-      .def("reinit", &CellValues::reinit, "cell"_a)
-      .def("quadrature_point_indices", [](const CellValues &fe) {
-        return nb::module_::import_("builtins").attr("range")(fe.n_quadrature_points());
-      })
-      .def("dof_indices", [](const CellValues &fe) {
-        return nb::module_::import_("builtins").attr("range")(fe.n_local_dofs());
-      })
-      .def("quadrature_point", &CellValues::quadrature_point, "q"_a)
-      .def("shape_value", &CellValues::shape_value, "i"_a, "q"_a, "component"_a = nb::none())
-      .def("shape_grad", &CellValues::shape_grad, "i"_a, "q"_a, "component"_a = nb::none())
-      .def_prop_ro("quadrature_points", &CellValues::quadrature_points, nb::rv_policy::reference)
-      .def_prop_ro("JxW", &CellValues::JxW, nb::rv_policy::reference)
-      .def_prop_ro("shape_values", &CellValues::shapes<&NativeValues::shape_value_component,
-                                                      update_values, 0>, nb::rv_policy::reference)
-      .def_prop_ro("shape_gradients", &CellValues::shapes<&NativeValues::shape_grad_component,
-                                                         update_gradients, 1>,
-                   nb::rv_policy::reference)
-      .def_prop_ro("shape_hessians", &CellValues::shapes<&NativeValues::shape_hessian_component,
-                                                        update_hessians, 2>,
-                   nb::rv_policy::reference)
-      .def("get_function_values", &CellValues::sample<update_values, double>, "u"_a,
-           nb::rv_policy::reference)
-      .def("get_function_gradients", &CellValues::sample<update_gradients, Tensor<1, 2>>, "u"_a,
-           nb::rv_policy::reference);
+    module.attr("update_normal_vectors") = nb::int_(static_cast<unsigned int>(update_normal_vectors));
+    module.attr("_fe_face_values_default_flags") =
+      nb::int_(static_cast<unsigned int>(face_default_flags));
+
+    bind_evaluator<dealii::FEValues<2>>(module, "_FEValues");
+    bind_evaluator<dealii::FEFaceValues<2>>(module, "_FEFaceValues");
+    bind_evaluator<dealii::FESubfaceValues<2>>(module, "_FESubfaceValues");
   }
 } // namespace py_dealii
