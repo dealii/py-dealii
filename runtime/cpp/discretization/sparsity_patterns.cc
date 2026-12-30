@@ -11,6 +11,7 @@
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/unique_ptr.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +19,7 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace nb = nanobind;
 
@@ -82,6 +84,77 @@ namespace py_dealii
       if (size < 0 || size > max_extent)
         throw std::invalid_argument("pattern size is outside the supported index range");
       return static_cast<Index>(size);
+    }
+
+    nb::object
+    scipy_csr_array()
+    {
+      try
+        {
+          return nb::module_::import_("scipy.sparse").attr("csr_array");
+        }
+      catch (nb::python_error &error)
+        {
+          if (error.matches(PyExc_ModuleNotFoundError))
+            {
+              const nb::object name = error.value().attr("name");
+              if (PyUnicode_Check(name.ptr()) &&
+                  PyUnicode_CompareWithASCIIString(name.ptr(), "scipy") == 0)
+                nb::raise_from(error, PyExc_ImportError,
+                               "SparsityPattern.to_csr() requires SciPy. "
+                               "Install the 'scipy' extra (py-dealii[scipy]).");
+            }
+          throw;
+        }
+    }
+
+    nb::object
+    to_csr(const CompressedPattern &handle)
+    {
+      const auto pattern = handle.entries;
+      const auto csr_array = scipy_csr_array();
+      const auto numpy = nb::module_::import_("numpy");
+      const auto rows = pattern->n_rows();
+      const auto columns = pattern->n_cols();
+      const std::size_t nnz = pattern->empty() ? 0 : pattern->n_nonzero_elements();
+
+      // Signed 64-bit indices cover both the native extents and their product.
+      using CsrIndex = std::int64_t;
+      struct CsrIndices
+      {
+        std::vector<CsrIndex> indices;
+        std::vector<CsrIndex> indptr;
+      };
+      auto storage = std::make_unique<CsrIndices>();
+      storage->indices.resize(nnz);
+      storage->indptr.resize(static_cast<std::size_t>(rows) + 1);
+      std::size_t offset = 0;
+      for (Index row = 0; row < rows; ++row)
+        {
+          const auto length = pattern->row_length(row);
+          for (unsigned int entry = 0; entry < length; ++entry)
+            storage->indices[offset + entry] = pattern->column_number(row, entry);
+          if (length > 1)
+            {
+              // deal.II sorts each row's tail. Insert the first column into it
+              // to account for the diagonal stored at the front of square rows.
+              auto first = storage->indices.begin() + offset;
+              auto tail = first + 1;
+              std::rotate(first, tail, std::lower_bound(tail, first + length, *first));
+            }
+          offset += length;
+          storage->indptr[row + 1] = offset;
+        }
+
+      auto *buffers = storage.get();
+      nb::capsule owner(buffers, [](void *p) noexcept { delete static_cast<CsrIndices *>(p); });
+      storage.release();
+      using Array = nb::ndarray<nb::numpy, CsrIndex, nb::ndim<1>>;
+      Array indices(buffers->indices.data(), {nnz}, owner);
+      Array indptr(buffers->indptr.data(), {buffers->indptr.size()}, owner);
+      const nb::object data = numpy.attr("ones")(nnz, nb::arg("dtype") = numpy.attr("bool_"));
+      return csr_array(nb::make_tuple(data, indices.cast(), indptr.cast()),
+                       nb::arg("shape") = nb::make_tuple(rows, columns));
     }
 
     template <typename Handle>
@@ -178,6 +251,8 @@ namespace py_dealii
     auto compressed = nb::class_<CompressedPattern>(module, "SparsityPattern");
     compressed.def(nb::init<>())
       .def("copy_from", &CompressedPattern::copy_from, nb::arg("dsp"))
+      .def("to_csr", &to_csr,
+           "Return an independent, canonical boolean scipy.sparse.csr_array.")
       .def("write_svg", &CompressedPattern::write_svg, nb::arg("path"));
     add_pattern_queries(compressed);
     compressed.def("plot", &plot_pattern, nb::arg("ax").none() = nb::none(),

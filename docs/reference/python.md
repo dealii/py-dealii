@@ -1129,6 +1129,7 @@ layouts and evaluation data.
 d.DoFTools.make_sparsity_pattern(dh, dsp=None)
 d.DynamicSparsityPattern(rows, columns)
 d.SparsityPattern()
+d.SparsityPattern.to_csr(self)
 ```
 
 `d.DoFTools.make_sparsity_pattern(dh)` builds the raw coupling graph from
@@ -1152,6 +1153,18 @@ the largest absolute difference `abs(row - column)` among those positions.
 A diagonal or empty pattern has bandwidth zero. Use `sp.write_svg(path)`
 to write the compressed pattern as SVG. The path can be a string or a
 `pathlib.Path`.
+
+`sp.to_csr()` returns a `scipy.sparse.csr_array` with the same shape and one
+boolean `True` for every stored position, including diagonals reserved by
+native compression. Column indices are sorted within each row. Conversion
+preserves empty rows and uses storage proportional to the row and entry counts.
+Each call returns fresh storage. Changes to `A.data`, `A.indices` or `A.indptr`
+on the returned array leave the native pattern usable. The array also
+remains usable after replacing or deleting the native pattern.
+
+SciPy is loaded on the first conversion. If it is missing, `sp.to_csr()`
+raises `ImportError` with instructions for installing the
+[`scipy` extra](../installation.md#scipy-sparsity-conversion).
 
 A stale or undistributed handler and an output shape differing from
 `(dh.n_dofs(), dh.n_dofs())` raise `ValueError`. Construct dynamic patterns
