@@ -627,7 +627,7 @@ edited independently of the source.
 
 ```python
 grid = compact.to_pyvista()
-grid.plot(scalars="solution", show_edges=True)
+grid.warp_by_scalar("solution").plot(scalars="solution", show_edges=True, cmap="viridis")
 ```
 
 Install PyVista separately to use this method. If PyVista cannot be imported,
@@ -809,6 +809,26 @@ A `Function` is a UFL coefficient with a stable symbolic identity. Its
 space. Within `with u.edit() as draft:`, modify the temporary array and
 commit by leaving the context normally. An exception discards the edit.
 A read during the edit raises `RuntimeError`.
+
+```text wrap
+d.Function.plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution", window_size=(600, 440))
+```
+
+`u.plot()` renders the current scalar field and returns a Pillow image. Put
+the call last in a notebook cell or pass the image to `display()` to show it
+inline. In a script, call `u.plot().save("solution.png")` to save the preview.
+It renders off screen and closes its render window after each call.
+The preview uses a top-down camera on planar meshes and an isometric
+camera in three-dimensional space. Set `show_edges=True` to draw element
+edges. `cmap`, `clim`, and `title` set the colormap, color limits, and color
+bar label. `window_size` specifies the width and height in pixels.
+
+The preview samples the Lagrange surface for display. The grid returned
+by [`DataOut.to_pyvista()`](#function-output) and native VTU retain high-order
+connectivity. Use that grid for custom PyVista views such as scalar warping.
+Install PyVista with `pip install pyvista` if it is unavailable. Vector fields
+and stale layouts raise `ValueError`. Reading during a field edit raises
+`RuntimeError`.
 
 Changing coefficients or constants preserves compiled artifacts while
 refreshing sampled values. `c.value` and `c.snapshot()` return copies, and

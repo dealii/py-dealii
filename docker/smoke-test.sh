@@ -11,6 +11,8 @@ docker run --rm --network none --cpus=2 \
         test -w . && test -w Start.ipynb && test -w Poisson.ipynb
         python /checkout/docker/smoke_notebooks.py /checkout
         python /checkout/docker/test_notebook_downloads.py -v
+        PY_DEALII_REQUIRE_PYVISTA=1 python -m pytest -q -p no:cacheprovider \
+            /checkout/tests/discretization/test_function_plot.py
     '
 docker run --rm -i --network none --cpus=2 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     "$image" bash -se <<'CHECK'

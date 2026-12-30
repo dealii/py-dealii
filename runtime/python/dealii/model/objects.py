@@ -429,6 +429,14 @@ class Function(ufl.Coefficient):
     def function_space(self):
         return self.ufl_function_space()
 
+    def plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",
+             window_size=(600, 440)):
+        """Return a static Pillow image of the current scalar field."""
+        from .._plotting import plot_function
+
+        return plot_function(self, show_edges=show_edges, cmap=cmap, clim=clim,
+                             title=title, window_size=window_size)
+
     def snapshot(self):
         """Return the revision and an independent copy of the current values."""
         with self._lock:
