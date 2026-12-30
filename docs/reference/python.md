@@ -1294,8 +1294,41 @@ python examples/adaptation/kelly_refine.py
 
 ## Exact error norms
 
+Use `errornorm` for one global scalar and `errornorms` for a dictionary of
+global scalars in the requested order. Both are available on
+`s = d.Dimensions(2)` and as the module-level 2D shortcuts.
+
 ```text wrap
+d.errornorm(exact, u, norm, *, quadrature=None, mapping=None)
+d.errornorms(exact, u, norms, *, quadrature=None, mapping=None)
+```
+
+```python
 s = d.Dimensions(2)
+e_h1 = s.errornorm(exact, u, "H1")
+errors = s.errornorms(exact, u, norms=["L2", "H1_seminorm", "Linfty"])
+```
+
+The names are `"L2"`, `"H1"`, `"H1_seminorm"` and `"Linfty"`. An empty
+request, a repeated name or an unsupported name raises `ValueError` before
+traversing the mesh. The batch shares one coefficient snapshot and one
+active-cell traversal. On each cell it shares physical samples among the
+norms using the same rule.
+
+On the supported serial 2D scalar Q1 and Q2 quadrilateral spaces, the
+[step-7](https://dealii.org/9.8.0/doxygen/deal.II/step_7.html) defaults use
+`s.QGauss(p + 1)` for L2, full H1 and the H1 seminorm, and
+`s.QIterated(s.QTrapezoid(), 2*p + 1)` for Linfty, where `p` is the
+polynomial degree. Requesting both families uses two point sets per cell.
+An explicit compatible `quadrature=` uses one rule for the entire request.
+Other reference cell types and dimension pairs are outside the scope of
+these operations. Linfty reports the largest absolute error at the sampled
+points. The continuous supremum can be larger.
+
+Use the `VectorTools` calls for individual cell contributions and their
+global reduction.
+
+```text wrap
 vt = s.VectorTools
 vt.integrate_difference(u, exact, *, quadrature, norm, mapping=None)
 vt.compute_global_error(tria, errors, norm)
@@ -1304,7 +1337,8 @@ vt.compute_global_error(tria, errors, norm)
 Both operations are also available on `d.VectorTools`. The supported norms
 are `vt.L2_norm`, `vt.H1_norm`, `vt.H1_seminorm` and `vt.Linfty_norm`.
 Pass a scalar Q1 or Q2 `Function` on a serial quadrilateral mesh.
-Distribution of constraints belongs to the caller. Integration reads a
+The global wrappers follow the same field, mapping and exact-solution
+contracts. Distribution of constraints belongs to the caller. Integration reads a
 snapshot of the current coefficient vector, uses the function's DoF handler
 and defaults to `tria.get_default_mapping()`. Pass a compatible `mapping=`
 to select it explicitly.
@@ -1336,6 +1370,16 @@ Other `CellData` is accepted when it belongs to the supplied triangulation
 and current mesh generation and contains finite, nonnegative cell norms.
 The caller supplies the norm used to produce those values. Unsupported
 norms and foreign or stale cell data raise `ValueError`.
+
+To plot the local L2 contributions, retain the `CellData` and attach it to
+the field output before adapting the mesh. This example uses PyVista.
+
+```python
+vt = s.VectorTools
+local_l2 = vt.integrate_difference(u, exact, quadrature=s.QGauss(p + 1), norm=vt.L2_norm)
+grid = s.DataOut(solution=u, error=local_l2).to_pyvista()
+grid.plot(scalars="error", preference="cell", show_edges=True)
+```
 
 ## Quadrature, constraints and assembly
 

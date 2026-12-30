@@ -39,18 +39,19 @@ for _ in range(4):
     if not mapped:
         assert [cell.id for cell in cells] != sorted(cell_errors)
 
+    requests = []
+
+    def exact(points, operation):
+        requests.append(operation)
+        assert not points.flags.writeable
+        x, y = points.T
+        if operation == "gradient":
+            return np.column_stack((1.4 * x + 0.4 * y, 0.4 * x + 0.4 * y))
+        assert operation == "value"
+        return 1.5 + 0.7 * x * x + 0.4 * x * y + 0.2 * y * y
+
     for i, norm in enumerate(norms):
-        requests = []
-
-        def exact(points, operation):
-            requests.append(operation)
-            assert not points.flags.writeable
-            x, y = points.T
-            if operation == "gradient":
-                return np.column_stack((1.4 * x + 0.4 * y, 0.4 * x + 0.4 * y))
-            assert operation == "value"
-            return 1.5 + 0.7 * x * x + 0.4 * x * y + 0.2 * y * y
-
+        requests.clear()
         errors = native._integrate_difference(
             layout, native.MappingQ1(), rule, norm, values,
             tria.generation, layout.layout_generation, exact,
@@ -67,4 +68,12 @@ for _ in range(4):
             native._compute_global_error(tria, errors, norm), global_errors[i],
             atol=2e-13, rtol=2e-13,
         )
+
+    requests.clear()
+    batched = native._error_norms(
+        layout, native.MappingQ1(), rule, norms, values,
+        tria.generation, layout.layout_generation, exact,
+    )
+    assert requests == ["value", "gradient"] * count
+    np.testing.assert_allclose(batched, global_errors, atol=2e-13, rtol=2e-13)
 assert next(cases, None) is None

@@ -32,6 +32,68 @@ def _norm_name(norm):
     return norm.name
 
 
+_ERROR_NORM_NAMES = {
+    "L2": "L2_norm",
+    "H1": "H1_norm",
+    "H1_seminorm": "H1_seminorm",
+    "Linfty": "Linfty_norm",
+}
+
+
+def _error_integration_inputs(operation, u, exact, quadrature, mapping, *, defaults=False):
+    _check_dimensions(operation, u, exact, mapping)
+    if not isinstance(u, Function):
+        raise TypeError("Expected a dealii Function")
+    if not _is_spatial_callback(exact):
+        raise TypeError("The exact solution must be a SpatialFunction or callable")
+    space = u.function_space
+    space.validate_layout()
+    tria = space.triangulation
+    handler = space.dof_handler
+    mesh_generation = tria.generation
+    layout_generation = handler.layout_generation
+    if (space.ufl_element().reference_value_shape or
+            not isinstance(space.finite_element, _native().FE_Q)):
+        raise NotImplementedError("Error integration requires a scalar Q1 or Q2 field")
+    mapping = _resolve_mapping(tria, mapping)
+    if quadrature is not None or not defaults:
+        quadrature = _native_quadrature(quadrature)
+    _, values = u.snapshot()
+
+    def evaluate(points, operation):
+        return _evaluate_scalar_callback(exact, points, context=tria, operation=operation)
+
+    return tria, dict(
+        layout=handler._handle, mapping=mapping, quadrature=quadrature, values=values,
+        mesh_generation=mesh_generation, layout_generation=layout_generation, evaluate=evaluate,
+    )
+
+
+def errornorm(exact, u, norm, *, quadrature=None, mapping=None):
+    """Return one global error norm for a scalar Q1 or Q2 field."""
+    return errornorms(exact, u, (norm,), quadrature=quadrature, mapping=mapping)[norm]
+
+
+def errornorms(exact, u, norms, *, quadrature=None, mapping=None):
+    """Return the requested global error norms in order from one active-cell traversal."""
+    if isinstance(norms, str):
+        raise ValueError("norms must be an iterable of error norm names")
+    names = {}
+    for name in norms:
+        if not isinstance(name, str) or name not in _ERROR_NORM_NAMES:
+            raise ValueError("Expected an error norm name: L2, H1, H1_seminorm or Linfty")
+        if name in names:
+            raise ValueError(f"Repeated error norm {name!r}")
+        names[name] = _ERROR_NORM_NAMES[name]
+    if not names:
+        raise ValueError("At least one error norm is required")
+    _, inputs = _error_integration_inputs(
+        "errornorms", u, exact, quadrature, mapping, defaults=True,
+    )
+    results = _native()._error_norms(norms=list(names.values()), **inputs)
+    return dict(zip(names, results, strict=True))
+
+
 class _BoundaryValues(Mapping):
     """Read-only values indexed by global DoF, bound to their source layout."""
 
@@ -73,33 +135,11 @@ class VectorTools:
     @staticmethod
     def integrate_difference(u, exact, *, quadrature, norm, mapping=None):
         """Return owning cellwise error norms for a snapshot of a scalar Q1 or Q2 field."""
-        _check_dimensions("VectorTools.integrate_difference", u, exact, mapping)
-        if not isinstance(u, Function):
-            raise TypeError("Expected a dealii Function")
-        if not _is_spatial_callback(exact):
-            raise TypeError("The exact solution must be a SpatialFunction or callable")
         norm_name = _norm_name(norm)
-        space = u.function_space
-        space.validate_layout()
-        tria = space.triangulation
-        handler = space.dof_handler
-        mesh_generation = tria.generation
-        layout_generation = handler.layout_generation
-        native = _native()
-        if (space.ufl_element().reference_value_shape or
-                not isinstance(space.finite_element, native.FE_Q)):
-            raise NotImplementedError("Error integration requires a scalar Q1 or Q2 field")
-        mapping = _resolve_mapping(tria, mapping)
-        rule = _native_quadrature(quadrature)
-        _, values = u.snapshot()
-
-        def evaluate(points, operation):
-            return _evaluate_scalar_callback(exact, points, context=tria, operation=operation)
-
-        errors = native._integrate_difference(
-            handler._handle, mapping, rule, norm_name, values,
-            mesh_generation, layout_generation, evaluate,
+        tria, inputs = _error_integration_inputs(
+            "VectorTools.integrate_difference", u, exact, quadrature, mapping,
         )
+        errors = _native()._integrate_difference(norm=norm_name, **inputs)
         return CellData._from_native(tria, errors)
 
     @staticmethod
