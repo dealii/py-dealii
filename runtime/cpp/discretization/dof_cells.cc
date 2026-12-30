@@ -10,7 +10,8 @@ namespace py_dealii
   {
     layout.native();
     if (layout.layout_generation() != generation)
-      throw std::invalid_argument("the DoF cell or traversal is stale after DoF redistribution");
+      throw std::invalid_argument(
+        "the DoF cell or traversal is stale after DoF redistribution or renumbering");
   }
 
   namespace

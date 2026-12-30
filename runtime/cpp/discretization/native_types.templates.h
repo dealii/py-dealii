@@ -4,6 +4,7 @@
 #include "native_types.h"
 
 #include <deal.II/base/point.h>
+#include <deal.II/dofs/dof_renumbering.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/fe/mapping_fe.h>
 #include <deal.II/fe/mapping_q.h>
@@ -228,12 +229,28 @@ namespace py_dealii
       throw std::invalid_argument("a finite element is required");
     if (mesh->native_reference_cell() != new_element->reference_cell())
       throw std::invalid_argument("the finite element does not match the triangulation reference cell");
-    ++distribution_count;
+    ++layout_revision;
     distributed_mesh_generation.reset();
     element.reset();
     handler.distribute_dofs(*new_element);
     element = std::move(new_element);
     distributed_mesh_generation = mesh->generation();
+  }
+
+  template <int dim, int spacedim>
+  std::vector<dealii::types::global_dof_index>
+  DofLayoutHandle<dim, spacedim>::cuthill_mckee()
+  {
+    const auto &dofs = native();
+    std::vector<dealii::types::global_dof_index> permutation(dofs.n_dofs());
+    dealii::DoFRenumbering::compute_Cuthill_McKee(permutation, dofs);
+
+    // Invalidate layout consumers before native mutation, including on failure.
+    ++layout_revision;
+    distributed_mesh_generation.reset();
+    handler.renumber_dofs(permutation);
+    distributed_mesh_generation = mesh->generation();
+    return permutation;
   }
 
   template <int dim, int spacedim>
@@ -266,7 +283,7 @@ namespace py_dealii
   std::uint64_t
   DofLayoutHandle<dim, spacedim>::layout_generation() const
   {
-    return distribution_count;
+    return layout_revision;
   }
 } // namespace py_dealii
 

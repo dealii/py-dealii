@@ -23,7 +23,7 @@ namespace py_dealii::assembly
     namespace nb = nanobind;
     using namespace nb::literals;
     using Vector = dealii::Vector<double>;
-    using Matrix = SparseOperator<dim, spacedim>;
+    using Matrix = SparseOperator<Layout>;
     using StateConstraints = LayoutConstraints<Layout, dim, spacedim>;
     using MatrixArray = nb::ndarray<nb::numpy, const double, nb::ndim<2>,
                                    nb::c_contig, nb::device::cpu>;
@@ -39,8 +39,8 @@ namespace py_dealii::assembly
         if (!this->constraints)
           throw std::invalid_argument("SystemAssembler requires prepared constraints");
         this->constraints->validate();
-        matrix = std::make_shared<Matrix>(this->constraints->layout->native(),
-                                                  this->constraints->constraints);
+        matrix = std::make_shared<Matrix>(this->constraints->layout,
+                                          this->constraints->constraints);
         rhs.reinit(this->constraints->size);
       }
 

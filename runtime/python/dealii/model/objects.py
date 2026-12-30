@@ -328,11 +328,11 @@ class FunctionSpace(ufl.FunctionSpace):
         return self.dof_handler.active_cells()
 
     def validate_layout(self):
-        """Reject reads and writes after native refinement or DoF redistribution."""
+        """Reject reads and writes after mesh changes or DoF layout changes."""
         if self.triangulation.generation != self._triangulation_generation:
             raise ValueError("The function space is stale after a triangulation change")
         if self.dof_handler.layout_generation != self._layout_generation:
-            raise ValueError("The function space is stale after DoF redistribution")
+            raise ValueError("The function space is stale after DoF redistribution or renumbering")
 
 
 def VectorFunctionSpace(triangulation, family, degree, *, components=None):

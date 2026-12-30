@@ -51,6 +51,7 @@ _PLANNED_OPERATIONS = {
 }
 
 _NAMESPACES = {
+    "DoFRenumbering": {"Cuthill_McKee"},
     "DoFTools": {"map_dofs_to_support_points"},
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
