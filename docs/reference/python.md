@@ -1165,6 +1165,51 @@ the active-cell count from four to ten.
 python examples/adaptation/kelly_refine.py
 ```
 
+## Exact error norms
+
+```text wrap
+s = d.Dimensions(2)
+vt = s.VectorTools
+vt.integrate_difference(u, exact, *, quadrature, norm, mapping=None)
+vt.compute_global_error(tria, errors, norm)
+```
+
+Both operations are also available on `d.VectorTools`. The supported norms
+are `vt.L2_norm`, `vt.H1_norm`, `vt.H1_seminorm` and `vt.Linfty_norm`.
+Pass a scalar Q1 or Q2 `Function` on a serial quadrilateral mesh.
+Distribution of constraints belongs to the caller. Integration reads a
+snapshot of the current coefficient vector, uses the function's DoF handler
+and defaults to `tria.get_default_mapping()`. Pass a compatible `mapping=`
+to select it explicitly.
+
+The exact solution can be a `SpatialFunction`, a pointwise Python callable
+or a callable adapted with `s.vectorized(...)`. The L2 and Linfty norms
+read values, the H1 seminorm reads physical gradients and the full H1 norm
+reads both. Supply `gradient` or `gradient_list` on a `SpatialFunction` for
+the H1 operations. Missing derivatives raise `NotImplementedError`.
+Callbacks receive read-only physical points. Callback exceptions propagate
+and invalid output types, shapes or non-finite samples raise an exception.
+An active coefficient edit raises `RuntimeError` when taking the snapshot.
+Mesh or DoF layout changes that invalidate a snapshot or occur during an
+exact-solution callback raise `ValueError`.
+
+The required `quadrature=` prescription is resolved on the volume
+reference cell. Custom rule points must lie in that cell. For integral
+norms the rule must yield finite, real cell norms. Linfty takes the
+maximum absolute difference sampled at the specified points, with no
+quadrature weight or JxW factor. A rule with endpoints, such as
+`s.QIterated(s.QTrapezoid(), 3)`, also samples the cell vertices.
+
+The returned `CellData` owns one double-precision deal.II result per active
+cell, in `active_cell_index` order. The C++ step-7 example uses
+`Vector<float>` for this storage. Reduce cellwise norm values directly
+with the matching norm. For L2, H1 and the H1 seminorm the reduction is
+the Euclidean norm of the cell values. For Linfty it is their maximum.
+Other `CellData` is accepted when it belongs to the supplied triangulation
+and current mesh generation and contains finite, nonnegative cell norms.
+The caller supplies the norm used to produce those values. Unsupported
+norms and foreign or stale cell data raise `ValueError`.
+
 ## Quadrature, constraints and assembly
 
 ```text wrap
@@ -1226,8 +1271,8 @@ are present, each must appear once so deal.II can combine their weights.
 The [cell](#cell-evaluation) and [facet evaluators](#face-and-subface-evaluation)
 resolve these prescriptions using the
 [internal quadrature resolver](../contracts.md#quadrature-resolver).
-The assembly and error-estimation entry points currently accept `QGauss`
-and their existing automatic choices.
+The assembly and Kelly error-estimation entry points currently accept
+`QGauss` and their existing automatic choices.
 
 Pass `mapping=` to choose a degree-one map compatible with the
 triangulation's reference cell. The defaults are Q1 on quadrilaterals and

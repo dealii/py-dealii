@@ -79,7 +79,7 @@ _NAMESPACES = {
         "make_sparsity_pattern",
         "map_dofs_to_support_points",
     },
-    "VectorTools": {"interpolate_boundary_values"},
+    "VectorTools": {"interpolate_boundary_values", "integrate_difference", "compute_global_error"},
     "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",

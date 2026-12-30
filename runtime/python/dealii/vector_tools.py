@@ -1,6 +1,7 @@
-"""Prescribed boundary values on distributed DoF layouts."""
+"""Boundary interpolation and error norms on distributed DoF layouts."""
 
 from collections.abc import Mapping
+from enum import Enum, auto
 from numbers import Integral
 
 import numpy as np
@@ -10,9 +11,25 @@ from ._boundary_callback import evaluate_boundary_callback
 from ._boundary_expression import CoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
 from .affine_constraints import _add_boundary_values, _check_boundary_population
+from .assembly import _resolve_mapping
+from .cell_data import CellData
 from .dimensions import _check_dimensions
-from .model.objects import DoFHandler, Function, _native, _real_scalar
-from .spatial_function import _is_spatial_callback
+from .model.objects import DoFHandler, Function, Triangulation, _native, _real_scalar
+from .quadrature import _native_quadrature
+from .spatial_function import _evaluate_scalar_callback, _is_spatial_callback
+
+
+class _ErrorNorm(Enum):
+    L2_norm = auto()
+    H1_norm = auto()
+    H1_seminorm = auto()
+    Linfty_norm = auto()
+
+
+def _norm_name(norm):
+    if not isinstance(norm, _ErrorNorm):
+        raise ValueError("Expected a supported VectorTools error norm")
+    return norm.name
 
 
 class _BoundaryValues(Mapping):
@@ -46,7 +63,52 @@ class _BoundaryValues(Mapping):
 
 
 class VectorTools:
-    """Interpolate prescribed values on the current DoF layout."""
+    """Interpolate prescribed values and measure discrete field errors."""
+
+    L2_norm = _ErrorNorm.L2_norm
+    H1_norm = _ErrorNorm.H1_norm
+    H1_seminorm = _ErrorNorm.H1_seminorm
+    Linfty_norm = _ErrorNorm.Linfty_norm
+
+    @staticmethod
+    def integrate_difference(u, exact, *, quadrature, norm, mapping=None):
+        """Return owning cellwise error norms for a snapshot of a scalar Q1 or Q2 field."""
+        _check_dimensions("VectorTools.integrate_difference", u, exact, mapping)
+        if not isinstance(u, Function):
+            raise TypeError("Expected a dealii Function")
+        if not _is_spatial_callback(exact):
+            raise TypeError("The exact solution must be a SpatialFunction or callable")
+        norm_name = _norm_name(norm)
+        space = u.function_space
+        space.validate_layout()
+        tria = space.triangulation
+        handler = space.dof_handler
+        mesh_generation = tria.generation
+        layout_generation = handler.layout_generation
+        native = _native()
+        if (space.ufl_element().reference_value_shape or
+                not isinstance(space.finite_element, native.FE_Q)):
+            raise NotImplementedError("Error integration requires a scalar Q1 or Q2 field")
+        mapping = _resolve_mapping(tria, mapping)
+        rule = _native_quadrature(quadrature)
+        _, values = u.snapshot()
+
+        def evaluate(points, operation):
+            return _evaluate_scalar_callback(exact, points, context=tria, operation=operation)
+
+        errors = native._integrate_difference(
+            handler._handle, mapping, rule, norm_name, values,
+            mesh_generation, layout_generation, evaluate,
+        )
+        return CellData._from_native(tria, errors)
+
+    @staticmethod
+    def compute_global_error(tria, errors, norm):
+        """Reduce current cellwise norm values using the same norm as integration."""
+        _check_dimensions("VectorTools.compute_global_error", tria, errors)
+        if not isinstance(tria, Triangulation) or not isinstance(errors, CellData):
+            raise TypeError("Expected a dealii Triangulation and CellData")
+        return _native()._compute_global_error(tria._handle, errors._handle, _norm_name(norm))
 
     @staticmethod
     def interpolate_boundary_values(dh, boundary_id, value, constraints=None, *, mapping=None):

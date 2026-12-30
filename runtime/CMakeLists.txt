@@ -22,6 +22,7 @@ endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native_pairs.inc" CONTENT "${pair_declarations}")
 
 nanobind_add_module(_native
+  cpp/assembly/error_norms.cc
   cpp/discretization/data_out.cc
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
@@ -122,6 +123,16 @@ if(BUILD_TESTING)
             "${Python_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_kelly_check.py"
             "$<TARGET_FILE:test_reference_kelly>"
+  )
+
+  add_executable(test_reference_error_norms ../tests/discretization/reference_error_norms.cc)
+  target_link_libraries(test_reference_error_norms PRIVATE dealii::dealii)
+  add_test(
+    NAME native_error_norms
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_error_norms_check.py"
+            "$<TARGET_FILE:test_reference_error_norms>"
   )
 
   add_test(
