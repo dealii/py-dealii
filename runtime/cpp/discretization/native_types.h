@@ -89,6 +89,13 @@ namespace py_dealii
     std::vector<dealii::types::boundary_id>
     boundary_ids() const;
 
+    void
+    set_manifold(dealii::types::manifold_id id,
+                 const dealii::Manifold<dim, spacedim> &manifold);
+
+    void
+    set_all_manifold_ids_on_boundary(dealii::types::manifold_id id);
+
   private:
     void
     validate_local_adaptation() const;
@@ -163,6 +170,13 @@ namespace py_dealii
 
   template <>
   bool TriangulationHandle<2, 2>::has_affine_cells() const;
+
+  template <>
+  void TriangulationHandle<2, 2>::set_manifold(dealii::types::manifold_id,
+                                               const dealii::Manifold<2, 2> &);
+
+  template <>
+  void TriangulationHandle<2, 2>::set_all_manifold_ids_on_boundary(dealii::types::manifold_id);
 
   using Mesh = TriangulationHandle<2, 2>;
   using DofLayout = DofLayoutHandle<2, 2>;
