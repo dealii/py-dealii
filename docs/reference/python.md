@@ -1455,7 +1455,7 @@ layouts and evaluation data.
 ## DoF sparsity patterns
 
 ```text wrap
-d.DoFTools.make_sparsity_pattern(dh, dsp=None)
+d.DoFTools.make_sparsity_pattern(dh, dsp=None, constraints=None, *, keep_constrained_dofs=True)
 d.DynamicSparsityPattern(rows, columns)
 d.SparsityPattern()
 ```
@@ -1474,6 +1474,12 @@ copy, use `sp = d.SparsityPattern()` and `sp.copy_from(dsp)`. A completed
 pattern remains available for comparison after redistribution, renumbering,
 or deletion of the handler and the original dynamic pattern.
 Native compression reserves diagonal positions in a square pattern.
+
+Pass closed `constraints` to include couplings introduced by hanging-node
+expansion. With `keep_constrained_dofs=False`, constrained DoFs occupy only
+their diagonal slots. The
+[explicit assembly example](../../examples/step6/explicit_assembly.md)
+shows how to build either pattern and scatter a cell matrix and load together.
 
 Both types expose `shape`, `n_nonzero_elements()`, `exists(row, column)`
 and `bandwidth()`. The count includes all stored positions. Bandwidth is
