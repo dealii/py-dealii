@@ -75,3 +75,94 @@ and is excluded.
 Run the same build and tests as the documentation PR suite. Test both
 `PY_DEALII_BASE=/py-dealii/` and `PY_DEALII_BASE=/` with the same base for the
 build and tests. Verify changed external links separately.
+
+## Author and generate notebooks
+
+Use a UTF-8 English Python script with
+[Jupytext percent cells](https://jupytext.readthedocs.io/en/latest/formats-scripts.html#the-percent-format).
+Write a first Markdown cell with a level-one title, then alternate explanation
+and ordinary Python as needed. The generator inserts the catalog's original
+chapter and pinned source links directly under the title.
+
+```python
+# %% [markdown] id="intro"
+# # Example title
+#
+# Evaluate $f(x) = x^2$ at $x = 3$.
+
+# %% id="result"
+x = 3
+print(x**2)
+```
+
+Put each marker at the beginning of a line. Start Markdown lines with
+`# ` and use `#` for blank Markdown lines. A comment header may precede the
+first marker. Each code cell must contain complete Python statements. Shared
+variables and imports can carry forward between cells. Use file paths relative
+to the bundle directory and declare every required data or helper file in
+`inputs`. Run the resulting script from that directory using its catalog
+`run_profile.command`.
+
+Use an explicit `id="..."` for any cell referenced
+by `expected_outputs`. IDs accept one to 64 ASCII letters, digits, underscores
+or hyphens and must be unique within the notebook. The generated default
+`cell-N` IDs follow cell position. Keep the explicit ID when moving a cell
+that has downstream references.
+
+Install the lightweight tooling into a Python environment, then run from the
+repository root.
+
+```sh
+python -m pip install -r scripts/requirements-notebooks.txt
+python scripts/generate_notebooks.py --step 1 --output build/downloads
+python scripts/generate_notebooks.py --gallery MCMC-Laplace --output build/downloads
+python scripts/generate_notebooks.py --all --output build/downloads
+python scripts/generate_notebooks.py --all --output build/downloads --check
+```
+
+The two named commands require runnable ports for those IDs. `--all` includes
+entries with status `implemented` or `published`, and an all-planned catalog
+produces zero bundles. Conversion works with nbformat alone. Run the staged
+script separately to validate its behavior with the declared dependencies.
+The repository ignores `build/`.
+
+Check mode compares the expected bundle bytes and reports missing, changed and
+unexpected files. Any difference yields exit status 1. A single-entry check
+inspects that bundle. An all-entry check also finds obsolete bundles under
+`tutorial/` and `gallery/`. Use a fresh output directory for a clean rebuild
+after removing entries or changing staged filenames. Regular generation
+updates the expected files and preserves other files.
+
+### Bundle contract
+
+The conversion output root contains `<collection>/<slug>/`. Collection
+directory names are the literal catalog values `tutorial` and `gallery`.
+They are independent of chapter routes. A Pages download root can mount the
+same tree at `/downloads/<collection>/<slug>/`, and the notebook image can
+stage the same bundle without rebasing relative paths.
+
+Each bundle contains the exact Python source under its original basename,
+a notebook with the same stem and an `.ipynb` suffix, the declared inputs
+under their `target` paths, and `manifest.json`. The converted notebook uses
+nbformat 4, a `python3` kernel, empty outputs and null execution counts.
+Its cells follow script order.
+
+The manifest uses `schema_version: 1` and `stage: "converted"`. Its `entry`
+holds `collection`, `id` and `slug`. The `source`, `notebook` and each
+`inputs` record contain a bundle-relative POSIX `path` and a lowercase hex
+`sha256` of the exact staged bytes. `source` and `inputs` records carry the
+catalog's `repository_path` for change selection. Input records also retain
+`attribution`. The manifest preserves the catalog `run_profile`. Consumers
+can check source and input digests independently of the notebook digest.
+Execution can build its own cache key from the code cell contents, input
+digests, run profile and execution environment. Use the complete notebook
+digest for rendering and download verification. Pages and the image should
+publish bundles with the execution verification metadata from the execution
+stage.
+
+The execution worker can import `scripts.generate_notebooks` from the
+repository root. `convert(entry, source_text)` returns a validated notebook
+object. `build_bundle(entry, repository)` returns a mapping of bundle-relative
+filenames to bytes, including the manifest. `bundle_path(entry)` gives the
+bundle directory relative to the output root. These callables have no
+filesystem writes. `build_bundle` reads only the source and declared inputs.
