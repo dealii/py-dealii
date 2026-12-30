@@ -7,7 +7,7 @@ from .model.objects import Triangulation, _native
 
 
 class GridIn:
-    """Read mesh files into an empty serial planar triangulation."""
+    """Read planar grid files into an empty serial triangulation."""
 
     def __init__(self, triangulation=None):
         self._triangulation = None
