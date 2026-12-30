@@ -170,7 +170,7 @@ above.
 | `(1, 2)` interval | T · scalar derivatives in two axes, ambient vector mass | T · Q1/Q2 scalar diffusion and reaction–diffusion with endpoint lifting | U | U | U |
 | `(1, 3)` interval | T · scalar derivatives in three axes, ambient vector mass | T · Q1/Q2 scalar diffusion and reaction–diffusion with endpoint lifting | U | U | U |
 | `(2, 2)` quadrilateral | T · scalar and vector Q1/Q2 | T · scalar Poisson, adaptive constrained assembly and singleton-vector lifting | T · scalar and vector Q1/Q2 | T · scalar and vector Q1/Q2 | T · vector hyperelasticity |
-| `(2, 2)` triangle | T · scalar P1/P2 | T · scalar P1/P2 Poisson with inhomogeneous lifting and hanging-node constraints | U · [#56](https://github.com/dealii/py-dealii/issues/56) | U · [#56](https://github.com/dealii/py-dealii/issues/56) | T · scalar P2 reaction–diffusion |
+| `(2, 2)` triangle | T · scalar P1/P2 | T · scalar P1/P2 Poisson with inhomogeneous lifting and hanging-node constraints | T · scalar P1/P2 cell action | T · scalar P1/P2, simplex Gauss orders 1–4 | T · scalar P2 reaction–diffusion |
 | `(2, 3)` quadrilateral | T · scalar tangent gradients in three axes, ambient vector mass | T · scalar planar lifting and sphere reaction–diffusion convergence | U | U | U |
 | `(3, 3)` hexahedron | T · scalar derivatives in three axes, ambient vector mass | T · scalar Q1 convergence and constrained Q2 reproduction | U | U | U |
 
@@ -233,9 +233,32 @@ python tests/integration/step6_acceptance.py --oracle "$reference_build/step6_re
 | [Planar simplex and tensor cells](../tests/integration/test_triangular_runtime.py) | Lifted Poisson solutions agree within `1e-12`. The P2 nonlinear problem has squared integrated error below `1e-18`. [Face evaluation](../tests/discretization/test_face_values.py) recovers perimeter 6 and integrated flux 12 within `1e-12`. |
 | [Surface](../tests/integration/test_surface_runtime.py) | Tilted patch stiffness agrees with the intrinsic tensor oracle within `1e-13`. The unit-sphere Q1 L² error reached `0.003922` with rates `1.859`, `1.964` and `1.991` on both builds, within the `0.005` and `1.7` bounds. |
 | [Hexahedron](../tests/integration/test_hexahedral_runtime.py) | Single-cell Q1 stiffness and load within `1e-13` of tensor integrals. Q2 polynomial L² error below `1e-11`. The [native oracle](../tests/discretization/native_hexahedron.cc) checks unit volume, all six face areas and outward normals within `1e-12`. |
-| [Actions](../tests/integration/test_operator_action.py) and [nonlinear](../tests/integration/test_hyperelastic_solve.py) | Planar actions are checked against assembled products. See [Hyperelastic evidence](#hyperelastic-evidence) for the numerical reference and tolerances. |
+| [Actions](../tests/integration/test_operator_action.py) and [nonlinear](../tests/integration/test_hyperelastic_solve.py) | Planar actions are checked against assembled products. See [triangle action verification](#triangle-action-verification) and [Hyperelastic evidence](#hyperelastic-evidence) for the numerical references and tolerances. |
 | [Local refinement on triangles](triangle-amr.md) | The native and Python comparisons cover 4, 7 and 16 cells. The Kelly tolerance is `2e-7` relative and `1e-12` absolute. |
 | [Legacy adaptive step-6](../tests/integration/step6_acceptance.py) | All four assembly paths match the eight-cycle C++ trace in free and replay modes on both builds. The final grid has 2,507 cells and 11,916 DoFs with 199 CG iterations. The largest scaled solution error is `2.544e-13` against a `1e-9` tolerance. The scaled assembly tolerance is `1e-11`. |
+
+### Triangle action verification
+
+The [operator action tests](../tests/integration/test_operator_action.py)
+compare FEValues directional integration and native MatrixFree independently
+against the assembled product on free DoFs. They exercise P1 and P2 with the
+default linear simplex mapping, nonzero Dirichlet data, a spatially varying
+nonsymmetric form, and updated field and constant coefficients. The comparisons
+use absolute and relative tolerances of `1e-11`, with exactly zero constrained
+entries.
+
+The [standalone C++ check](../tests/action/triangle_action.cc) compares
+MatrixFree and FEValues physical points, JxW, basis values and gradients with
+the same `QGaussSimplex<2>` and `MappingFE<2>`. It checks affine constraint
+gather and scatter against a separately assembled matrix, including partially
+filled batches on SIMD builds. Both checks run in the
+[deal.II 9.8.0 runtime workflow](../.github/workflows/runtime.yml). This
+coverage is for serial scalar cell actions. Facet forms are rejected, and
+triangle vector spaces and distributed actions are outside this coverage.
+For orders above four, deal.II's MatrixFree setup cannot infer a face rule
+from the cell quadrature, even for cell-only actions. The Python regression
+checks the diagnostic for both explicit and automatic order five and verifies
+the FEValues action at that order.
 
 D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
 T1–T7 refer to the [Triangulation and GridGenerator tracker](https://github.com/dealii/py-dealii/issues/48).
