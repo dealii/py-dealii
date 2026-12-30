@@ -287,6 +287,19 @@ handler from an unrelated surface mesh still fails owner validation.
   only after installed-package evidence. Existing kernel tests alone
   establish compiler behaviour.
 
+The native pair inventory is `py_dealii_native_pairs` in
+[`runtime/CMakeLists.txt`](../runtime/CMakeLists.txt). For a new `dim_spacedim`
+pair, add `types_dim_spacedim.cc` for the owner instantiations,
+`assembly_dim_spacedim.cc` for supported assembly registrations, and
+`pair_dim_spacedim.cc` for the `register_pair_dim_spacedim` entry point under
+`runtime/cpp/pairs/`. These units reuse the owner and assembler templates in
+`runtime/cpp/discretization/` and `runtime/cpp/kernel/`. Register features only
+for their supported pairs. The module initializer registers each pair once.
+`(2, 2)` keeps the original module-level types and other pairs receive separate
+private submodules when enabled. The Python facade resolves native constructor
+names through the pair registry on demand. Public numerical operations also
+require a pair implementation in the facade.
+
 ## Compatibility tests
 
 | Stage | Required checks |

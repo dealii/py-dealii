@@ -9,7 +9,7 @@ target_include_directories(scalar_cell_test PRIVATE ../../runtime/cpp)
 deal_ii_setup_target(scalar_cell_test)
 add_test(NAME assembly_scalar_cell COMMAND scalar_cell_test)
 
-add_executable(scalar_system_test scalar_system.cc ../../runtime/cpp/discretization/native_types.cc)
+add_executable(scalar_system_test scalar_system.cc ../../runtime/cpp/pairs/types_2_2.cc)
 target_include_directories(scalar_system_test PRIVATE ../../runtime/cpp)
 deal_ii_setup_target(scalar_system_test)
 add_test(NAME assembly_scalar_system COMMAND scalar_system_test)

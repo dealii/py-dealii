@@ -1,0 +1,127 @@
+#ifndef PY_DEALII_NATIVE_BINDINGS_TEMPLATES_H
+#define PY_DEALII_NATIVE_BINDINGS_TEMPLATES_H
+
+#include "native_types.h"
+
+#include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/fe/fe_system.h>
+#include <deal.II/fe/mapping_q1.h>
+
+#include <nanobind/nanobind.h>
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/shared_ptr.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/unique_ptr.h>
+#include <nanobind/stl/vector.h>
+
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+namespace nb = nanobind;
+
+namespace py_dealii
+{
+  template <int dim, int spacedim>
+  auto
+  register_discretization(nb::module_ &module)
+  {
+    using Mesh = TriangulationHandle<dim, spacedim>;
+    using DofLayout = DofLayoutHandle<dim, spacedim>;
+    using Element = dealii::FiniteElement<dim, spacedim>;
+    using Mapping = dealii::Mapping<dim, spacedim>;
+    using LinearQuadMapping = dealii::MappingQ1<dim, spacedim>;
+    using ScalarElement = dealii::FE_Q<dim, spacedim>;
+    using SystemElement = dealii::FESystem<dim, spacedim>;
+
+    auto triangulation = nb::class_<Mesh>(module, "Triangulation", nb::is_weak_referenceable());
+    triangulation.def(nb::init<>())
+      .def_prop_ro("dim", [](const Mesh &) { return Mesh::dimension; })
+      .def_prop_ro("spacedim", [](const Mesh &) { return Mesh::space_dimension; })
+      .def_prop_ro("generation", &Mesh::generation)
+      .def("reference_cell", &Mesh::reference_cell)
+      .def("get_default_mapping", [](const Mesh &mesh) -> const Mapping & {
+        mesh.native_reference_cell();
+        // deal.II owns the shared default for this reference cell.
+        return dealii::get_default_linear_mapping(mesh.native());
+      }, nb::rv_policy::reference)
+      .def("validate_mapping", &Mesh::validate_mapping, nb::arg("mapping"))
+      .def("refine_global", &Mesh::refine_global)
+      .def("n_active_cells", [](const Mesh &mesh) {
+        return mesh.native().n_active_cells();
+      })
+      .def("boundary_ids", &Mesh::boundary_ids);
+
+    if constexpr (dim == spacedim)
+      triangulation.def("subdivided_hyper_rectangle", &Mesh::subdivided_hyper_rectangle,
+                        nb::arg("repetitions"), nb::arg("p1"), nb::arg("p2"),
+                        nb::arg("colorize") = false);
+
+    if constexpr (dim == 2 && spacedim == 2)
+      triangulation
+        .def("generate_unit_square", &Mesh::generate_unit_square,
+             nb::arg("nx") = 1, nb::arg("ny") = 1, nb::kw_only(),
+             nb::arg("colorize") = false)
+        .def("subdivided_hyper_rectangle_with_simplices",
+             &Mesh::subdivided_hyper_rectangle_with_simplices,
+             nb::arg("repetitions"), nb::arg("p1"), nb::arg("p2"),
+             nb::arg("colorize") = false)
+        .def("hyper_ball", &Mesh::hyper_ball, nb::arg("center"), nb::arg("radius"))
+        .def("prepare_coarsening_and_refinement", &Mesh::prepare_coarsening_and_refinement)
+        .def("execute_coarsening_and_refinement", &Mesh::execute_coarsening_and_refinement);
+
+    nb::class_<Mapping>(module, "Mapping")
+      .def_prop_ro("dim", [](const Mapping &) { return dim; })
+      .def_prop_ro("spacedim", [](const Mapping &) { return spacedim; });
+
+    nb::class_<LinearQuadMapping, Mapping>(module, "MappingQ1")
+      .def(nb::init<>());
+
+    nb::class_<Element>(module, "FiniteElement", nb::is_weak_referenceable())
+      .def_prop_ro("dim", [](const Element &) { return Element::dimension; })
+      .def_prop_ro("spacedim", [](const Element &) { return Element::space_dimension; })
+      .def_prop_ro("degree", [](const Element &fe) { return fe.degree; })
+      .def_prop_ro("n_components", [](const Element &fe) {
+        return fe.n_components();
+      })
+      .def("n_dofs_per_cell", [](const Element &fe) {
+        return fe.n_dofs_per_cell();
+      });
+
+    nb::class_<ScalarElement, Element>(module, "FE_Q")
+      .def(nb::new_([](const unsigned int degree) {
+        if (degree == 0)
+          throw std::invalid_argument("FE_Q needs a positive degree");
+        return std::make_unique<ScalarElement>(degree);
+      }), nb::arg("degree"));
+
+    if constexpr (dim == 2 && spacedim == 2)
+      nb::class_<dealii::FE_SimplexP<dim, spacedim>, Element>(module, "FE_SimplexP")
+        .def(nb::new_([](const unsigned int degree) {
+          if (degree != 1 && degree != 2)
+            throw std::invalid_argument("FE_SimplexP supports degrees 1 and 2");
+          return std::make_unique<dealii::FE_SimplexP<dim, spacedim>>(degree);
+        }), nb::arg("degree"));
+
+    nb::class_<SystemElement, Element>(module, "FESystem")
+      .def(nb::new_([](const ScalarElement &base, const unsigned int multiplicity) {
+        if (multiplicity == 0)
+          throw std::invalid_argument("FESystem needs a positive multiplicity");
+        return std::make_unique<SystemElement>(base, multiplicity);
+      }), nb::arg("base_element"), nb::arg("multiplicity"));
+
+    auto handler = nb::class_<DofLayout>(module, "DoFHandler");
+    handler.def(nb::init<std::shared_ptr<Mesh>>(), nb::arg("triangulation"))
+      .def_prop_ro("dim", [](const DofLayout &) { return DofLayout::dimension; })
+      .def_prop_ro("spacedim", [](const DofLayout &) { return DofLayout::space_dimension; })
+      .def_prop_ro("triangulation", &DofLayout::triangulation)
+      .def_prop_ro("finite_element", &DofLayout::finite_element)
+      .def_prop_ro("layout_generation", &DofLayout::layout_generation)
+      .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
+      .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
+    return std::pair{triangulation, handler};
+  }
+} // namespace py_dealii
+
+#endif

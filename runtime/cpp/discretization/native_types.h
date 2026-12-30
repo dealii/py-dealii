@@ -15,46 +15,50 @@
 
 namespace py_dealii
 {
-  using Element = dealii::FiniteElement<2>;
-
-  class Mesh
+  template <int dim, int spacedim>
+  class TriangulationHandle
   {
   public:
+    using Native = dealii::Triangulation<dim, spacedim>;
+
+    static constexpr int dimension = Native::dimension;
+    static constexpr int space_dimension = Native::space_dimension;
+
     void
     generate_unit_square(unsigned int nx, unsigned int ny, bool colorize);
 
     void
     subdivided_hyper_rectangle(const std::vector<unsigned int> &repetitions,
-                               const std::array<double, 2> &p1,
-                               const std::array<double, 2> &p2,
+                               const std::array<double, spacedim> &p1,
+                               const std::array<double, spacedim> &p2,
                                bool colorize);
 
     void
     subdivided_hyper_rectangle_with_simplices(
       const std::vector<unsigned int> &repetitions,
-      const std::array<double, 2> &p1,
-      const std::array<double, 2> &p2,
+      const std::array<double, spacedim> &p1,
+      const std::array<double, spacedim> &p2,
       bool colorize);
 
     void
-    hyper_ball(const std::array<double, 2> &center, double radius);
+    hyper_ball(const std::array<double, spacedim> &center, double radius);
 
     void
     hyper_cube(double left, double right, bool colorize);
 
     void
-    hyper_shell(const std::array<double, 2> &center,
+    hyper_shell(const std::array<double, spacedim> &center,
                 double inner_radius, double outer_radius,
                 unsigned int n_cells, bool colorize);
 
-    dealii::ReferenceCell<2>
+    dealii::ReferenceCell<dim>
     native_reference_cell() const;
 
     std::string
     reference_cell() const;
 
     void
-    validate_mapping(const dealii::Mapping<2> &mapping) const;
+    validate_mapping(const dealii::Mapping<dim, spacedim> &mapping) const;
 
     bool
     has_affine_cells() const;
@@ -76,7 +80,7 @@ namespace py_dealii
     marking_generation() const;
 
     // All topology changes go through this wrapper and advance generation().
-    const dealii::Triangulation<2> &
+    const Native &
     native() const;
 
     std::uint64_t
@@ -91,25 +95,33 @@ namespace py_dealii
 
     void
     generate_rectangle(const std::vector<unsigned int> &repetitions,
-                       const std::array<double, 2> &p1,
-                       const std::array<double, 2> &p2,
+                       const std::array<double, spacedim> &p1,
+                       const std::array<double, spacedim> &p2,
                        bool colorize,
                        bool with_simplices);
 
-    dealii::Triangulation<2> triangulation;
+    Native triangulation;
     std::uint64_t mesh_generation = 0;
     std::uint64_t flags_generation = 0;
   };
 
-  class DofLayout
+  template <int dim, int spacedim>
+  class DofLayoutHandle
   {
   public:
-    explicit DofLayout(std::shared_ptr<Mesh> triangulation);
+    using Mesh = TriangulationHandle<dim, spacedim>;
+    using Element = dealii::FiniteElement<dim, spacedim>;
+    using Native = dealii::DoFHandler<dim, spacedim>;
+
+    static constexpr int dimension = Native::dimension;
+    static constexpr int space_dimension = Native::space_dimension;
+
+    explicit DofLayoutHandle(std::shared_ptr<Mesh> triangulation);
 
     void
     distribute_dofs(std::shared_ptr<Element> element);
 
-    const dealii::DoFHandler<2> &
+    const Native &
     native() const;
 
     const std::shared_ptr<Mesh> &
@@ -125,10 +137,36 @@ namespace py_dealii
     // The handler must be destroyed before its triangulation.
     std::shared_ptr<Mesh> mesh;
     std::shared_ptr<Element> element;
-    dealii::DoFHandler<2> handler;
+    Native handler;
     std::uint64_t distribution_count = 0;
     std::optional<std::uint64_t> distributed_mesh_generation;
   };
+
+  // These existing grid operations are supplied by the (2, 2) pair.
+  template <>
+  void TriangulationHandle<2, 2>::generate_unit_square(unsigned int, unsigned int, bool);
+
+  template <>
+  void TriangulationHandle<2, 2>::subdivided_hyper_rectangle_with_simplices(
+    const std::vector<unsigned int> &, const std::array<double, 2> &,
+    const std::array<double, 2> &, bool);
+
+  template <>
+  void TriangulationHandle<2, 2>::hyper_ball(const std::array<double, 2> &, double);
+
+  template <>
+  void TriangulationHandle<2, 2>::hyper_cube(double, double, bool);
+
+  template <>
+  void TriangulationHandle<2, 2>::hyper_shell(const std::array<double, 2> &,
+                                           double, double, unsigned int, bool);
+
+  template <>
+  bool TriangulationHandle<2, 2>::has_affine_cells() const;
+
+  using Mesh = TriangulationHandle<2, 2>;
+  using DofLayout = DofLayoutHandle<2, 2>;
+  using Element = DofLayout::Element;
 } // namespace py_dealii
 
 #endif

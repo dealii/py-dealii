@@ -6,7 +6,7 @@
 namespace py_dealii
 {
   void
-  register_assembly(nanobind::module_ &module);
+  register_assembly_2_2(nanobind::module_ &module);
 }
 
 #endif

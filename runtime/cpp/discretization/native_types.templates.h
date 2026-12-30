@@ -1,9 +1,12 @@
+#ifndef PY_DEALII_NATIVE_TYPES_TEMPLATES_H
+#define PY_DEALII_NATIVE_TYPES_TEMPLATES_H
+
 #include "native_types.h"
 
 #include <deal.II/base/point.h>
+#include <deal.II/fe/mapping.h>
 #include <deal.II/fe/mapping_fe.h>
 #include <deal.II/fe/mapping_q.h>
-#include <deal.II/fe/mapping.h>
 #include <deal.II/grid/grid_generator.h>
 
 #include <algorithm>
@@ -13,65 +16,61 @@
 
 namespace py_dealii
 {
+  template <int dim, int spacedim>
   void
-  Mesh::generate_unit_square(const unsigned int nx,
-                             const unsigned int ny,
-                             const bool colorize)
-  {
-    subdivided_hyper_rectangle({nx, ny}, {{0, 0}}, {{1, 1}}, colorize);
-  }
-
-  void
-  Mesh::subdivided_hyper_rectangle(const std::vector<unsigned int> &repetitions,
-                                  const std::array<double, 2> &p1,
-                                  const std::array<double, 2> &p2,
-                                  const bool colorize)
+  TriangulationHandle<dim, spacedim>::subdivided_hyper_rectangle(
+    const std::vector<unsigned int> &repetitions,
+    const std::array<double, spacedim> &p1,
+    const std::array<double, spacedim> &p2,
+    const bool colorize)
   {
     generate_rectangle(repetitions, p1, p2, colorize, false);
   }
 
+  template <int dim, int spacedim>
   void
-  Mesh::subdivided_hyper_rectangle_with_simplices(
+  TriangulationHandle<dim, spacedim>::generate_rectangle(
     const std::vector<unsigned int> &repetitions,
-    const std::array<double, 2> &p1,
-    const std::array<double, 2> &p2,
-    const bool colorize)
+    const std::array<double, spacedim> &p1,
+    const std::array<double, spacedim> &p2,
+    const bool colorize,
+    const bool with_simplices)
   {
-    generate_rectangle(repetitions, p1, p2, colorize, true);
-  }
-
-  void
-  Mesh::generate_rectangle(const std::vector<unsigned int> &repetitions,
-                           const std::array<double, 2> &p1,
-                           const std::array<double, 2> &p2,
-                           const bool colorize,
-                           const bool with_simplices)
-  {
-    if (repetitions.size() != 2 || repetitions[0] == 0 || repetitions[1] == 0)
-      throw std::invalid_argument("the grid needs two positive subdivision counts");
+    if constexpr (dim != spacedim)
+      throw std::invalid_argument("rectangles require matching topological and spatial dimensions");
+    if (repetitions.size() != dim ||
+        std::find(repetitions.begin(), repetitions.end(), 0) != repetitions.end())
+      throw std::invalid_argument("the grid needs one positive subdivision count per direction");
     if (triangulation.n_cells() != 0)
       throw std::invalid_argument("the triangulation must be empty");
-    for (unsigned int i = 0; i < p1.size(); ++i)
-      if (!std::isfinite(p2[i] - p1[i]) || p1[i] == p2[i])
-        throw std::invalid_argument("the grid needs finite corners differing in each direction");
-    // Both generators take the same two opposite corners. The simplex
-    // generator expects the lower corner first to orient its triangles.
-    const dealii::Point<2> first(std::min(p1[0], p2[0]), std::min(p1[1], p2[1]));
-    const dealii::Point<2> last(std::max(p1[0], p2[0]), std::max(p1[1], p2[1]));
+    // The simplex generator expects the lower corner first to orient its cells.
+    dealii::Point<spacedim> first, last;
+    for (unsigned int i = 0; i < spacedim; ++i)
+      {
+        if (!std::isfinite(p2[i] - p1[i]) || p1[i] == p2[i])
+          throw std::invalid_argument("the grid needs finite corners differing in each direction");
+        first[i] = std::min(p1[i], p2[i]);
+        last[i] = std::max(p1[i], p2[i]);
+      }
     // Once native generation starts it may mutate the grid before throwing.
     ++mesh_generation;
     if (with_simplices)
-      dealii::GridGenerator::subdivided_hyper_rectangle_with_simplices(
-        triangulation, repetitions, first, last, colorize);
-    else
+      {
+        if constexpr (dim == 2 && spacedim == 2)
+          dealii::GridGenerator::subdivided_hyper_rectangle_with_simplices(
+            triangulation, repetitions, first, last, colorize);
+      }
+    else if constexpr (dim == spacedim)
       dealii::GridGenerator::subdivided_hyper_rectangle(
         triangulation, repetitions, first, last, colorize);
-    if (native_reference_cell().is_simplex() != with_simplices)
+    const auto cell = native_reference_cell();
+    if (with_simplices ? !cell.is_simplex() : !cell.is_hyper_cube())
       throw std::runtime_error("the grid generator produced an unexpected reference cell");
   }
 
-  dealii::ReferenceCell<2>
-  Mesh::native_reference_cell() const
+  template <int dim, int spacedim>
+  dealii::ReferenceCell<dim>
+  TriangulationHandle<dim, spacedim>::native_reference_cell() const
   {
     const auto &cells = triangulation.get_reference_cells();
     if (cells.empty())
@@ -84,21 +83,28 @@ namespace py_dealii
     return cell;
   }
 
+  template <int dim, int spacedim>
   std::string
-  Mesh::reference_cell() const
+  TriangulationHandle<dim, spacedim>::reference_cell() const
   {
-    return native_reference_cell().is_simplex() ? "triangle" : "quadrilateral";
+    const auto cell = native_reference_cell();
+    if constexpr (dim == 1)
+      return "interval";
+    if constexpr (dim == 2)
+      return cell.is_simplex() ? "triangle" : "quadrilateral";
+    return cell.is_simplex() ? "tetrahedron" : "hexahedron";
   }
 
+  template <int dim, int spacedim>
   void
-  Mesh::validate_mapping(const dealii::Mapping<2> &mapping) const
+  TriangulationHandle<dim, spacedim>::validate_mapping(const dealii::Mapping<dim, spacedim> &mapping) const
   {
     if (!mapping.is_compatible_with(native_reference_cell()))
       throw std::invalid_argument("the mapping does not match the triangulation reference cell");
     if (!mapping.preserves_vertex_locations())
       throw std::invalid_argument("the mapping must preserve the triangulation vertices");
-    const auto *tensor = dynamic_cast<const dealii::MappingQ<2> *>(&mapping);
-    const auto *finite_element = dynamic_cast<const dealii::MappingFE<2> *>(&mapping);
+    const auto *tensor = dynamic_cast<const dealii::MappingQ<dim, spacedim> *>(&mapping);
+    const auto *finite_element = dynamic_cast<const dealii::MappingFE<dim, spacedim> *>(&mapping);
     if ((tensor != nullptr && tensor->get_degree() == 1) ||
         (finite_element != nullptr && finite_element->get_degree() == 1))
       return;
@@ -107,33 +113,9 @@ namespace py_dealii
       throw std::invalid_argument("the UFL coordinate element requires a degree-one mapping");
   }
 
-  bool
-  Mesh::has_affine_cells() const
-  {
-    if (native_reference_cell().is_simplex())
-      return true;
-
-    for (const auto &cell : triangulation.active_cell_iterators())
-      if (cell->vertex(1) - cell->vertex(0) != cell->vertex(3) - cell->vertex(2))
-        return false;
-    return true;
-  }
-
+  template <int dim, int spacedim>
   void
-  Mesh::hyper_ball(const std::array<double, 2> &center, const double radius)
-  {
-    if (triangulation.n_cells() != 0)
-      throw std::invalid_argument("the triangulation must be empty");
-    if (!std::isfinite(center[0]) || !std::isfinite(center[1]) ||
-        !std::isfinite(radius) || radius <= 0)
-      throw std::invalid_argument("the disk needs a finite center and positive finite radius");
-    ++mesh_generation;
-    dealii::GridGenerator::hyper_ball(
-      triangulation, dealii::Point<2>(center[0], center[1]), radius);
-  }
-
-  void
-  Mesh::refine_global(const unsigned int steps)
+  TriangulationHandle<dim, spacedim>::refine_global(const unsigned int steps)
   {
     if (triangulation.n_cells() == 0)
       throw std::invalid_argument("the triangulation must contain cells");
@@ -145,8 +127,9 @@ namespace py_dealii
       }
   }
 
+  template <int dim, int spacedim>
   void
-  Mesh::validate_local_adaptation() const
+  TriangulationHandle<dim, spacedim>::validate_local_adaptation() const
   {
     if (triangulation.n_cells() == 0)
       throw std::invalid_argument("the triangulation must contain cells");
@@ -154,8 +137,9 @@ namespace py_dealii
       throw std::invalid_argument("local adaptation requires quadrilateral cells");
   }
 
+  template <int dim, int spacedim>
   bool
-  Mesh::prepare_coarsening_and_refinement()
+  TriangulationHandle<dim, spacedim>::prepare_coarsening_and_refinement()
   {
     validate_local_adaptation();
     try
@@ -172,8 +156,9 @@ namespace py_dealii
       }
   }
 
+  template <int dim, int spacedim>
   void
-  Mesh::execute_coarsening_and_refinement()
+  TriangulationHandle<dim, spacedim>::execute_coarsening_and_refinement()
   {
     validate_local_adaptation();
     ++mesh_generation;
@@ -181,32 +166,37 @@ namespace py_dealii
     triangulation.execute_coarsening_and_refinement();
   }
 
+  template <int dim, int spacedim>
   void
-  Mesh::note_flags_change()
+  TriangulationHandle<dim, spacedim>::note_flags_change()
   {
     ++flags_generation;
   }
 
+  template <int dim, int spacedim>
   std::uint64_t
-  Mesh::marking_generation() const
+  TriangulationHandle<dim, spacedim>::marking_generation() const
   {
     return flags_generation;
   }
 
-  const dealii::Triangulation<2> &
-  Mesh::native() const
+  template <int dim, int spacedim>
+  const dealii::Triangulation<dim, spacedim> &
+  TriangulationHandle<dim, spacedim>::native() const
   {
     return triangulation;
   }
 
+  template <int dim, int spacedim>
   std::uint64_t
-  Mesh::generation() const
+  TriangulationHandle<dim, spacedim>::generation() const
   {
     return mesh_generation;
   }
 
+  template <int dim, int spacedim>
   std::vector<dealii::types::boundary_id>
-  Mesh::boundary_ids() const
+  TriangulationHandle<dim, spacedim>::boundary_ids() const
   {
     const auto ids = triangulation.get_boundary_ids();
     return {ids.begin(), ids.end()};
@@ -214,8 +204,9 @@ namespace py_dealii
 
   namespace
   {
-    const dealii::Triangulation<2> &
-    checked_triangulation(const std::shared_ptr<Mesh> &mesh)
+    template <int dim, int spacedim>
+    const dealii::Triangulation<dim, spacedim> &
+    checked_triangulation(const std::shared_ptr<TriangulationHandle<dim, spacedim>> &mesh)
     {
       if (!mesh)
         throw std::invalid_argument("the DoF handler needs a triangulation");
@@ -223,13 +214,15 @@ namespace py_dealii
     }
   } // namespace
 
-  DofLayout::DofLayout(std::shared_ptr<Mesh> triangulation)
+  template <int dim, int spacedim>
+  DofLayoutHandle<dim, spacedim>::DofLayoutHandle(std::shared_ptr<Mesh> triangulation)
     : mesh(std::move(triangulation))
     , handler(checked_triangulation(mesh))
   {}
 
+  template <int dim, int spacedim>
   void
-  DofLayout::distribute_dofs(std::shared_ptr<Element> new_element)
+  DofLayoutHandle<dim, spacedim>::distribute_dofs(std::shared_ptr<Element> new_element)
   {
     if (!new_element)
       throw std::invalid_argument("a finite element is required");
@@ -243,8 +236,9 @@ namespace py_dealii
     distributed_mesh_generation = mesh->generation();
   }
 
-  const dealii::DoFHandler<2> &
-  DofLayout::native() const
+  template <int dim, int spacedim>
+  const dealii::DoFHandler<dim, spacedim> &
+  DofLayoutHandle<dim, spacedim>::native() const
   {
     if (!distributed_mesh_generation)
       throw std::invalid_argument("distribute the degrees of freedom first");
@@ -254,21 +248,26 @@ namespace py_dealii
     return handler;
   }
 
-  const std::shared_ptr<Mesh> &
-  DofLayout::triangulation() const
+  template <int dim, int spacedim>
+  const std::shared_ptr<TriangulationHandle<dim, spacedim>> &
+  DofLayoutHandle<dim, spacedim>::triangulation() const
   {
     return mesh;
   }
 
-  const std::shared_ptr<Element> &
-  DofLayout::finite_element() const
+  template <int dim, int spacedim>
+  const std::shared_ptr<dealii::FiniteElement<dim, spacedim>> &
+  DofLayoutHandle<dim, spacedim>::finite_element() const
   {
     return element;
   }
 
+  template <int dim, int spacedim>
   std::uint64_t
-  DofLayout::layout_generation() const
+  DofLayoutHandle<dim, spacedim>::layout_generation() const
   {
     return distribution_count;
   }
 } // namespace py_dealii
+
+#endif

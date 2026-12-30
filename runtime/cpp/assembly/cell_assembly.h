@@ -78,7 +78,7 @@ namespace py_dealii::assembly
       return slot.axis;
     }
 
-    template <int dim, typename Slot>
+    template <int spacedim, typename Slot>
     void
     validate(const BasicCellFormLayout<Slot> &form)
     {
@@ -88,8 +88,8 @@ namespace py_dealii::assembly
 
       for (const auto *slots : {&form.test_slots, &form.trial_slots})
         for (const auto &slot : *slots)
-          if (const auto axis = derivative_axis(slot); axis && *axis >= dim)
-            throw std::invalid_argument("Basis derivative axis exceeds cell dimension");
+          if (const auto axis = derivative_axis(slot); axis && *axis >= spacedim)
+            throw std::invalid_argument("Basis derivative axis exceeds the physical dimension");
     }
 
     inline void
@@ -108,9 +108,9 @@ namespace py_dealii::assembly
             throw std::invalid_argument("Basis component exceeds element value shape");
     }
 
-    template <int dim>
+    template <int dim, int spacedim>
     double
-    sample(const dealii::FEValuesBase<dim> &values,
+    sample(const dealii::FEValuesBase<dim, spacedim> &values,
            const unsigned int              dof,
            const unsigned int              q,
            const ScalarSlot                slot)
@@ -120,9 +120,9 @@ namespace py_dealii::assembly
       return values.shape_value(dof, q);
     }
 
-    template <int dim>
+    template <int dim, int spacedim>
     double
-    sample(const dealii::FEValuesBase<dim> &values,
+    sample(const dealii::FEValuesBase<dim, spacedim> &values,
            const unsigned int              dof,
            const unsigned int              q,
            const BasisSlot                &slot)
@@ -165,8 +165,8 @@ namespace py_dealii::assembly
     std::vector<double> test_values;
     std::vector<double> trial_values;
 
-    template <int dim, typename Slot, typename Evaluate>
-    friend void assemble_cell(const dealii::FEValuesBase<dim> &,
+    template <int dim, int spacedim, typename Slot, typename Evaluate>
+    friend void assemble_cell(const dealii::FEValuesBase<dim, spacedim> &,
                               const BasicCellFormLayout<Slot> &,
                               Evaluate &&,
                               CellTensor &);
@@ -182,14 +182,14 @@ namespace py_dealii::assembly
    * Nonzero status raises an exception with the failing point index before
    * reading any outputs at that point. On failure discard the cell result.
    */
-  template <int dim, typename Slot, typename Evaluate>
+  template <int dim, int spacedim, typename Slot, typename Evaluate>
   void
-  assemble_cell(const dealii::FEValuesBase<dim> &values,
+  assemble_cell(const dealii::FEValuesBase<dim, spacedim> &values,
                 const BasicCellFormLayout<Slot> &form,
                 Evaluate                      &&evaluate,
                 CellTensor                     &result)
   {
-    detail::validate<dim>(form);
+    detail::validate<spacedim>(form);
     detail::validate_components(form, values.get_fe().n_components());
 
     const unsigned int n_dofs = values.get_fe().n_dofs_per_cell();

@@ -235,7 +235,7 @@ def _native_kernel(prepared, *, component_aware=False):
         elif inp.source == "coordinate":
             source, operand = "coordinate", inp.slot.component[0]
         else:
-            source = ("value", "dx", "dy")[basis_slot(inp.slot)]
+            source = ("value", "dx", "dy", "dz")[basis_slot(inp.slot)]
             operand = inp.number
             component, _ = component_slot(inp.slot)
         inputs.append((source, operand, component) if component_aware
