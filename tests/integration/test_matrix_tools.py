@@ -53,7 +53,8 @@ def test_symmetric_elimination_matches_free_equations_from_system_assembler(tmp_
     g = 1.5 + x[1]
     options = dict(quadrature=d.QGauss(2), cache_dir=tmp_path)
     matrix, rhs = d.assemble(a, **options), d.assemble(L, **options)
-    before = dense(matrix)
+    before_snapshot = matrix.to_csr()
+    before = before_snapshot.toarray()
     original_rhs = rhs.copy()
     revision, initial_solution = u.snapshot()
     functional = u * ufl.dx
@@ -72,7 +73,12 @@ def test_symmetric_elimination_matches_free_equations_from_system_assembler(tmp_
     np.testing.assert_array_equal(solution[indices], prescribed)
     np.testing.assert_array_equal(solution[free], initial_solution[free])
 
-    eliminated = dense(matrix)
+    eliminated_snapshot = matrix.to_csr()
+    eliminated = eliminated_snapshot.toarray()
+    np.testing.assert_array_equal(before_snapshot.toarray(), before)
+    np.testing.assert_array_equal(eliminated, dense(matrix))
+    np.testing.assert_array_equal(eliminated_snapshot.indices, before_snapshot.indices)
+    np.testing.assert_array_equal(eliminated_snapshot.indptr, before_snapshot.indptr)
     np.testing.assert_allclose(eliminated, eliminated.T, rtol=0, atol=1e-14)
     np.testing.assert_array_equal(eliminated[np.ix_(free, indices)], 0.)
     np.testing.assert_array_equal(eliminated[np.ix_(indices, free)], 0.)
@@ -88,7 +94,7 @@ def test_symmetric_elimination_matches_free_equations_from_system_assembler(tmp_
     for cell in space.active_cells():
         builder.add(cell, *local.assemble(cell))
     system = builder.finalize()
-    np.testing.assert_allclose(dense(system.matrix)[np.ix_(free, free)],
+    np.testing.assert_allclose(system.matrix.to_csr().toarray()[np.ix_(free, free)],
                                eliminated[np.ix_(free, free)], rtol=0, atol=1e-14)
     np.testing.assert_allclose(system.rhs[free], rhs[free], rtol=0, atol=1e-14)
 

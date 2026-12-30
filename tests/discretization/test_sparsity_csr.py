@@ -122,6 +122,7 @@ def test_native_use_and_diagnostic_without_scipy():
         blocker = NoSciPy()
         sys.meta_path.insert(0, blocker)
         import dealii as d
+        import numpy as np
 
         tria = d.Triangulation()
         d.GridGenerator.hyper_cube(tria)
@@ -130,17 +131,21 @@ def test_native_use_and_diagnostic_without_scipy():
         pattern = d.DoFTools.make_sparsity_pattern(dh)
         assert pattern.shape == (4, 4)
         assert pattern.n_nonzero_elements() == 16 and pattern.exists(0, 3)
+        matrix = d.SparseMatrix(pattern)
+        matrix.add(1, 2, -3.)
+        np.testing.assert_array_equal(matrix @ np.arange(4.), [0., -6., 0., 0.])
         assert blocker.attempts == []
 
-        try:
-            pattern.to_csr()
-        except ImportError as error:
-            assert "SparsityPattern.to_csr() requires SciPy" in str(error)
-            assert "py-dealii[scipy]" in str(error)
-            assert isinstance(error.__cause__, ModuleNotFoundError)
-        else:
-            raise AssertionError("Expected the optional dependency diagnostic")
-        assert blocker.attempts == ["scipy"]
+        for obj in (pattern, matrix):
+            try:
+                obj.to_csr()
+            except ImportError as error:
+                assert f"{type(obj).__name__}.to_csr() requires SciPy" in str(error)
+                assert "py-dealii[scipy]" in str(error)
+                assert isinstance(error.__cause__, ModuleNotFoundError)
+            else:
+                raise AssertionError("Expected the optional dependency diagnostic")
+        assert blocker.attempts == ["scipy", "scipy"]
         assert pattern.exists(0, 3)
         """)
     subprocess.run([sys.executable, "-c", script], check=True)

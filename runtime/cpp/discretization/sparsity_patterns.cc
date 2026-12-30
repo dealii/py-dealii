@@ -5,6 +5,7 @@
 
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
+#include <deal.II/lac/sparse_matrix.h>
 #include <deal.II/lac/sparsity_pattern.h>
 
 #include <nanobind/ndarray.h>
@@ -78,7 +79,7 @@ namespace py_dealii
     }
 
     nb::object
-    scipy_csr_array()
+    scipy_csr_array(const bool numerical)
     {
       try
         {
@@ -92,60 +93,82 @@ namespace py_dealii
               if (PyUnicode_Check(name.ptr()) &&
                   PyUnicode_CompareWithASCIIString(name.ptr(), "scipy") == 0)
                 nb::raise_from(error, PyExc_ImportError,
-                               "SparsityPattern.to_csr() requires SciPy. "
-                               "Install the 'scipy' extra (py-dealii[scipy]).");
+                               "%s.to_csr() requires SciPy. "
+                               "Install the 'scipy' extra (py-dealii[scipy]).",
+                               numerical ? "SparseMatrix" : "SparsityPattern");
             }
           throw;
         }
     }
 
     nb::object
-    to_csr(const CompressedPattern &handle)
+    make_csr(const dealii::SparsityPattern &pattern,
+             const dealii::SparseMatrix<double> *matrix = nullptr)
     {
-      const auto pattern = handle.entries;
-      const auto csr_array = scipy_csr_array();
-      const auto numpy = nb::module_::import_("numpy");
-      const auto rows = pattern->n_rows();
-      const auto columns = pattern->n_cols();
-      const std::size_t nnz = pattern->empty() ? 0 : pattern->n_nonzero_elements();
+      const auto rows = pattern.n_rows();
+      const auto columns = pattern.n_cols();
+      const std::size_t nnz = pattern.empty() ? 0 : pattern.n_nonzero_elements();
 
       // Signed 64-bit indices cover both the native extents and their product.
       using CsrIndex = std::int64_t;
-      struct CsrIndices
+      struct CsrBuffers
       {
         std::vector<CsrIndex> indices;
         std::vector<CsrIndex> indptr;
+        std::vector<double> values;
       };
-      auto storage = std::make_unique<CsrIndices>();
+      auto storage = std::make_unique<CsrBuffers>();
       storage->indices.resize(nnz);
       storage->indptr.resize(static_cast<std::size_t>(rows) + 1);
+      if (matrix && nnz != 0)
+        {
+          storage->values.reserve(nnz);
+          for (auto entry = matrix->begin(); entry != matrix->end(); ++entry)
+            storage->values.push_back(entry->value());
+        }
+
       std::size_t offset = 0;
       for (Index row = 0; row < rows; ++row)
         {
-          const auto length = pattern->row_length(row);
+          const auto length = pattern.row_length(row);
           for (unsigned int entry = 0; entry < length; ++entry)
-            storage->indices[offset + entry] = pattern->column_number(row, entry);
+            storage->indices[offset + entry] = pattern.column_number(row, entry);
           if (length > 1)
             {
               // deal.II sorts each row's tail. Insert the first column into it
               // to account for the diagonal stored at the front of square rows.
               auto first = storage->indices.begin() + offset;
               auto tail = first + 1;
-              std::rotate(first, tail, std::lower_bound(tail, first + length, *first));
+              const auto insertion = std::lower_bound(tail, first + length, *first);
+              std::rotate(first, tail, insertion);
+              if (matrix)
+                {
+                  auto value = storage->values.begin() + offset;
+                  std::rotate(value, value + 1, value + (insertion - first));
+                }
             }
           offset += length;
           storage->indptr[row + 1] = offset;
         }
 
+      const auto csr_array = scipy_csr_array(matrix != nullptr);
       auto *buffers = storage.get();
-      nb::capsule owner(buffers, [](void *p) noexcept { delete static_cast<CsrIndices *>(p); });
+      nb::capsule owner(buffers, [](void *p) noexcept { delete static_cast<CsrBuffers *>(p); });
       storage.release();
       using Array = nb::ndarray<nb::numpy, CsrIndex, nb::ndim<1>>;
       Array indices(buffers->indices.data(), {nnz}, owner);
       Array indptr(buffers->indptr.data(), {buffers->indptr.size()}, owner);
-      const nb::object data = numpy.attr("ones")(nnz, nb::arg("dtype") = numpy.attr("bool_"));
+      using Values = nb::ndarray<nb::numpy, double, nb::ndim<1>>;
+      const nb::object data = matrix ? Values(buffers->values.data(), {nnz}, owner).cast() :
+        nb::module_::import_("numpy").attr("ones")(nnz, nb::arg("dtype") = "bool");
       return csr_array(nb::make_tuple(data, indices.cast(), indptr.cast()),
                        nb::arg("shape") = nb::make_tuple(rows, columns));
+    }
+
+    nb::object
+    to_csr(const CompressedPattern &handle)
+    {
+      return make_csr(*handle.entries);
     }
 
     template <typename Handle>
@@ -234,6 +257,12 @@ namespace py_dealii
       compressed->copy_from(candidate);
       return compressed;
     }
+  }
+
+  nb::object
+  sparse_matrix_to_csr(const dealii::SparseMatrix<double> &matrix)
+  {
+    return make_csr(matrix.get_sparsity_pattern(), &matrix);
   }
 
   void
