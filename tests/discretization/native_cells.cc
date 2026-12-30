@@ -1,7 +1,5 @@
 #include "discretization/triangulation_cells.h"
 
-#include <deal.II/grid/grid_generator.h>
-
 #include <cmath>
 #include <iostream>
 #include <set>
@@ -16,13 +14,6 @@ namespace
   {
     if (!valid)
       throw std::runtime_error(description);
-  }
-
-  // Mutate only during fixture setup, before creating any public handles.
-  NativeTriangulation &
-  fixture_grid(const Mesh &owner)
-  {
-    return const_cast<NativeTriangulation &>(owner.native());
   }
 
   void
@@ -86,15 +77,25 @@ namespace
             }
       }
     check(split_faces == 2, "expected two interior coarse-fine interfaces");
+
+    const auto fine = mesh.begin_active(1);
+    const auto refined_geometry = owner->generation();
+    const auto refined_marking = owner->marking_generation();
+    const TriangulationCell cell(owner, fine, refined_geometry);
+    cell.set_coarsen_flag();
+    cell.set_coarsen_flag();
+    check(owner->marking_generation() == refined_marking + 1, "coarsening must advance marking once");
+    cell.clear_coarsen_flag();
+    check(owner->marking_generation() == refined_marking + 2, "clearing coarsening must advance marking");
+    check(owner->generation() == refined_geometry, "coarsening marks must preserve geometry generation");
   }
 
   void
   check_triangle_geometry()
   {
     auto owner = std::make_shared<Mesh>();
-    auto &mesh = fixture_grid(*owner);
-    dealii::GridGenerator::subdivided_hyper_rectangle_with_simplices(
-      mesh, {1, 1}, dealii::Point<2>(), dealii::Point<2>(1., 1.), true);
+    owner->subdivided_hyper_rectangle_with_simplices({1, 1}, {{0., 0.}}, {{1., 1.}}, true);
+    const auto &mesh = owner->native();
 
     std::set<dealii::types::boundary_id> boundary_ids;
     double area = 0.;
