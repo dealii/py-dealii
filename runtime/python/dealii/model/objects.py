@@ -97,6 +97,14 @@ class Triangulation:
     def refine_global(self, steps):
         self._handle.refine_global(steps)
 
+    def prepare_coarsening_and_refinement(self):
+        """Adjust refinement and coarsening flags. Return whether flags changed."""
+        return self._handle.prepare_coarsening_and_refinement()
+
+    def execute_coarsening_and_refinement(self):
+        """Apply the current flags, invalidating all existing DoF layouts."""
+        self._handle.execute_coarsening_and_refinement()
+
 
 class GridGenerator:
     """Populate an empty triangulation with a deal.II grid."""
@@ -123,6 +131,13 @@ class GridGenerator:
         ):
             raise ValueError("Expected two positive integer subdivision counts")
         return tuple(map(int, repetitions))
+
+    @staticmethod
+    def hyper_ball(tria, center=(0.0, 0.0), radius=1.0):
+        """Generate a quadrilateral disk with a spherical boundary manifold."""
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        tria._handle.hyper_ball(center, radius)
 
 
 class DoFHandler:

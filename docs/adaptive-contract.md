@@ -16,7 +16,7 @@ the space before delegating to `V.dof_handler`.
 | Object | Proposed surface |
 | --- | --- |
 | Triangulation | `tria = d.Triangulation()`, `tria.ufl_domain()`, `tria.get_default_mapping()`, `tria.n_active_cells()` and `tria.refine_global(steps)`. Proposed traversal methods are `tria.active_cells()` and `tria.cells()`. |
-| Grid generation and adaptation | `d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)` for quadrilaterals. Proposed methods include `d.GridGenerator.hyper_ball(tria, center=(0., 0.), radius=1.)`, `tria.prepare_coarsening_and_refinement()` and `tria.execute_coarsening_and_refinement()`. |
+| Grid generation and adaptation | `d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)` for quadrilaterals, `d.GridGenerator.hyper_ball(tria, center=(0., 0.), radius=1.)`, `tria.prepare_coarsening_and_refinement()` and `tria.execute_coarsening_and_refinement()`. |
 | Triangulation cell | Properties `id`, `level`, `active_cell_index`, `center`, `vertices`, `diameter`, `measure`, `material_id`, `has_children`, `refine_flag`, `coarsen_flag`; methods `children()`, `faces()`, `face(f)`, `neighbor(f)`, `neighbor_is_coarser(f)`, `neighbor_child_on_subface(f, s)`, `set_refine_flag()`, `clear_refine_flag()`, `set_coarsen_flag()`, `clear_coarsen_flag()`. |
 | Triangulation face | Properties `center`, `at_boundary` and `boundary_id` on boundary faces. |
 | Space and DoF handler | `d.FunctionSpace(tria, "Lagrange", degree)` with explicit `"Q"` for quadrilaterals and planned `"P"` for triangles. `d.FunctionSpace(tria, fe, dh)` uses a handler already distributed with `fe`. `d.VectorFunctionSpace(tria, "Q", degree)` constructs a repeated scalar Q space. `V.triangulation is dh.triangulation is tria`. Use `V.active_cells()`, `dh.active_cells()`, `dh.cells()`, existing `dh.n_dofs()` and `dh.distribute_dofs(fe)`. |
@@ -87,6 +87,23 @@ used by triangulation cells.
 | Assign boundary or material metadata, where supported | Leave geometry and DoF generations intact. Invalidate or rebuild dependent boundary constraints, sparsity or material-derived data that consumed the previous tags. |
 | Set/clear flags, mark or prepare adaptation | Change marking or preparation state. Existing geometry, layouts and field values remain usable. Preparation may adjust flags for mesh regularity and sibling coarsening. Editing flags after preparation invalidates that preparation, including any associated transfer. |
 | Edit or assign a field or constant | Advance the operand's value revision on success without changing its UFL identity, topology, layout or compiled kernel. Refresh cached samples that consumed the old revision. |
+
+`GridGenerator.hyper_ball` populates an empty triangulation. Its boundary ID
+is zero and its spherical boundary manifold places newly refined boundary
+vertices on the circle. The default linear integration mapping still uses
+straight cell edges.
+
+Call `execute_coarsening_and_refinement()` directly for a marked
+quadrilateral grid.
+deal.II smooths the flags and coarsens only complete groups of siblings
+that satisfy its mesh regularity rules. To inspect the smoothed flags first,
+call `prepare_coarsening_and_refinement()`. It returns whether preparation
+changed any flags and leaves existing topology and DoF layouts usable.
+Execution prepares the current flags again. If you edit flags after preparing
+data for transfer, prepare that transfer again before execution.
+An execution with no effective flags still advances the mesh generation.
+Rebuild function spaces before assembling or solving again. A retained
+DoF handler can be redistributed and passed to a new space.
 
 Use `ValueError` for foreign, stale or incompatible mesh and layout inputs,
 invalid shapes, inaccessible interior boundary IDs and inactive-cell

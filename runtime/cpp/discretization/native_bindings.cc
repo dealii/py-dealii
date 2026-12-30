@@ -52,6 +52,9 @@ NB_MODULE(_native, module)
     }, nb::rv_policy::reference)
     .def("validate_mapping", &Mesh::validate_mapping, nb::arg("mapping"))
     .def("refine_global", &Mesh::refine_global)
+    .def("hyper_ball", &Mesh::hyper_ball, nb::arg("center"), nb::arg("radius"))
+    .def("prepare_coarsening_and_refinement", &Mesh::prepare_coarsening_and_refinement)
+    .def("execute_coarsening_and_refinement", &Mesh::execute_coarsening_and_refinement)
     .def("n_active_cells", [](const Mesh &mesh) {
       return mesh.native().n_active_cells();
     })
