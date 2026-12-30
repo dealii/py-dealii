@@ -9,7 +9,7 @@ from .model.objects import Triangulation
 _CORNER_COUNT = {"triangle": 3, "quadrilateral": 4}
 
 
-def _integer_snapshot(values, label, shape):
+def _integer_snapshot(values, label, shape, *, minimum=0):
     try:
         array = np.asarray(values)
     except ValueError as error:
@@ -20,20 +20,21 @@ def _integer_snapshot(values, label, shape):
         raise ValueError(f"{label} must have shape {shape}, got {array.shape}")
     if array.dtype.kind not in "iu":
         raise TypeError(f"{label} must have an integer dtype")
-    if array.size and (int(array.min()) < 0 or int(array.max()) > np.iinfo(np.int64).max):
+    if array.size and (int(array.min()) < minimum or int(array.max()) > np.iinfo(np.int64).max):
         raise ValueError(f"{label} contains an out-of-range integer")
     return np.array(array, dtype=np.int64, order="C", copy=True)
 
 
-def _optional_tags(values, label, count):
+def _optional_tags(values, label, count, *, minimum=0):
     if values is None:
         return np.empty(0, dtype=np.int64)
-    return _integer_snapshot(values, label, (count,))
+    return _integer_snapshot(values, label, (count,), minimum=minimum)
 
 
 def _read_tagged_connectivity(
     tria, *, points, cell_kind, cells, material_ids=None, boundaries=None,
     boundary_ids=None, cell_manifold_ids=None, boundary_manifold_ids=None,
+    allow_interior_lines=False,
 ):
     """Populate an empty (2, 2) owner from zero-based perimeter connectivity."""
     if tria is None:
@@ -62,7 +63,9 @@ def _read_tagged_connectivity(
     _native_backend((2, 2))._create_tagged_mesh(
         tria._handle, coordinates, cell_kind, cells,
         _optional_tags(material_ids, "material_ids", len(cells)), boundaries,
-        _optional_tags(boundary_ids, "boundary_ids", len(boundaries)),
+        _optional_tags(boundary_ids, "boundary_ids", len(boundaries),
+                       minimum=-1 if allow_interior_lines else 0),
         _optional_tags(cell_manifold_ids, "cell_manifold_ids", len(cells)),
         _optional_tags(boundary_manifold_ids, "boundary_manifold_ids", len(boundaries)),
+        allow_interior_lines,
     )

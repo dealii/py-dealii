@@ -43,12 +43,13 @@ namespace py_dealii
                        const Array<std::int64_t, 2> &boundaries,
                        const Array<std::int64_t, 1> &boundary_ids,
                        const Array<std::int64_t, 1> &cell_manifold_ids,
-                       const Array<std::int64_t, 1> &boundary_manifold_ids)
+                       const Array<std::int64_t, 1> &boundary_manifold_ids,
+                       const bool allow_interior_lines)
     {
       const TaggedConnectivity data{cell_kind(kind), flat_view(points), flat_view(cells),
                                     flat_view(material_ids), flat_view(boundaries),
                                     flat_view(boundary_ids), flat_view(cell_manifold_ids),
-                                    flat_view(boundary_manifold_ids)};
+                                    flat_view(boundary_manifold_ids), allow_interior_lines};
       if (points.shape(1) != 2 || cells.shape(1) != data.vertices_per_cell() ||
           boundaries.shape(1) != 2)
         throw std::invalid_argument("invalid tagged connectivity array shape");
@@ -63,6 +64,8 @@ namespace py_dealii
                nb::arg("mesh"), nb::arg("points").noconvert(), nb::arg("cell_kind"),
                nb::arg("cells").noconvert(), nb::arg("material_ids").noconvert(),
                nb::arg("boundaries").noconvert(), nb::arg("boundary_ids").noconvert(),
-               nb::arg("cell_manifold_ids").noconvert(), nb::arg("boundary_manifold_ids").noconvert());
+               nb::arg("cell_manifold_ids").noconvert(), nb::arg("boundary_manifold_ids").noconvert(),
+               nb::arg("allow_interior_lines") = false);
+    module.attr("_flat_manifold_id") = dealii::numbers::flat_manifold_id;
   }
 }
