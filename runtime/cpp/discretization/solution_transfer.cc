@@ -3,6 +3,7 @@
 #include "native_types.h"
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/numerics/solution_transfer.h>
 
@@ -49,8 +50,10 @@ namespace py_dealii
         , layout_generation(this->layout->layout_generation())
       {
         this->layout->native();
-        if (dynamic_cast<const dealii::FE_Q<2> *>(element.get()) == nullptr)
-          throw std::invalid_argument("SolutionTransfer requires a scalar FE_Q element");
+        const auto *simplex = dynamic_cast<const dealii::FE_SimplexP<2> *>(element.get());
+        if (!dynamic_cast<const dealii::FE_Q<2> *>(element.get()) &&
+            !(simplex && (simplex->degree == 1 || simplex->degree == 2)))
+          throw std::invalid_argument("SolutionTransfer requires a scalar FE_Q or P1/P2 element");
       }
 
       void

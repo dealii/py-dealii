@@ -135,8 +135,8 @@ namespace py_dealii
   {
     if (triangulation.n_cells() == 0)
       throw std::invalid_argument("the triangulation must contain cells");
-    if (!native_reference_cell().is_hyper_cube())
-      throw std::invalid_argument("local adaptation requires quadrilateral cells");
+    // Validate the reference cell and reject mixed meshes before mutating.
+    native_reference_cell();
   }
 
   template <int dim, int spacedim>

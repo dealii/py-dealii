@@ -436,8 +436,10 @@ d.SolutionTransfer.interpolate(self, space, *, bcs=())
 ```
 
 `d.SolutionTransfer(u)` transfers a serial scalar Q1 or Q2 field across
-one local adaptation of a quadrilateral mesh. The same constructor is
-available as `d.Dimensions(2).SolutionTransfer(u)`.
+one local adaptation of a quadrilateral mesh, or a P1 or P2 field across
+one local refinement of a triangular mesh. The same constructor is
+available as `d.Dimensions(2).SolutionTransfer(u)`. See the
+[triangular adaptation report](../triangle-amr.md).
 
 Retain the source `DoFHandler` and element. Mark cells, call
 `tria.prepare_coarsening_and_refinement()`, and call `transfer.prepare()`
@@ -1294,8 +1296,10 @@ general cell output.
 
 Both marking functions require current `CellData` on the supplied mesh.
 Indicators must be finite and nonnegative. Fractions are in `[0, 1]` and
-their sum is at most one. Empty meshes are accepted. Local marking on a
-populated mesh requires quadrilaterals, like local adaptation.
+their sum is at most one. Empty meshes are accepted. Both strategies support
+refinement marking on triangles with `coarsen_fraction=0`. A positive
+coarsening fraction or `cell.set_coarsen_flag()` on a triangle raises
+`ValueError` before changing flags.
 
 - Fixed-number marking targets fractions of the active-cell count. deal.II
   rounds the requested counts down and uses inclusive thresholds, so ties
@@ -1332,7 +1336,8 @@ d.KellyErrorEstimator.estimate(u, *, mapping=None, quadrature=None)
 ```
 
 Pass a constraint-distributed scalar Q1 or Q2 `Function` on a two-dimensional
-quadrilateral mesh. The operation reads one snapshot of `u` and returns
+quadrilateral mesh, or a scalar P1 or P2 function on a triangular mesh.
+The operation reads one snapshot of `u` and returns
 `CellData` owned by the current triangulation. Use `eta[cell]` to read the
 indicator for an active DoF cell, or `np.asarray(eta)` to copy all indicators
 in active-cell index order. Native float precision is preserved through

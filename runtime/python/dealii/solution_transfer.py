@@ -7,7 +7,7 @@ from .model.objects import _native
 
 
 class SolutionTransfer:
-    """Interpolate a scalar Q1/Q2 field after adapting its original triangulation."""
+    """Interpolate a scalar Q1/Q2 or P1/P2 field after adapting its original triangulation."""
 
     def __init__(self, source):
         if not isinstance(source, Function):

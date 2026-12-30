@@ -156,7 +156,7 @@ their dimension pair.
 | `(1, 2)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Two-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 | `(1, 3)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Tested for scalar and one- or two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
-| `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues action and MatrixFree deferred | Deferred | T6 follow-up |
+| `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues action and MatrixFree deferred | Deferred | [Local refinement, face and subface traversal, hanging constraints, Kelly and P1/P2 transfer](triangle-amr.md). Coarsening deferred |
 | `(2, 3)` quadrilateral | Scalar cell assembly, constrained planar solve and closed-sphere reaction–diffusion convergence tested. Two- and three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 | `(3, 3)` hexahedron | Scalar Q1 convergence and Q2 polynomial reproduction tested. Three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
 

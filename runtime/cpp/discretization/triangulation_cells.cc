@@ -365,6 +365,8 @@ namespace py_dealii
   TriangulationCell::set_coarsen_flag() const
   {
     const auto &cell = active_cell();
+    if (cell->reference_cell().is_simplex())
+      throw std::invalid_argument("triangle coarsening is unavailable in deal.II");
     if (cell->level() == 0)
       throw std::invalid_argument("a coarse cell cannot be flagged for coarsening");
     if (cell->refine_flag_set())

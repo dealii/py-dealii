@@ -158,8 +158,6 @@ def test_rejects_active_edits_unsupported_inputs_and_nonfinite_fields():
 
     triangles = s.Triangulation()
     s.GridGenerator.subdivided_hyper_rectangle_with_simplices(triangles, [1, 1], (0., 0.), (1., 1.))
-    with pytest.raises(NotImplementedError, match="quadrilateral mesh"):
-        estimate(s.Function(s.FunctionSpace(triangles, "P", 1)))
     with pytest.raises(ValueError, match="mapping does not match.*reference cell"):
         estimate(u, mapping=triangles.get_default_mapping())
     with pytest.raises(ValueError, match=r"expects dimensions \(3, 3\), got \(2, 2\)"):

@@ -5,7 +5,9 @@
 This contract coordinates implementation of the serial, two-dimensional deal.II
 step-6 example. The table covers implemented grid operations and proposed M6
 extensions. The [triangulation ownership decision](https://github.com/dealii/py-dealii/issues/48)
-applies to the current quadrilateral runtime and the future triangular path.
+applies to the quadrilateral and triangular paths. See
+[triangular adaptation](triangle-amr.md) for the verified operations and
+the upstream coarsening limitation.
 
 ## Public surface
 
