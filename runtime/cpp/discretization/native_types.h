@@ -115,6 +115,12 @@ namespace py_dealii
     std::uint64_t
     generation() const;
 
+    void
+    read_vtk(std::istream &input);
+
+    void
+    read_vtu(std::istream &input);
+
     std::vector<dealii::types::boundary_id>
     boundary_ids() const;
 
@@ -188,6 +194,12 @@ namespace py_dealii
   };
 
   // These existing grid operations are supplied by the (2, 2) pair.
+  template <>
+  void TriangulationHandle<2, 2>::read_vtk(std::istream &);
+
+  template <>
+  void TriangulationHandle<2, 2>::read_vtu(std::istream &);
+
   template <>
   void TriangulationHandle<2, 2>::read_ucd(std::istream &);
 

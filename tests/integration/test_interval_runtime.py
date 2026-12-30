@@ -376,7 +376,7 @@ def test_embedded_interval_vectors_and_unsupported_geometry(curve, tmp_path):
         api.DataOut(u=field)
     with pytest.raises(FormLoweringError, match="CellNormal"):
         api.assemble(ufl.CellNormal(tria.ufl_domain())[0] * dx, cache_dir=tmp_path)
-    with pytest.raises(FormLoweringError, match="Only whole-domain cell integrals"):
+    with pytest.raises(FormLoweringError, match="Exterior facets require a scalar H1 linear or bilinear form"):
         api.assemble(1 * ufl.ds(domain=tria), cache_dir=tmp_path)
 
 

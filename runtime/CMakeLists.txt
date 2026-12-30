@@ -44,7 +44,7 @@ target_sources(_native PRIVATE cpp/discretization/kelly_estimator.cc)
 target_include_directories(_native PRIVATE cpp "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
 set_target_properties(_native PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
-target_sources(_native PRIVATE cpp/discretization/grid_in.cc)
+target_sources(_native PRIVATE cpp/discretization/grid_in.cc cpp/discretization/grid_vtk.cc)
 install(TARGETS _native LIBRARY DESTINATION dealii)
 
 target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
@@ -236,5 +236,16 @@ if(BUILD_TESTING)
             "${Python_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_boundary_marking_check.py"
             "$<TARGET_FILE:test_reference_boundary_marking>"
+  )
+  add_executable(test_vtk_reference ../tests/discretization/vtk_reference.cc)
+  target_link_libraries(test_vtk_reference PRIVATE dealii::dealii)
+  add_test(
+    NAME native_grid_vtk
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/vtk_reference_check.py"
+            "$<TARGET_FILE:test_vtk_reference>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/vtk/tagged-triangles.vtk"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/vtk/tagged-quadrilaterals.vtk"
   )
 endif()

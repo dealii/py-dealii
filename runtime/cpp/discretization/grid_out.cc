@@ -45,6 +45,35 @@ namespace py_dealii
   {
     nb::class_<dealii::GridOut>(module, "GridOut")
       .def(nb::init<>())
+      .def("write_vtk",
+           [](const dealii::GridOut &grid_out,
+              const Mesh &mesh,
+              const std::filesystem::path &path) {
+             mesh.native_reference_cell();
+             for (const auto &cell : mesh.native().active_cell_iterators())
+               for (const auto &face : cell->face_iterators())
+                 if (face->has_children())
+                   throw std::invalid_argument(
+                     "GridOut.write_vtk requires a conforming mesh without hanging nodes");
+             write_file(path, [&](std::ostream &out) {
+               out.precision(std::numeric_limits<double>::max_digits10);
+               grid_out.write_vtk(mesh.native(), out);
+             });
+           },
+           nb::arg("tria"), nb::arg("path"))
+      .def("write_vtu",
+           [](const dealii::GridOut &,
+              const Mesh &mesh,
+              const std::filesystem::path &path,
+              const bool serialize_triangulation) {
+             mesh.native_reference_cell();
+             dealii::GridOut grid_out;
+             grid_out.set_flags(dealii::GridOutFlags::Vtu(serialize_triangulation));
+             write_file(path, [&](std::ostream &out) {
+               grid_out.write_vtu(mesh.native(), out);
+             });
+           },
+           nb::arg("tria"), nb::arg("path"), nb::arg("serialize_triangulation") = false)
       .def("write_svg",
            [](const dealii::GridOut &grid_out,
               const Mesh &mesh,

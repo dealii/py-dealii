@@ -1,14 +1,38 @@
 """Write serial triangulations using deal.II's grid exporters."""
 
+from os import fspath
+
 from .dimensions import _check_dimensions
 from .model.objects import Triangulation, _native
 
 
 class GridOut:
-    """Write SVG and Gnuplot mesh files for the serial (2, 2) runtime."""
+    """Write mesh files for the serial (2, 2) runtime."""
 
     def __init__(self):
         self._handle = _native().GridOut()
+
+    def write_vtk(self, tria, path):
+        """Write a conforming planar grid as legacy ASCII VTK."""
+        filename = self._vtk_path("write_vtk", tria, path)
+        self._handle.write_vtk(tria._handle, filename)
+
+    def write_vtu(self, tria, path, *, serialize_triangulation=False):
+        """Write a VTU visualization grid, optionally with a deal.II mesh archive."""
+        filename = self._vtk_path("write_vtu", tria, path)
+        self._handle.write_vtu(tria._handle, filename, serialize_triangulation)
+
+    @staticmethod
+    def _vtk_path(method, tria, path):
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        _check_dimensions(f"GridOut.{method}", tria, expected=(2, 2))
+        filename = fspath(path)
+        if not isinstance(filename, str):
+            raise TypeError(f"GridOut.{method} expects a text path")
+        if "\0" in filename:
+            raise ValueError("embedded null byte in output path")
+        return filename
 
     def write_svg(self, tria, path):
         """Draw the active cells using the mesh vertices."""
