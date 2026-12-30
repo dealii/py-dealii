@@ -48,7 +48,21 @@ on active cells. `neighbor(f)` returns `None` on boundary faces,
 `neighbor_is_coarser(f)` returns `False` there and subface traversal requires
 a finer neighbor on the given face. Interior faces have no public
 `boundary_id`. Flags are readable and editable on active cells. A cell cannot
-carry both flags.
+carry both flags. Traversals, cells and faces require the triangulation generation
+in which they were created. Create a fresh traversal after refinement.
+
+For example, mark the cells on the left half of a square for refinement:
+
+```python
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(tria, [2, 2], (0., 0.), (1., 1.))
+for cell in tria.active_cells():
+    if cell.center[0] < 0.5:
+        cell.set_refine_flag()
+```
+
+Marking records a choice on the current cell. It preserves geometry, DoF
+layouts and cell handles until adaptation changes the grid.
 
 ## Owners, generations and mutation
 

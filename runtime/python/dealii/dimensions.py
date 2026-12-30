@@ -12,7 +12,10 @@ from ufl.equation import Equation
 
 
 _DEFAULT_PAIR = (2, 2)
-_NATIVE_EXPORTS = {"Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem"}
+_NATIVE_EXPORTS = {
+    "Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
+    "TriangulationCell", "TriangulationFace",
+}
 
 _SHARED_EXPORTS = {
     "QGauss": "assembly",
@@ -39,7 +42,6 @@ _SUBMODULE_OPERATIONS = {
 }
 
 _PLANNED_OPERATIONS = {
-    "TriangulationCell", "TriangulationFace",
     "FEValues", "FEFaceValues", "FESubfaceValues",
     "SystemAssembler", "LocalAssembler", "CellData", "SolutionTransfer", "write_vtu",
 }

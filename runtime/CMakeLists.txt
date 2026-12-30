@@ -12,6 +12,8 @@ endif()
 nanobind_add_module(_native
   cpp/discretization/native_bindings.cc
   cpp/discretization/native_types.cc
+  cpp/discretization/triangulation_cells.cc
+  cpp/discretization/triangulation_cell_bindings.cc
   cpp/kernel/assembly_bindings.cc)
 target_include_directories(_native PRIVATE cpp)
 target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
@@ -20,6 +22,14 @@ install(TARGETS _native LIBRARY DESTINATION dealii)
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_native_cells
+    ../tests/discretization/native_cells.cc
+    cpp/discretization/native_types.cc
+    cpp/discretization/triangulation_cells.cc)
+  target_include_directories(test_native_cells PRIVATE cpp)
+  target_link_libraries(test_native_cells PRIVATE dealii::dealii)
+  add_test(NAME native_cells COMMAND test_native_cells)
+
   add_test(
     NAME native_discretization
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
