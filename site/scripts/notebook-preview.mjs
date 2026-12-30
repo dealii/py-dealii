@@ -146,7 +146,8 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
           assert.equal(attrs(rowLink('step-4')).href, upstreamOnly.upstream.documentation)
           assert.match(text(row('step-4')), /Upstream/)
           assert.ok(summaryLinks.some((node) => attrs(node).href === port.upstream.documentation))
-          assert.ok(summaryLinks.some((node) => attrs(node).href === port.upstream.source))
+          assert.ok(summaryLinks.some((node) => attrs(node).href ===
+            (port.upstream.program ?? port.upstream.source)))
           if (id === 'MCMC-Laplace') {
             assert.ok(summaryLinks.some((node) => attrs(node)['data-chapter'] === 'step-4'))
           }
@@ -484,6 +485,18 @@ test('one committed percent script produces a checked chapter, downloads and the
   assert.match(article, /<pre>verified value 42/)
   assert.ok(article.includes(entry.upstream.documentation))
   assert.ok(article.includes(entry.upstream.program))
+  const map = [...elements(parse(article))].find(({ tagName }) => tagName === 'tutorial-map')
+  assert.equal(attrs(map)['data-current'], entry.id)
+  const mapNodes = [...elements(map)]
+  const summary = mapNodes.find((node) => attrs(node)['data-summary'] === entry.id)
+  assert.ok(text(summary).includes(entry.description))
+  const step22 = readCatalog(repository).entries.find(({ id }) => id === 'step-22')
+  const fallback = mapNodes.find((node) => attrs(node)['data-entry'] === step22.id)
+  assert.match(text(fallback), /Upstream/)
+  for (const section of [summary, fallback]) {
+    assert.ok([...elements(section)].some((node) => node.tagName === 'a' &&
+      attrs(node).href === step22.upstream.documentation))
+  }
   const downloads = path.join(dist, 'downloads', prefix)
   const zip = unzipSync(readFileSync(path.join(downloads, 'bundle.zip')))
   for (const file of ['step104.py', 'step104.ipynb', 'manifest.json']) {

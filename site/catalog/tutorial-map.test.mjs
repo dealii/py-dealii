@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import inventory from './catalog.json' with { type: 'json' }
 import { catalogPages } from './pages.mjs'
 import { tutorialMap } from './tutorial-map.mjs'
-import { readCatalog } from './validate.mjs'
 import { sitePath } from '../scripts/site-base.mjs'
 
 test('the map follows catalog publication and upstream relationships', () => {
-  const catalog = readCatalog()
+  const catalog = {
+    entries: inventory.entries.map((entry) => ({ ...entry, status: 'planned', python: null })),
+  }
   const step = catalog.entries.find(({ id }) => id === 'step-2')
   const fallback = tutorialMap(catalog, 'tutorials/step-2')
   assert.equal(fallback.current, undefined)
