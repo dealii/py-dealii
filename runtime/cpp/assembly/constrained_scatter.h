@@ -20,7 +20,9 @@ namespace py_dealii::assembly
   {
     raw,
     constrained,
-    eliminated
+    eliminated,
+    condensed,
+    hanging_condensed
   };
 
   template <typename Layout>
@@ -91,6 +93,31 @@ namespace py_dealii::assembly
         throw std::invalid_argument("the matrix was assembled through the constrained path");
       if (boundary_treatment == BoundaryTreatment::eliminated)
         throw std::invalid_argument("boundary values have already been applied to the matrix");
+    }
+
+    bool has_condensed_hanging_nodes() const
+    {
+      return boundary_treatment == BoundaryTreatment::hanging_condensed;
+    }
+
+    void require_uncondensed() const
+    {
+      if (boundary_treatment == BoundaryTreatment::condensed || has_condensed_hanging_nodes())
+        throw std::invalid_argument("the matrix has already been condensed");
+    }
+
+    void require_raw_for_condensation() const
+    {
+      require_uncondensed();
+      require_unconstrained_boundary_treatment();
+    }
+
+    void commit_condensation(const dealii::SparseMatrix<double> &updated,
+                             const bool hanging_only)
+    {
+      entries.copy_from(updated);
+      boundary_treatment = hanging_only ? BoundaryTreatment::hanging_condensed :
+                                          BoundaryTreatment::condensed;
     }
 
     void commit_boundary_elimination(const dealii::SparseMatrix<double> &updated)

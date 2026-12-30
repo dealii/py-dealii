@@ -133,6 +133,7 @@ namespace py_dealii::assembly
       .def("add", [](Operator &target, const std::int64_t row,
                      const std::int64_t column, const double increment) {
         target.validate();
+        target.require_uncondensed();
         const auto i = detail::matrix_index(row, target.entries.m());
         const auto j = detail::matrix_index(column, target.entries.n());
         const auto current = detail::validate_entry(target.entries, i, j);
@@ -141,6 +142,7 @@ namespace py_dealii::assembly
       .def("add", [](Operator &target, const detail::Array<1> &rows,
                      const detail::Array<1> &columns, const detail::Array<2> &values) {
         target.validate();
+        target.require_uncondensed();
         detail::add_block(target.entries, rows, columns, values);
       }, "rows"_a.noconvert(), "columns"_a.noconvert(), "values"_a.noconvert());
   }

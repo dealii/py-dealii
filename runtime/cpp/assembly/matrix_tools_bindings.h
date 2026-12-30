@@ -41,12 +41,22 @@ namespace py_dealii::assembly
 
       dealii::AffineConstraints<double> hanging;
       dealii::DoFTools::make_hanging_node_constraints(dofs, hanging);
-      if (hanging.n_constraints() != 0)
-        throw std::invalid_argument("boundary elimination requires a layout without hanging constraints");
+      if (!matrix.has_condensed_hanging_nodes())
+        {
+          matrix.require_uncondensed();
+          if (hanging.n_constraints() != 0)
+            throw std::invalid_argument("condense the homogeneous hanging constraints before "
+                                        "applying boundary values");
+        }
 
       for (const auto &[index, value] : values)
-        if (index >= n || !std::isfinite(value))
-          throw std::invalid_argument("boundary values must be finite and use valid DoF indices");
+        {
+          if (index >= n || !std::isfinite(value))
+            throw std::invalid_argument("boundary values must be finite and use valid DoF indices");
+          if (hanging.is_constrained(index))
+            throw std::invalid_argument("boundary values must prescribe free DoFs after "
+                                        "hanging-node condensation");
+        }
 
       const auto &pattern = matrix.entries.get_sparsity_pattern();
       if (pattern.stores_only_added_elements())
