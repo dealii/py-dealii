@@ -233,12 +233,20 @@ def convergence_table(rows):
 
 # %% id="poisson-09"
 if __name__ == "__main__" and "__file__" not in globals():
-    from IPython.display import Markdown, display
+    from html import escape
+    from IPython.display import HTML, display
 
     with TemporaryDirectory(prefix="poisson-convergence-") as cache:
         rows = convergence((8, 16, 32), cache_dir=Path(cache), compiler=compiler,
                            quadrature=d.QGauss(4))
-    display(Markdown(convergence_table(rows)))
+    header, _, *body = convergence_table(rows).splitlines()
+    headings = [escape(value.strip()) for value in header.strip("|").split("|")]
+    html = ["<table><caption>Poisson convergence with QGauss(4)</caption><thead><tr>",
+            *(f'<th scope="col">{value}</th>' for value in headings), "</tr></thead><tbody>"]
+    for row in body:
+        values = [escape(value.strip()) for value in row.strip("|").split("|")]
+        html.append("<tr>" + "".join(f"<td>{value}</td>" for value in values) + "</tr>")
+    display(HTML("".join(html) + "</tbody></table>"))
 
 
 # %% [markdown] id="inline-plot-intro"
