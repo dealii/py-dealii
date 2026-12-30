@@ -1,0 +1,13 @@
+---
+import DefaultPageTitle from '@astrojs/starlight/components/PageTitle.astro'
+import { readCatalog } from '../../catalog/validate.mjs'
+import { tutorialMap } from '../../catalog/tutorial-map.mjs'
+import TutorialMap from './TutorialMap.astro'
+
+declare const __PY_DEALII_CATALOG_ROOT__: string
+
+const { id } = Astro.locals.starlightRoute.entry
+const catalogRoute = /^(tutorials|code-gallery)\//.test(id)
+const map = catalogRoute ? tutorialMap(readCatalog(__PY_DEALII_CATALOG_ROOT__), id) : undefined
+---
+{map?.current ? <TutorialMap map={map}><DefaultPageTitle /></TutorialMap> : <DefaultPageTitle />}

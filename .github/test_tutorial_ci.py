@@ -167,6 +167,17 @@ class TutorialTreeTest(unittest.TestCase):
             self.assertTrue(entry["metadata"])
             self.assertEqual(entry["paths"], [])
 
+    def test_map_presentation_refreshes_pages_without_changing_execution_inputs(self):
+        _, catalog_base = self.catalog_fixture()
+        style = "site/src/components/TutorialMap.astro"
+        self.write(style, "<style>section { color: teal }</style>")
+        head = self.commit()
+        before, after = snapshot(catalog_base), snapshot(head)
+        self.assertEqual(before["entries"], after["entries"])
+        self.assertEqual(difference(before, after)["unassigned"], [style])
+        self.assertEqual(select([style], tutorials=True), {"docs"})
+        self.assertTrue(self.eligible(head, head, catalog_base))
+
     def test_library_and_manual_changes(self):
         for path in ("README.md", "docs/reference/api.md", "runtime/solver.py",
                      "notebooks/unlisted.ipynb", "examples/unlisted.py", "tests/regression.py"):

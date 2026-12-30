@@ -19,7 +19,7 @@ function link(label, url) {
   return `[${escapeMarkdown(label)}](${url})`
 }
 
-function chapterPath(entry) {
+export function chapterPath(entry) {
   return `${collections.get(entry.collection).slug}/${entry.slug}`
 }
 
@@ -132,6 +132,7 @@ export function catalogPages(catalog) {
     title: label(entry),
     source: entry.page,
     description: entry.description,
+    tableOfContents: false,
     before: originals(entry),
     attribution: attribution(entry),
     after: ['## Reading links', ...graph.get(entry.id)].join('\n\n'),

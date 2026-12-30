@@ -5,6 +5,7 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { linkFromGuide } from './scripts/guides.mjs'
 import { sections } from './scripts/manual.mjs'
+import { publicationRepository } from './scripts/notebook-site.mjs'
 import { notebookDownloads } from './scripts/notebook-downloads.mjs'
 import { base, github } from './scripts/site-base.mjs'
 
@@ -13,6 +14,10 @@ export default defineConfig({
   base,
   trailingSlash: 'always',
   devToolbar: { enabled: false },
+  vite: {
+    // The prerender bundle lives outside the repository source tree.
+    define: { __PY_DEALII_CATALOG_ROOT__: JSON.stringify(publicationRepository) },
+  },
   markdown: {
     processor: unified({
       remarkPlugins: [linkFromGuide, remarkMath],
@@ -30,6 +35,7 @@ export default defineConfig({
         './src/styles/site.css',
       ],
       components: {
+        PageTitle: './src/components/TutorialPageTitle.astro',
         SiteTitle: './src/components/SiteTitle.astro',
         Hero: './src/components/Hero.astro',
         Footer: './src/components/Footer.astro',

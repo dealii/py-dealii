@@ -1,0 +1,273 @@
+---
+import { mapTitle, originalLabel } from '../../catalog/tutorial-map.mjs'
+
+const { current, chapters, collections, byId } = Astro.props.map
+const readingLinks = [
+  { title: 'Builds on', field: 'prerequisites' },
+  { title: 'Follow-ups', field: 'followUps' },
+]
+---
+<tutorial-map data-current={current.id}>
+  <div class="tutorial-map-grid">
+    <details class="tutorial-map-panel" data-pagefind-ignore>
+      <summary>Tutorial map</summary>
+      <div class="tutorial-map-controls" hidden>
+        <div class="tutorial-map-options" role="group" aria-label="Collections">
+          {collections.map(({ collection, title, count }) => (
+            <button type="button" data-collection={collection}
+              aria-pressed={collection === current.collection}>{title} · {count}</button>
+          ))}
+        </div>
+        <label>
+          <span class="sr-only">Search the tutorial map</span>
+          <input type="search" placeholder="Search number, title or topic" />
+        </label>
+        <p class="tutorial-map-results" role="status"></p>
+      </div>
+      <ul class="tutorial-map-list" aria-label="Chapters" tabindex="0">
+        {chapters.map((chapter) => (
+          <li data-entry={chapter.id} hidden={chapter.collection !== current.collection}>
+            <a href={chapter.href} aria-current={chapter.id === current.id ? 'page' : undefined}>
+              {mapTitle(chapter)}
+              {!chapter.published && <small>Upstream</small>}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
+    <div class="tutorial-map-summaries">
+      {chapters.map((chapter) => (
+        <section class="tutorial-map-panel tutorial-map-summary" data-summary={chapter.id}
+          aria-label="Selected chapter" data-pagefind-ignore={chapter.id === current.id ? undefined : "all"} hidden={chapter.id !== current.id}>
+          <p class="tutorial-map-collection">
+            {collections.find(({ collection }) => collection === chapter.collection).title}
+            {' / '}{chapter.topic}
+          </p>
+          {chapter.id === current.id ? <div data-title-home><slot /></div>
+            : <p class="tutorial-map-preview" tabindex="-1">{mapTitle(chapter)}</p>}
+          <div class="tutorial-map-links">
+            <a href={chapter.original}>{originalLabel(chapter)}</a>
+            <a href={chapter.source}>Pinned source</a>
+            {chapter.python && <a href={chapter.python}>Python source</a>}
+            {chapter.published && chapter.id !== current.id && <a href={chapter.href}>Open Python chapter</a>}
+          </div>
+          {!chapter.published && <p class="tutorial-map-status">Available in the upstream deal.II documentation.</p>}
+          {(chapter.description || chapter.profile) && (
+            <p class="tutorial-map-goal">{chapter.description || chapter.profile}</p>
+          )}
+          {readingLinks.map(({ title, field }) => chapter[field].length > 0 && (
+            <div class="tutorial-map-reading">
+              <strong>{title}</strong>
+              <ul>
+                {chapter[field].map((id) => {
+                  const link = byId.get(id)
+                  return <li><a href={link.href} data-chapter={id} title={mapTitle(link)}>
+                    {link.collection === 'tutorial' ? link.id : link.title}
+                  </a></li>
+                })}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  </div>
+  <div data-chapter-title></div>
+  <script type="application/json" set:html={JSON.stringify(chapters.map(({ id, collection, title, topic, kind, description }) =>
+    ({ id, collection, search: [id, title, topic, kind, description].filter(Boolean).join(' ').toLowerCase() })))
+    .replaceAll('<', '\\u003c')} />
+</tutorial-map>
+
+<script>
+  import './tutorial-map'
+</script>
+
+<style is:global>
+  body:has(tutorial-map) {
+    --sl-content-width: 74rem;
+  }
+
+  tutorial-map {
+    --map-panel: #fff;
+    --map-border: #d5dfe6;
+    --map-accent: #116454;
+    --map-highlight: #e8f5f3;
+    --map-active: #123d66;
+    --map-link: #174c95;
+    display: block;
+  }
+
+  :root[data-theme='dark'] tutorial-map {
+    --map-panel: #1d2734;
+    --map-border: #3c4a5d;
+    --map-accent: #89d9cb;
+    --map-highlight: #193c3a;
+    --map-active: #123d66;
+    --map-link: #a7ccff;
+  }
+
+  tutorial-map [hidden] {
+    display: none;
+  }
+
+  .tutorial-map-grid {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .tutorial-map-panel {
+    border: 1px solid var(--map-border);
+    border-radius: .875rem;
+    background: var(--map-panel);
+    min-width: 0;
+    padding: .875rem 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  .tutorial-map-panel summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 1.125rem;
+  }
+
+  .tutorial-map-controls {
+    display: grid;
+    gap: .625rem;
+    margin-block: .75rem .375rem;
+  }
+
+  .tutorial-map-options, .tutorial-map-links, .tutorial-map-reading ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .375rem .625rem;
+  }
+
+  .tutorial-map-options button, .tutorial-map-controls input {
+    font: inherit;
+    font-size: .875rem;
+    color: inherit;
+    background: var(--map-panel);
+    border: 1px solid var(--map-border);
+    border-radius: .5rem;
+    padding: .375rem .625rem;
+  }
+
+  .tutorial-map-options button {
+    cursor: pointer;
+  }
+
+  .tutorial-map-controls input {
+    width: 100%;
+  }
+
+  .tutorial-map-results {
+    color: var(--sl-color-gray-3);
+    font-size: .8125rem;
+  }
+
+  .tutorial-map-list, .tutorial-map-reading ul {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  .tutorial-map-list {
+    max-height: min(32vh, 15rem);
+    overflow: auto;
+  }
+
+  .tutorial-map-list a {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .5rem;
+    padding: .45rem .625rem;
+    border-radius: .375rem;
+    color: inherit;
+    font-size: .875rem;
+    line-height: 1.4;
+    text-decoration: none;
+  }
+
+  .tutorial-map-list a:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .tutorial-map-list small {
+    flex-shrink: 0;
+    font-size: .75rem;
+  }
+
+  .tutorial-map-list a:hover, .tutorial-map-options button:hover {
+    background: var(--map-highlight);
+  }
+
+  .tutorial-map-list a[aria-current], .tutorial-map-options button[aria-pressed='true'] {
+    color: #fff;
+    background: var(--map-active);
+  }
+
+  .tutorial-map-summary {
+    display: grid;
+    gap: .65rem;
+  }
+
+  .tutorial-map-collection {
+    color: var(--map-accent);
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .075em;
+    text-transform: uppercase;
+  }
+
+  .tutorial-map-summary h1, .tutorial-map-preview {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(1.75rem, 3.2vw, 2.4rem);
+    font-weight: 700;
+    letter-spacing: -.035em;
+    line-height: 1.15;
+  }
+
+  .tutorial-map-goal {
+    padding: .75rem;
+    border-radius: .5rem;
+    background: var(--map-highlight);
+  }
+
+  .tutorial-map-links, .tutorial-map-reading, .tutorial-map-status {
+    font-size: .875rem;
+  }
+
+  .tutorial-map-links a, .tutorial-map-reading a {
+    color: var(--map-link);
+  }
+
+  .tutorial-map-reading {
+    display: grid;
+    gap: .25rem;
+  }
+
+  .tutorial-map-reading a {
+    display: inline-block;
+    border: 1px solid var(--map-border);
+    border-radius: .375rem;
+    padding: .125rem .375rem;
+  }
+
+  tutorial-map [data-chapter-title]:not(:empty) {
+    margin-top: 1rem;
+  }
+
+  @media (min-width: 58rem) {
+    .tutorial-map-grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    }
+    .tutorial-map-list {
+      max-height: 13.5rem;
+    }
+  }
+</style>
