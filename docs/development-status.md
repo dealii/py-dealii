@@ -191,7 +191,7 @@ for both tutorial snippets and the runtime regressions. The
 [compiler-only CI job](https://github.com/dealii/py-dealii/actions/workflows/compiler.yml)
 installs only the UFL compiler package.
 
-The installed D8 wheels use the runtime and compiler sources at
+The initial D8 wheel measurements use the runtime and compiler sources at
 [revision `973fe87`](https://github.com/dealii/py-dealii/tree/973fe87e252f8bf27c78e594a92b8630a695a838).
 Both Linux x86-64 Release builds used GCC 12.3.0, CPython 3.11.6, CMake
 3.31.12, nanobind 2.13.0, UFL 2026.3.0 and NumPy 2.4.6. Both Python
@@ -234,6 +234,7 @@ python tests/integration/step6_acceptance.py --oracle "$reference_build/step6_re
 | [Surface](../tests/integration/test_surface_runtime.py) | Tilted patch stiffness agrees with the intrinsic tensor oracle within `1e-13`. The unit-sphere Q1 L² error reached `0.003922` with rates `1.859`, `1.964` and `1.991` on both builds, within the `0.005` and `1.7` bounds. |
 | [Hexahedron](../tests/integration/test_hexahedral_runtime.py) | Single-cell Q1 stiffness and load within `1e-13` of tensor integrals. Q2 polynomial L² error below `1e-11`. The [native oracle](../tests/discretization/native_hexahedron.cc) checks unit volume, all six face areas and outward normals within `1e-12`. |
 | [Actions](../tests/integration/test_operator_action.py) and [nonlinear](../tests/integration/test_hyperelastic_solve.py) | Planar actions are checked against assembled products. See [Hyperelastic evidence](#hyperelastic-evidence) for the numerical reference and tolerances. |
+| [Local refinement on triangles](triangle-amr.md) | The native and Python comparisons cover 4, 7 and 16 cells. The Kelly tolerance is `2e-7` relative and `1e-12` absolute. |
 | [Legacy adaptive step-6](../tests/integration/step6_acceptance.py) | All four assembly paths match the eight-cycle C++ trace in free and replay modes on both builds. The final grid has 2,507 cells and 11,916 DoFs with 199 CG iterations. The largest scaled solution error is `2.544e-13` against a `1e-9` tolerance. The scaled assembly tolerance is `1e-11`. |
 
 D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
