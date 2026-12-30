@@ -120,8 +120,9 @@ class Kernel:
 def compile_kernel(form: PointwiseForm, *, cache_dir: Path, compiler: str = "c++") -> Kernel:
     """Compile and cache a generated header using a C++17 compiler.
 
-    Cache keys include the generated code, compiler path and version, flags,
-    and platform. Pass a cache directory owned by the calling user.
+    Cache keys include the pointwise layout and reference cell, generated code,
+    compiler path and version, flags, and platform. Pass a cache directory
+    owned by the calling user.
     """
     header = generate_header(form)
     executable = shutil.which(compiler)
@@ -132,10 +133,11 @@ def compile_kernel(form: PointwiseForm, *, cache_dir: Path, compiler: str = "c++
                              text=True, capture_output=True).stdout
     flags = ["-std=c++17", "-O2", "-fPIC", "-shared"]
     manifest = json.dumps({
-        "version": 1,
+        "version": 2,
         "scalar": "float64",
         "integral": "cell",
         "dimension": form.dim,
+        "reference_cell": form.reference_cell,
         "rank": form.rank,
         "inputs": [asdict(slot) for slot in form.inputs],
         "test_slots": [asdict(slot) for slot in form.test_slots],

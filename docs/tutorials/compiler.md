@@ -75,6 +75,15 @@ the artifact path is reused. The batch API takes sample-major rows; its mask ski
 an inactive row containing NaNs and returns zeros for that row. This batch wrapper
 currently loops over scalar evaluations; it does not promise SIMD acceleration.
 
+The compiler accepts whole-domain cell forms on full-dimensional triangles,
+quadrilaterals and hexahedra. On triangles, use scalar or vector H¹ Lagrange
+elements such as P1 and P2. Supply field values, physical gradients and
+coordinates at the points chosen by the caller. The compiler does not select a
+quadrature rule or evaluate geometry terminals such as cell volume. The
+reference cell is part of the descriptor and JIT manifest, so triangle and
+quadrilateral forms have separate cache entries even when their pointwise code
+is identical.
+
 ## Piecewise coefficients
 
 Use scalar predicates with `ufl.lt`, `ufl.le`, `ufl.gt` or `ufl.ge` in
