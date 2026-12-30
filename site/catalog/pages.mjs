@@ -1,0 +1,129 @@
+import { github, sitePath } from '../scripts/site-base.mjs'
+
+export const catalogLandings = [
+  { collection: 'tutorial', slug: 'tutorials', title: 'Tutorials',
+    description: 'Browse the numbered deal.II tutorials, topics and reading prerequisites.' },
+  { collection: 'gallery', slug: 'code-gallery', title: 'Code Gallery',
+    description: 'Browse contributed deal.II projects, topics and reading prerequisites.' },
+]
+
+const collections = new Map(catalogLandings.map((landing) => [landing.collection, landing]))
+const statusText = { planned: 'Planned', implemented: 'Runnable Python source', published: 'Published Python port' }
+
+function escapeMarkdown(value) {
+  return value.replace(/[\\`*_\[\]<>|&]/g, '\\$&')
+}
+
+function link(label, url) {
+  return `[${escapeMarkdown(label)}](${url})`
+}
+
+function chapterPath(entry) {
+  return `${collections.get(entry.collection).slug}/${entry.slug}`
+}
+
+function label(entry) {
+  return entry.collection === 'tutorial' ? `${entry.id} · ${entry.title}` : entry.title
+}
+
+function readingURL(entry) {
+  return sitePath(`${collections.get(entry.collection).slug}/#reading-${entry.slug}`)
+}
+
+function readingLink(entry) {
+  return link(label(entry), readingURL(entry))
+}
+
+function originals(entry) {
+  const { upstream } = entry
+  const description = entry.collection === 'tutorial' ? 'Original C++ tutorial' : 'Original Code Gallery entry'
+  const credit = `Original authors: ${upstream.authors.map(escapeMarkdown).join(', ')}.`
+  return [
+    link(description, upstream.documentation),
+    link('Pinned source', upstream.source),
+    link('Upstream license', upstream.license),
+    ...(upstream.citation ? [link('Citation', upstream.citation)] : []),
+  ].join(' · ') + `\n\n${credit}` +
+    (upstream.data_credit ? ' ' + escapeMarkdown(upstream.data_credit) : '')
+}
+
+function entryLink(entry) {
+  const href = entry.status === 'published' ? sitePath(chapterPath(entry) + '/')
+    : entry.status === 'implemented' ? `${github}/blob/main/${entry.python}`
+    : entry.upstream.documentation
+  return link(label(entry), href)
+}
+
+function browseEntry(entry) {
+  return `- ${entryLink(entry)} · ${statusText[entry.status]}` +
+    ` · ${link('Reading links for ' + (entry.collection === 'tutorial' ? entry.id : entry.title), readingURL(entry))}`
+}
+
+function reading(sources, text) {
+  return `**${text}** ${sources.length > 0 ? sources.map(readingLink).join(', ') : 'None.'}`
+}
+
+function catalogGraph(entries) {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  const followUps = new Map(entries.map((entry) => [entry.id, []]))
+  for (const entry of entries) {
+    for (const id of entry.prerequisites) followUps.get(id).push(entry)
+  }
+  return new Map(entries.map((entry) => [entry.id, [
+    reading(entry.prerequisites.map((id) => byId.get(id)), 'Read before this entry'),
+    reading(followUps.get(entry.id), 'Read after this entry'),
+  ]]))
+}
+
+function landingPage(landing, entries, graph) {
+  const topics = new Map()
+  for (const entry of entries) {
+    if (!topics.has(entry.topic)) topics.set(entry.topic, [])
+    topics.get(entry.topic).push(entry)
+  }
+
+  return [
+    landing.collection === 'tutorial'
+      ? [link('Poisson guide', sitePath('tutorials/poisson/')),
+        link('Compiler guide', sitePath('tutorials/compiler/')),
+        link('Hyperelasticity guide', sitePath('tutorials/hyperelastic/'))].join(' · ')
+      : '',
+    'Planned entries link to the original deal.II documentation.',
+    landing.collection === 'tutorial' ? '## Browse by number' : '## Browse by title',
+    entries.map(browseEntry).join('\n'),
+    '## Browse by topic',
+    ...[...topics.keys()].sort().flatMap((topic) => [
+      `### ${escapeMarkdown(topic)}`,
+      topics.get(topic).map(browseEntry).join('\n'),
+    ]),
+    '## Reading dependency graph',
+    'Follow a prerequisite or follow-up to move to that entry in the graph.',
+    ...entries.flatMap((entry) => [
+      `<a id="reading-${entry.slug}"></a>`,
+      `### ${entryLink(entry)}`,
+      `**${statusText[entry.status]}**`,
+      originals(entry),
+      ...graph.get(entry.id),
+    ]),
+  ].filter(Boolean).join('\n\n')
+}
+
+export function catalogPages(catalog) {
+  const entries = catalog.entries
+  const graph = catalogGraph(entries)
+  const landings = catalogLandings.map((landing) => {
+    const group = entries.filter((entry) => entry.collection === landing.collection)
+    group.sort(landing.collection === 'tutorial'
+      ? (left, right) => Number(left.id.slice(5)) - Number(right.id.slice(5))
+      : (left, right) => left.title.localeCompare(right.title, 'en'))
+    return { ...landing, body: landingPage(landing, group, graph), tableOfContents: { maxHeadingLevel: 2 } }
+  })
+  const published = entries.filter((entry) => entry.status === 'published').map((entry) => ({
+    slug: chapterPath(entry),
+    title: label(entry),
+    source: entry.page,
+    before: originals(entry),
+    after: ['## Reading links', ...graph.get(entry.id)].join('\n\n'),
+  }))
+  return [...landings, ...published]
+}

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "collection": "tutorial",
+      "id": "step-1",
+      "title": "Square and annulus meshes",
+      "slug": "step-1",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_1.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-1",
+        "authors": ["the deal.II authors"],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": ["LGPL-2.1-or-later"],
+        "requirements": []
+      },
+      "prerequisites": [],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    }
+  ]
+}
