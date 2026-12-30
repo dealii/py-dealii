@@ -13,6 +13,7 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     outputs:
+      docs: ${{ steps.paths.outputs.docs }}
       compiler: ${{ steps.paths.outputs.compiler }}
       runtime: ${{ steps.paths.outputs.runtime }}
       notebook: ${{ steps.paths.outputs.notebook }}
@@ -48,10 +49,15 @@ jobs:
       packages: write
     uses: ./.github/workflows/notebook.yml
 
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    uses: ./.github/workflows/docs.yml
+
   required:
     name: Required PR checks
     if: always()
-    needs: [changes, compiler, runtime, notebook]
+    needs: [changes, compiler, runtime, notebook, docs]
     runs-on: ubuntu-24.04
     steps:
       - name: Check every selected suite

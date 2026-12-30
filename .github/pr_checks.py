@@ -6,7 +6,7 @@ import sys
 def select(paths):
     all_suites = {".github/pr_checks.py", ".github/workflows/pr.yml"}
     if all_suites.intersection(paths):
-        return {"compiler", "runtime", "notebook"}
+        return {"compiler", "runtime", "notebook", "docs"}
 
     suites = set()
     for path in paths:
@@ -22,10 +22,14 @@ def select(paths):
             ("docker/", "notebooks/", "compiler/", "runtime/")
         ):
             suites.add("notebook")
+        if path in {".github/workflows/docs.yml", "README.md"} or path.startswith(
+            ("docs/", "site/")
+        ):
+            suites.add("docs")
     return suites
 
 
 if __name__ == "__main__":
     selected = select(sys.stdin.buffer.read().decode(errors="surrogateescape").split("\0"))
-    for name in ("compiler", "runtime", "notebook"):
+    for name in ("compiler", "runtime", "notebook", "docs"):
         print(f"{name}={str(name in selected).lower()}")
