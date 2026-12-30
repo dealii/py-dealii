@@ -64,6 +64,11 @@ jobs:
   docs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+      packages: read
     uses: ./.github/workflows/docs.yml
 
   required:

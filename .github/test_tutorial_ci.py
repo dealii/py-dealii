@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+from textwrap import dedent
 from tempfile import TemporaryDirectory
 import unittest
 
-from pages_publication import last_publication, publication
+from pages_publication import Deployment, last_publication, publication
 from notebook_generation_changes import affects_notebook_image_inputs
 from pr_checks import select
 from tutorial_changes import CATALOG, GUIDES, difference, registered_paths, snapshot
@@ -280,7 +282,7 @@ class DeploymentBaselineTest(unittest.TestCase):
             "actions/runs/20": {**run, "path": ".github/workflows/other.yml"},
             "actions/runs/10": run,
             "actions/jobs/300": {**job, "run_id": 30, "steps": []},
-            "actions/jobs/100": {**job, "run_id": 10},
+            "actions/jobs/100": {**job, "run_id": 10, "run_attempt": 3},
         }
 
         def request(path, *, paginate=False):
@@ -288,6 +290,40 @@ class DeploymentBaselineTest(unittest.TestCase):
             self.assertEqual(paginate, isinstance(response, list))
             return response
 
-        self.assertEqual(last_publication(request), sha)
+        self.assertEqual(last_publication(request), Deployment(sha, "10", 3))
+        self.assertEqual(last_publication(request).artifact, "pages-reuse-3")
         responses["actions/jobs/100"]["steps"] = []
         self.assertIsNone(last_publication(request))
+
+
+class RequiredChecksTest(unittest.TestCase):
+    @staticmethod
+    def run_gate(workflow, results):
+        path = Path(__file__).parent / "workflows" / workflow
+        script = path.read_text().rsplit("python3 - <<'PY'\n", 1)[1].rsplit("PY", 1)[0]
+        return subprocess.run([sys.executable, "-c", dedent(script).strip()], capture_output=True,
+                              env={**os.environ, "RESULTS": json.dumps(results)}).returncode
+
+    def test_protected_aggregate_requires_each_selected_suite(self):
+        selected = {name: "false" for name in ("compiler", "runtime", "notebook",
+                                                "notebook_generation", "docs", "dependencies")}
+        selected["docs"] = "true"
+        results = {name: {"result": "success" if enabled == "true" else "skipped"}
+                   for name, enabled in selected.items()}
+        results["changes"] = {"result": "success", "outputs": selected}
+        self.assertEqual(self.run_gate("pr.yml", results), 0)
+        for actual in ("skipped", "failure", "cancelled"):
+            self.assertNotEqual(self.run_gate("pr.yml", {**results, "docs": {"result": actual}}), 0)
+        del results["docs"]
+        self.assertNotEqual(self.run_gate("pr.yml", results), 0)
+
+    def test_documentation_gate_requires_execution_when_catalog_selects_it(self):
+        results = {"inputs": {"result": "success", "outputs": {"execute": "true"}},
+                   "execution": {"result": "success"}, "build": {"result": "success"}}
+        self.assertEqual(self.run_gate("docs.yml", results), 0)
+        results["execution"]["result"] = "skipped"
+        self.assertNotEqual(self.run_gate("docs.yml", results), 0)
+        results["inputs"]["outputs"]["execute"] = "false"
+        self.assertEqual(self.run_gate("docs.yml", results), 0)
+        results["build"]["result"] = "skipped"
+        self.assertNotEqual(self.run_gate("docs.yml", results), 0)

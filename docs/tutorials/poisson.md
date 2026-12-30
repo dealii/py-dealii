@@ -3,7 +3,8 @@
 Solve a scalar problem on the unit square using the same UFL forms for
 P1/P2 triangles and Q1/Q2 quadrilaterals. Use the
 [runnable Python example](../../examples/poisson/poisson.py) or open the
-[Poisson notebook](../../notebooks/Poisson.ipynb).
+[Poisson notebook](../../notebooks/Poisson.ipynb). To run the notebook in the
+pinned environment, [start the project’s Jupyter image](../../README.md#start-jupyter-locally).
 The [original C++ step-4 tutorial](https://dealii.org/9.8.0/doxygen/deal.II/step_4.html)
 introduces the underlying Poisson assembly.
 

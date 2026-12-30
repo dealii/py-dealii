@@ -33,7 +33,7 @@ def execute(filename):
     return notebook
 
 
-def stage(root):
+def stage(root, *, published_fixture=False):
     catalog_path = Path("site/catalog/catalog.json")
     catalog = json.loads((REPOSITORY / catalog_path).read_bytes())
     for entry in catalog["entries"]:
@@ -42,6 +42,8 @@ def stage(root):
         elif entry["id"] == "MCMC-Laplace":
             source, page = "examples/gallery/MCMC-Laplace/driver.py", "docs/code-gallery/mcmc-laplace.md"
         else:
+            entry.update(status="planned", python=None, page=None, assets=[], inputs=[],
+                         run_profile=None, expected_outputs=[])
             continue
         asset = str(Path(page).parent / "assets/reference.svg")
         source_name = Path(source).name
@@ -61,12 +63,24 @@ def stage(root):
                 {"cell": "geometry", "kind": "image"},
             ],
         )
-        write(root, source, (HERE / "example.py").read_bytes())
+        contents = (HERE / "example.py").read_bytes()
+        if published_fixture:
+            # The Pages producer accepts a static asset in Markdown. Keep the
+            # separate richer renderer fixture for untrusted HTML and SVG.
+            contents = contents.split(b'# %% id="geometry"')[0]
+            contents += b'# %% [markdown] id="geometry"\n# ![Reference area](assets/reference.svg)\n'
+            entry["expected_outputs"].pop()
+            entry["run_profile"]["execution"] = {"checks": [
+                {"cell": "measure", "name": "integral", "expected": expected, "atol": 1e-12, "rtol": 0.0},
+            ]}
+        write(root, source, contents)
         write(root, page, b"# Fixture notes\n\nThe downloaded inputs are synthetic.\n")
         write(root, asset, (HERE / "reference.svg").read_bytes())
         write(root, "examples/data/raw.svg", (HERE / "reference.svg").read_bytes())
         write(root, "examples/data/value.txt", b"2.5\n")
         write(root, "examples/data/helper.py", b"def integral(value):\n    return value * 1.0\n")
+        if published_fixture:
+            continue
         bundle = root / "executed" / bundle_path(entry)
         for filename, data in build_bundle(entry, root).items():
             write(bundle, filename, data)
@@ -117,4 +131,8 @@ def check(bundle):
 
 if __name__ == "__main__":
     action, location = sys.argv[1:]
-    {"stage": stage, "check": check}[action](Path(location).resolve())
+    root = Path(location).resolve()
+    if action == "prepare":
+        stage(root, published_fixture=True)
+    else:
+        {"stage": stage, "check": check}[action](root)

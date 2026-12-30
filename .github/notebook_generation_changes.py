@@ -12,6 +12,7 @@ TOOL_FILES = {
     "scripts/generate_notebooks.py",
     "scripts/notebook_execution.py",
     "scripts/notebook_kernel.py",
+    "scripts/notebook_reuse.py",
     "scripts/requirements-notebook-execution.txt",
     "scripts/tests/test_execute_notebooks.py",
     "site/catalog/executed-manifest.schema.json",
@@ -27,6 +28,7 @@ IMAGE_INPUTS = {
     "scripts/generate_notebooks.py",
     "scripts/notebook_execution.py",
     "scripts/notebook_kernel.py",
+    "scripts/notebook_reuse.py",
 }
 
 
