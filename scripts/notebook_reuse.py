@@ -51,16 +51,32 @@ def code_inputs(notebook):
             for cell in code_cells(notebook)]
 
 
-def reuse_bundle(entry, converted, folder, keys, key):
+def reuse_bundle(entry, converted, folder, record, key):
+    previous_key = record.get("key")
+    if previous_key != key:
+        if not isinstance(previous_key, dict):
+            raise ValueError("unsupported execution key")
+        changed = sorted(name for name in previous_key.keys() | key.keys()
+                         if previous_key.get(name) != key.get(name))
+        raise ValueError(f"changed execution inputs: {', '.join(changed)}")
     manifest_bytes = output_file(folder, Path("manifest.json")).read_bytes()
-    if keys != {"key": key, "manifest": digest(manifest_bytes)}:
-        raise ValueError("execution key or cached manifest digest changed")
+    if record.get("manifest") != digest(manifest_bytes):
+        raise ValueError("cached manifest digest changed")
     saved = json.loads(manifest_bytes)
     clean = json.loads(converted["manifest.json"])
     name = clean["notebook"]["path"]
     notebook_bytes = output_file(folder, Path(name)).read_bytes()
     if saved["stage"] != "executed" or saved["notebook"] != file_record(name, notebook_bytes):
         raise ValueError("cached executed notebook digest changed")
+    existing = {**converted, name: notebook_bytes, "manifest.json": manifest_bytes}
+    try:
+        verify_bundle(entry, converted, existing, PROFILE)
+    except (ValueError, KeyError, TypeError, nbformat.ValidationError):
+        # Presentation or source metadata changed. Verify again after rebinding
+        # the recorded outputs to the current conversion.
+        pass
+    else:
+        return existing
     previous = nbformat.reads(notebook_bytes.decode(), as_version=4)
     nbformat.validate(previous)
     current = nbformat.reads(converted[name].decode(), as_version=4)
@@ -107,16 +123,25 @@ def stage(entries, repository, destination, *, seed=None, runtime_id):
             manifest = json.loads(converted["manifest.json"])
             name = manifest["notebook"]["path"]
             notebook = nbformat.reads(converted[name].decode(), as_version=4)
-            key = digest(json_bytes({
-                "identity": identity,
+            settings = effective_profile(entry, PROFILE)
+            # Catalog editors can serialize equal numbers as 0 or 0.0. Match
+            # the bundle verifier's numerical equality when hashing settings.
+            settings["checks"] = [
+                {name: int(value) if isinstance(value, float) and value.is_integer() else value
+                 for name, value in check.items()}
+                for check in settings["checks"]
+            ]
+            execution_inputs = {
+                **identity,
                 "entry": manifest["entry"],
                 "script": manifest["source"]["path"],
                 "code": code_inputs(notebook),
                 "inputs": {item["path"]: item["sha256"] for item in manifest["inputs"]},
                 "profile": PROFILE,
-                "settings": effective_profile(entry, PROFILE),
+                "settings": settings,
                 "expected_outputs": entry["expected_outputs"],
-            }))
+            }
+            key = {name: digest(json_bytes(value)) for name, value in execution_inputs.items()}
             files = None
             reason = "no previous result for this chapter"
             if route.as_posix() in cached:

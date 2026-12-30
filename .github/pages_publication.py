@@ -92,7 +92,7 @@ def freshness(candidate, latest, target, *, manual):
         return True
     if manual or not is_ancestor(candidate, latest):
         return False
-    return digest(target) == digest(snapshot(latest))
+    return target == snapshot(latest)
 
 
 def publication(candidate, latest, baseline, *, manual):
