@@ -88,10 +88,12 @@ print(report.converged, report.iterations, report.residual_history,
 
 With `colorize=True`, the numeric IDs are left=0, right=1, bottom=2 and
 top=3. The four conditions above are equivalent to
-`[d.DirichletBC(V, 1.0, "on_boundary")]`. Boundary values in this scalar
-path are finite real constants. The example also solves the independent
-affine patch $u=1+x$ using only IDs 0 and 1, with values 1 and 2, and zero
-natural flux on top/bottom. That check distinguishes the left/right IDs
+`[d.DirichletBC(V, 1.0, "on_boundary")]`. To prescribe a quadratic trace on
+the same space, use `g = ufl.SpatialCoordinate(mesh)` and
+`d.DirichletBC(V, ufl.dot(g, g), "on_boundary")`. deal.II evaluates it at the
+mapped boundary nodes when it builds the constraints. The example also
+solves the independent affine patch $u=1+x$ using only IDs 0 and 1, with
+values 1 and 2, and zero natural flux on top/bottom. That check distinguishes the left/right IDs
 and verifies nonzero lifting.
 
 `solve` updates the supplied `u` and reconstructs its boundary values.

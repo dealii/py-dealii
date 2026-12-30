@@ -1,16 +1,94 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_values.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/grid/grid_generator.h>
+#include <deal.II/lac/affine_constraints.h>
+#include <deal.II/lac/full_matrix.h>
+#include <deal.II/lac/vector.h>
+#include <deal.II/numerics/vector_tools_boundary.h>
 
 #include <iomanip>
 #include <iostream>
+#include <string_view>
 
 namespace
 {
+  class RadiusSquared : public dealii::Function<2>
+  {
+  public:
+    double
+    value(const dealii::Point<2> &point, const unsigned int = 0) const override
+    {
+      return point.square();
+    }
+  };
+
+  void
+  evaluate_boundary(const unsigned int degree, const bool adaptive)
+  {
+    using namespace dealii;
+    Triangulation<2> tria;
+    GridGenerator::subdivided_hyper_rectangle(tria, {2, 2}, Point<2>(), Point<2>(1, 1), true);
+    if (adaptive)
+      {
+        tria.begin_active()->set_refine_flag();
+        tria.execute_coarsening_and_refinement();
+      }
+
+    const FE_Q<2> element(degree);
+    DoFHandler<2> dofs(tria);
+    dofs.distribute_dofs(element);
+    const auto &mapping = get_default_linear_mapping(tria);
+    AffineConstraints<double> constraints;
+    DoFTools::make_hanging_node_constraints(dofs, constraints);
+    VectorTools::interpolate_boundary_values(mapping, dofs, 1, RadiusSquared{}, constraints);
+    constraints.close();
+
+    const auto size = dofs.n_dofs();
+    Vector<double> initial(size), lifting(size);
+    for (types::global_dof_index i = 0; i < size; ++i)
+      initial[i] = i + 0.25;
+    constraints.distribute(initial);
+    constraints.distribute(lifting);
+
+    // Build the unconstrained stiffness directly, then form -C^T K g.
+    FullMatrix<double> stiffness(size, size);
+    FEValues<2> values(mapping, element, QGauss<2>(3), update_gradients | update_JxW_values);
+    std::vector<types::global_dof_index> indices(element.n_dofs_per_cell());
+    for (const auto &cell : dofs.active_cell_iterators())
+      {
+        cell->get_dof_indices(indices);
+        values.reinit(cell);
+        for (const auto q : values.quadrature_point_indices())
+          for (const auto i : values.dof_indices())
+            for (const auto j : values.dof_indices())
+              stiffness(indices[i], indices[j]) +=
+                values.shape_grad(i, q) * values.shape_grad(j, q) * values.JxW(q);
+      }
+
+    Vector<double> applied(size), direction(size);
+    stiffness.vmult(applied, lifting);
+    for (types::global_dof_index i = 0; i < size; ++i)
+      {
+        const bool constrained = constraints.is_constrained(i);
+        double rhs = 0;
+        if (!constrained)
+          {
+            direction = 0;
+            direction[i] = 1;
+            constraints.distribute(direction);
+            direction -= lifting;
+            rhs = -(direction * applied);
+          }
+        std::cout << constrained << ' ' << constraints.get_inhomogeneity(i) << ' '
+                  << initial[i] << ' ' << rhs << '\n';
+      }
+  }
+
   // Independent of the Python bindings and assembly bridge.
   template <typename Element>
   void
@@ -60,8 +138,15 @@ namespace
 }
 
 int
-main()
+main(int argc, char **argv)
 {
+  if (argc == 3)
+    {
+      std::cout << std::setprecision(17);
+      evaluate_boundary(std::string_view(argv[1]) == "2" ? 2 : 1,
+                        std::string_view(argv[2]) == "adaptive");
+      return 0;
+    }
   evaluate_rectangle<dealii::FE_Q<2>>("quadrilateral", false);
   evaluate_rectangle<dealii::FE_SimplexP<2>>("triangle", true);
 }

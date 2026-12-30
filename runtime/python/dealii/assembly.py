@@ -9,9 +9,11 @@ from pathlib import Path
 
 import numpy as np
 import ufl
+from ufl.core.expr import Expr
 
 from dealii_ufl.forms import FormLoweringError
 
+from ._boundary_expression import CoordinateBoundaryValue
 from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
 from .model import FunctionSpace
@@ -32,11 +34,14 @@ class QGauss:
 
 @dataclass(frozen=True)
 class DirichletBC:
-    """Constant scalar or component values on a boundary ID or the full boundary."""
+    """Prescribe scalar values, scalar coordinate expressions, or component values."""
 
     space: FunctionSpace
-    value: float | tuple[float, ...]
+    value: float | tuple[float, ...] | Expr
     boundary: int | str
+    _expression: CoordinateBoundaryValue | None = field(
+        init=False, default=None, repr=False, compare=False,
+    )
 
     def __post_init__(self):
         _check_dimensions("DirichletBC", self.space)
@@ -44,6 +49,8 @@ class DirichletBC:
             raise TypeError("DirichletBC expects a deal.II function space")
         shape = self.space.ufl_element().reference_value_shape
         if shape:
+            if isinstance(self.value, Expr):
+                raise ValueError("Vector DirichletBC expects one finite value per component")
             try:
                 values = tuple(self.value)
             except TypeError:
@@ -53,6 +60,10 @@ class DirichletBC:
             ):
                 raise ValueError("Vector DirichletBC expects one finite value per component")
             object.__setattr__(self, "value", tuple(float(value) for value in values))
+        elif isinstance(self.value, Expr):
+            object.__setattr__(self, "_expression", CoordinateBoundaryValue(
+                self.value, self.space.ufl_domain(),
+            ))
         else:
             if not isinstance(self.value, Real) or not math.isfinite(self.value):
                 raise ValueError("DirichletBC expects a finite real value")
@@ -299,7 +310,8 @@ def _boundary_values(space, bcs):
         if not isinstance(bc, DirichletBC) or bc.space.dof_handler is not space.dof_handler:
             raise ValueError("Boundary conditions must use the system's DoF handler")
         bc.space.validate_layout()
-        conditions.append((None if bc.boundary == "on_boundary" else bc.boundary, bc.value))
+        value = bc._expression if bc._expression is not None else bc.value
+        conditions.append((None if bc.boundary == "on_boundary" else bc.boundary, value))
     return conditions
 
 

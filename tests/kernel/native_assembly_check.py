@@ -58,6 +58,47 @@ class TestNativeAssembly(unittest.TestCase):
             else:
                 self.assertAlmostEqual(constraints.inhomogeneity(i), 2.0)
 
+    def test_coordinate_constraints_and_lifting_against_dealii(self):
+        zero = native.KernelForm(RANK1, 1, [0], [], [("constant", 0)], [0])
+        bilinear = native.KernelForm(RANK2, 2, [1, 2], [1, 2], [])
+        for degree in (1, 2):
+            for adaptive in (False, True):
+                with self.subTest(degree=degree, adaptive=adaptive):
+                    mesh = native.Triangulation()
+                    mesh.generate_unit_square(2, 2, colorize=True)
+                    if adaptive:
+                        next(iter(mesh.active_cells())).set_refine_flag()
+                        mesh.execute_coarsening_and_refinement()
+                    layout = native.DoFHandler(mesh)
+                    layout.distribute_dofs(native.FE_Q(degree))
+                    mapping = native.MappingQ1()
+                    points = []
+
+                    def radius_squared(point):
+                        points.append(point)
+                        return sum(x * x for x in point)
+
+                    _, rhs, constraints = native.assemble_system(
+                        layout, mapping, 3, bilinear, zero, [(1, radius_squared)],
+                    )
+                    self.assertTrue(points)
+                    for x, _ in points:
+                        self.assertAlmostEqual(x, 1.0, delta=1e-14)
+                    self.assertEqual(len({y for _, y in points}), 2 * degree + 1)
+                    size = layout.n_dofs()
+                    reconstructed = constraints.distribute([i + 0.25 for i in range(size)])
+                    expected = subprocess.check_output(
+                        [REFERENCE, str(degree), "adaptive" if adaptive else "uniform"], text=True,
+                    ).splitlines()
+                    self.assertEqual(len(expected), size)
+                    for i, line in enumerate(expected):
+                        constrained, g, value, lifted_rhs = map(float, line.split())
+                        self.assertEqual(constraints.is_constrained(i), bool(constrained))
+                        self.assertAlmostEqual(constraints.inhomogeneity(i), g, delta=1e-13)
+                        self.assertAlmostEqual(reconstructed[i], value, delta=1e-13)
+                        if not constrained:
+                            self.assertAlmostEqual(rhs[i], lifted_rhs, delta=1e-12)
+
     def test_linear_solver(self):
         zero = native.KernelForm(RANK1, 1, [0], [], [("constant", 0)], [0])
         bilinear = native.KernelForm(RANK2, 2, [1, 2], [1, 2], [])
