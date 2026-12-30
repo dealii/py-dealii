@@ -1,5 +1,5 @@
 # Runtime and notebook CI read this same pinned index reference.
-ARG BASE_IMAGE=ghcr.io/dealii/py-dealii-dependencies:9.8.0@sha256:71073fd23adf61980d6f3e1269d779003e67ab9c130933f0ed2d207a0f7049a1
+ARG BASE_IMAGE=ghcr.io/dealii/py-dealii-dependencies:9.8.0-scipy-1.17.1-issue89@sha256:68324eefacdfcb8e0b1cae0389218b4cd673ae2e2570dd83cbe29e15276e6cbe
 FROM ${BASE_IMAGE} AS base
 
 FROM base AS wheels

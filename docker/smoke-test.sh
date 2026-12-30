@@ -12,7 +12,7 @@ docker run --rm --network none --cpus=2 \
         python /checkout/docker/smoke_notebooks.py /checkout
         python /checkout/docker/test_notebook_downloads.py -v
     '
-docker run --rm -i --cpus=2 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+docker run --rm -i --network none --cpus=2 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     "$image" bash -se <<'CHECK'
 python - <<'PY'
 from importlib.metadata import distribution
@@ -48,6 +48,16 @@ start.cells.append(nbformat.v4.new_code_cell(
     'ax = tria.plot()\n'
     'assert len(ax.collections[0].get_segments()) == 7',
     id="triangulation-plot-inline",
+))
+start.cells.append(nbformat.v4.new_code_cell(
+    'from scipy.sparse import csr_array\n'
+    'dh = d.DoFHandler(tria)\n'
+    'dh.distribute_dofs(d.FE_Q(1))\n'
+    'pattern = d.DoFTools.make_sparsity_pattern(dh)\n'
+    'csr = pattern.to_csr()\n'
+    'assert isinstance(csr, csr_array) and csr.dtype == bool\n'
+    'assert csr.has_canonical_format and csr.nnz == pattern.n_nonzero_elements()',
+    id="sparsity-scipy",
 ))
 nbformat.write(start, work / "Start.ipynb")
 poisson = nbformat.read("Poisson.ipynb", as_version=4)

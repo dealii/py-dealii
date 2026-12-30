@@ -53,6 +53,13 @@ Install the host OSMesa library, set `VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRende
 and `PYVISTA_OFF_SCREEN=true` before importing PyVista or VTK, and restart the
 kernel. Visualization is optional for source installations of both packages.
 
+### SciPy sparsity conversion
+
+The notebook image includes SciPy. When installing the runtime from source,
+use `python -m pip install './runtime[scipy]'` with the same build options as
+the source installation below. This extra enables
+[`SparsityPattern.to_csr()`](reference/python.md#dof-sparsity-patterns).
+
 ## Source installation
 
 Start from the repository root and install the standalone compiler in a
