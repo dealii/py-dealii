@@ -134,26 +134,9 @@ class Triangulation:
 
     def plot(self, ax=None):
         """Draw the active mesh in physical coordinates and return its Matplotlib axes."""
-        pair = self.dim, self.spacedim
-        if pair != (2, 2):
-            raise NotImplementedError(f"Triangulation.plot is unavailable for dimensions {pair}")
-        try:
-            from matplotlib.collections import LineCollection
-        except ModuleNotFoundError as error:
-            if error.name != "matplotlib":
-                raise
-            raise ImportError(
-                "Triangulation.plot requires Matplotlib. Install py-dealii[plot]."
-            ) from error
+        from .._plotting import plot_triangulation
 
-        if ax is None:
-            from matplotlib import pyplot
-
-            _, ax = pyplot.subplots()
-        ax.add_collection(LineCollection(self._handle._active_face_segments()))
-        ax.autoscale_view()
-        ax.set_aspect("equal")
-        return ax
+        return plot_triangulation(self, ax)
 
     def refine_global(self, steps):
         self._handle.refine_global(steps)
@@ -277,6 +260,12 @@ class DoFHandler:
     def cells(self):
         """Return a restartable traversal of cells, including inactive parents."""
         return _native_operation(self._handle, "cells")()
+
+    def plot(self, ax=None):
+        """Label the current global DoFs on the mesh and return its Matplotlib axes."""
+        from .._plotting import plot_dofs
+
+        return plot_dofs(self, ax)
 
 
 def _scalar_element(cell, family, degree):
