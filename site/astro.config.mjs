@@ -23,7 +23,7 @@ export default defineConfig({
     starlight({
       title: 'py-dealii',
       description: 'Write variational forms in UFL and solve them with deal.II.',
-      favicon: '/clover.png',
+      favicon: '/favicon.svg',
       customCss: [
         '@fontsource-variable/space-grotesk',
         'katex/dist/katex.min.css',
