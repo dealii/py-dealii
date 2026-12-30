@@ -195,3 +195,28 @@ def test_triangle_geometry_uses_native_face_and_vertex_counts():
         assert [neighbor.id for neighbor in neighbors] == [adjacent.id]
         with pytest.raises(IndexError, match="face index"):
             cell.face(3)
+
+
+def test_coarse_fine_neighbors_after_public_adaptation(tria):
+    original_id = next(iter(tria.active_cells())).id
+    next(iter(tria.active_cells())).set_refine_flag()
+    tria.execute_coarsening_and_refinement()
+    assert tria.n_active_cells() == 7
+    interfaces = 0
+    for coarse in tria.active_cells():
+        for f, face in enumerate(coarse.faces()):
+            neighbor = coarse.neighbor(f)
+            if face.at_boundary or not neighbor.has_children or coarse.neighbor_is_coarser(f):
+                continue
+            interfaces += 1
+            assert neighbor.id == original_id
+            fine_neighbors = [coarse.neighbor_child_on_subface(f, subface) for subface in (0, 1)]
+            assert len({fine.id for fine in fine_neighbors}) == 2
+            for fine in fine_neighbors:
+                assert fine.level == coarse.level + 1
+                assert any(fine.neighbor_is_coarser(i) and fine.neighbor(i).id == coarse.id
+                           for i, _ in enumerate(fine.faces()))
+            for subface in (-1, 2):
+                with pytest.raises(IndexError, match="subface index"):
+                    coarse.neighbor_child_on_subface(f, subface)
+    assert interfaces == 2

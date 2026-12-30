@@ -231,8 +231,11 @@ namespace py_dealii
     const auto &cell = active_cell();
     if (cell->coarsen_flag_set())
       throw std::invalid_argument("the cell is already flagged for coarsening");
-    if (!cell->refine_flag_set())
-      cell->set_refine_flag();
+    if (cell->refine_flag_set() != dealii::RefinementCase<2>::isotropic_refinement)
+      {
+        owner->note_flags_change();
+        cell->set_refine_flag();
+      }
   }
 
   void
@@ -240,7 +243,10 @@ namespace py_dealii
   {
     const auto &cell = active_cell();
     if (cell->refine_flag_set())
-      cell->clear_refine_flag();
+      {
+        owner->note_flags_change();
+        cell->clear_refine_flag();
+      }
   }
 
   void
@@ -252,7 +258,10 @@ namespace py_dealii
     if (cell->refine_flag_set())
       throw std::invalid_argument("the cell is already flagged for refinement");
     if (!cell->coarsen_flag_set())
-      cell->set_coarsen_flag();
+      {
+        owner->note_flags_change();
+        cell->set_coarsen_flag();
+      }
   }
 
   void
@@ -260,6 +269,9 @@ namespace py_dealii
   {
     const auto &cell = active_cell();
     if (cell->coarsen_flag_set())
-      cell->clear_coarsen_flag();
+      {
+        owner->note_flags_change();
+        cell->clear_coarsen_flag();
+      }
   }
 } // namespace py_dealii

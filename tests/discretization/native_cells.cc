@@ -30,9 +30,22 @@ namespace
   {
     auto owner = std::make_shared<Mesh>();
     owner->generate_unit_square(2, 2, true);
-    auto &mesh = fixture_grid(*owner);
-    mesh.begin_active()->set_refine_flag();
-    mesh.execute_coarsening_and_refinement();
+    const auto &mesh = owner->native();
+    const auto geometry = owner->generation();
+    const auto marking = owner->marking_generation();
+    {
+      const TriangulationCell cell(owner, mesh.begin_active(), geometry);
+      cell.clear_refine_flag();
+      check(owner->marking_generation() == marking, "clearing an absent flag changed marking");
+      cell.set_refine_flag();
+      cell.set_refine_flag();
+      check(owner->marking_generation() == marking + 1, "refinement must advance marking once");
+      cell.clear_refine_flag();
+      check(owner->marking_generation() == marking + 2, "clearing refinement must advance marking");
+      cell.set_refine_flag();
+      check(owner->generation() == geometry, "marking must preserve geometry generation");
+    }
+    owner->execute_coarsening_and_refinement();
     check(mesh.n_active_cells() == 7, "expected one locally refined square");
 
     unsigned int split_faces = 0;
