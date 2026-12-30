@@ -1,6 +1,7 @@
 #include "cell_data.h"
 #include "data_out.h"
 #include "data_out_cell_data.h"
+#include "data_out_expression.h"
 #include "data_out_vtk.h"
 #include "native_types.h"
 
@@ -12,7 +13,9 @@
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
@@ -25,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nb = nanobind;
@@ -33,8 +37,9 @@ namespace py_dealii
 {
   namespace
   {
-    using Values = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
-    using FunctionFields = std::vector<std::pair<std::string, Values>>;
+    using data_out::ExpressionData;
+    using data_out::Values;
+    using Fields = std::vector<std::pair<std::string, std::variant<Values, ExpressionData>>>;
 
     template <int dim, int spacedim>
     class DataOutPatches
@@ -42,10 +47,14 @@ namespace py_dealii
     public:
       using Layout = DofLayoutHandle<dim, spacedim>;
       using Mapping = dealii::Mapping<dim, spacedim>;
+      using Postprocessor = data_out::ExpressionPostprocessor<dim, spacedim>;
+
+      DataOutPatches(const DataOutPatches &) = delete;
+      DataOutPatches &operator=(const DataOutPatches &) = delete;
 
       DataOutPatches(std::shared_ptr<Layout> layout,
                      std::shared_ptr<const Mapping> mapping,
-                     const FunctionFields &fields,
+                     const Fields &fields,
                      const unsigned int subdivisions)
         : layout(std::move(layout))
         , mapping(std::move(mapping))
@@ -65,11 +74,19 @@ namespace py_dealii
             "DataOut needs n_subdivisions=" + std::to_string(element.degree) +
             " to preserve the field order with one VTU cell per active cell");
         if (fields.empty())
-          throw std::invalid_argument("DataOut needs at least one Function");
+          throw std::invalid_argument("DataOut needs at least one Function or pointwise UFL expression");
 
         output.attach_dof_handler(handler);
-        for (const auto &[name, values] : fields)
-          add_function(name, values, handler.n_dofs(), element.n_components());
+        for (const auto &[name, field] : fields)
+          if (const auto *values = std::get_if<Values>(&field))
+            add_function(name, *values, handler.n_dofs(), element.n_components());
+          else
+            {
+              postprocessors.push_back(std::make_unique<Postprocessor>(
+                name, std::get<ExpressionData>(field), handler, *this->mapping, subdivisions));
+              const auto &postprocessor = *postprocessors.back();
+              output.add_data_vector(postprocessor.primary_vector(), postprocessor);
+            }
 
         // Keep the native patches and their active-cell traversal order for
         // consumers that also need the mapped points and field associations.
@@ -78,6 +95,8 @@ namespace py_dealii
         flags.print_date_and_time = false;
         output.set_flags(flags);
         output.build_patches(*this->mapping, subdivisions, output.curved_inner_cells);
+        for (const auto &postprocessor : postprocessors)
+          postprocessor->rethrow_failure();
       }
 
       void
@@ -173,6 +192,7 @@ namespace py_dealii
       std::shared_ptr<Layout> layout;
       std::shared_ptr<const Mapping> mapping;
       std::deque<dealii::Vector<double>> function_values;
+      std::vector<std::unique_ptr<Postprocessor>> postprocessors;
       detail::DataOutWithVtkArrays<dim, spacedim> output;
       detail::VtkCellData cell_values;
     };

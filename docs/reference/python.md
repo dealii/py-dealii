@@ -743,13 +743,47 @@ compact.write_vtu("solution.vtu")
 write_vtu("solution.vtu", solution=u)
 ```
 
+`add_data_vector`, the named fields in `DataOut`, and `write_vtu` also
+accept real scalar and spatial vector UFL expressions without a measure.
+An expression can infer the handler from a referenced `Function`. Attach
+a handler or register a Function first for expressions made only of
+coordinates, constants or literals. Expression coefficients must be scalar
+runtime Functions on the same current DoF handler. Mixed layouts, vector
+coefficients, tensor results, trial or test arguments, and symbolic fields
+or constants without runtime values raise an error.
+
+```python
+import ufl
+
+x = ufl.SpatialCoordinate(tria)
+k = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
+gradient = ufl.grad(u)
+flux = -k * gradient
+out = d.DataOut(solution=u, gradient=gradient, flux=flux)
+out.write_vtu("fields.vtu")
+```
+
+In the flux expression, `k` can also be a number, a `d.Constant` or a scalar
+`d.Function` on the same handler. DataOut uses the mapping to sample values
+and physical gradients at each cell's patch points and runs the expression
+kernel on that batch. The output is a sampled representation. A nonpolynomial
+expression or a material interface inside a cell may not be represented
+exactly by the visualization basis. Each cell retains its own samples at
+shared coordinates, so a gradient jump appears as distinct traces. Spatial
+vectors use physical component order and one named array each. VTU pads
+two-component vectors with a zero third component.
+
 `build_patches()` captures the current field values and mapped points.
-After `u.assign(...)` or an edit, call `build_patches()` again to update an
-explicitly built output. An output that has no explicit build samples current
-values on each write or conversion. Adding a field invalidates the previous
-build. Active field edits, incompatible handlers, and layouts invalidated by refinement,
-redistribution or renumbering raise an error. Create a fresh output with the
-current fields after a layout change.
+After a Function assignment, a Function edit or a Constant assignment, call
+`build_patches()` again to update an explicitly built output. An output that
+has no explicit build samples current values on each write or conversion.
+Both paths reuse the compiled expression kernels. Adding a field invalidates
+the previous build. Active field edits, foreign triangulations, incompatible
+handlers, and layouts invalidated by refinement, redistribution or
+renumbering raise an error. Create a fresh output with the current fields
+after a layout change.
+A failed kernel reports the field, cell and patch point. Failed sampling or
+writing preserves an existing destination file.
 
 The default geometry is `tria.get_default_mapping()`. Pass a compatible
 degree-one `mapping=` to `build_patches()` to override it, for example
@@ -771,13 +805,13 @@ after a successful write and close. File failures raise `OSError`. The
 writer works without PyVista or Python VTK. Open the file in ParaView or use
 `pyvista.read("solution.vtu")` with PyVista installed separately.
 
-`to_pyvista()` works on both the explicit and named-field forms. It returns an
-independent `pyvista.UnstructuredGrid` directly from the native patches without
-creating files. It preserves the VTU cell types, connectivity, Float32 mapped
-points and named `point_data` arrays. Samples at coincident coordinates keep their
-cell-local point IDs and values. The grid remains valid after field updates,
-mesh refinement or destruction of the output and source objects. It can be
-edited independently of the source.
+`to_pyvista()` supports Functions, expressions and CellData in both the explicit
+and named-field forms. It returns an independent `pyvista.UnstructuredGrid`
+directly from the native patches without creating files. It preserves the VTU
+cell types, connectivity, Float32 mapped points and named field arrays. Samples at
+coincident coordinates keep their cell-local point IDs and values. The grid
+remains valid after field updates, mesh refinement or destruction of the output
+and source objects. It can be edited independently of the source.
 
 ```python
 grid = compact.to_pyvista()
@@ -791,9 +825,10 @@ active field edit.
 
 ### Active-cell indicators
 
-Register a `CellData` field alongside a Function using the same triangulation
-and mesh generation. The Function supplies the DoF layout. A CellData field
-is a scalar in `cell_data` even when its size equals the number of DoFs.
+Register a `CellData` field alongside Functions and UFL expressions using the
+same triangulation and mesh generation. The point fields use the attached
+DoF layout. A CellData field is a scalar in `cell_data` even when its size
+equals the number of DoFs.
 Cell values use Float64 in both VTU and PyVista. Each value follows its active
 cell into the corresponding output cell, including on locally refined meshes.
 For Q2 with `MappingQ1`, two intervals along each reference axis give nine
@@ -811,7 +846,7 @@ import pyvista as pv
 # constraints.distribute(u)
 eta = d.CellData(tria, np.arange(tria.n_active_cells(), dtype=float))
 path = Path("solution-0.vtu")
-write_vtu(path, solution=u, error=eta)
+write_vtu(path, solution=u, gradient=gradient, error=eta)
 
 grid = pv.read(path)
 for row, cell in enumerate(tria.active_cells()):
@@ -821,11 +856,11 @@ grid.plot(scalars="solution", preference="point", show_edges=True)
 grid.plot(scalars="error", preference="cell", show_edges=True)
 ```
 
-The named-field form is `d.DataOut(solution=u, error=eta)`. For explicit
+The named-field form is `d.DataOut(solution=u, gradient=gradient, error=eta)`. For explicit
 registration, use `out = d.DataOut(solution=u)` followed by
 `out.add_data_vector(eta, "error")`.
 
-Output takes a snapshot of the supplied Function and CellData values. Call
+Output takes a snapshot of the supplied point and cell fields. Call
 `build_patches()` again to refresh an explicitly built snapshot. Write each
 cycle before adapting the mesh and construct a new CellData and DataOut
 after adaptation. In ParaView, open the grouped `solution-*.vtu` file series

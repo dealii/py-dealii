@@ -1,4 +1,4 @@
-"""Write finite element and active-cell fields with deal.II's native DataOut."""
+"""Write finite element, derived and active-cell fields with deal.II's DataOut."""
 
 import os
 import re
@@ -6,6 +6,11 @@ from numbers import Integral
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ufl import classes
+
+from dealii_ufl.forms import FormLoweringError
+
+from .binding.output import OutputExpression, bind_output_expression
 from .cell_data import CellData
 from .dimensions import _check_dimensions, _current_dimensions, _native_backend
 from .model.objects import DoFHandler, Function
@@ -15,7 +20,7 @@ _FIELD_NAME = re.compile(r"[A-Za-z0-9_]+")
 
 
 class DataOut:
-    """Collect Functions and CellData on one current mesh for output."""
+    """Collect Functions, pointwise UFL expressions and CellData on one mesh."""
 
     def __init__(self, **fields):
         self._pair = _current_dimensions()
@@ -44,32 +49,39 @@ class DataOut:
         self._layout = self._layout_stamp()
 
     def add_data_vector(self, field, name):
-        """Register a named Function or CellData for the next patch build."""
+        """Register a named Function, CellData or UFL expression without a measure."""
         if not isinstance(name, str) or not _FIELD_NAME.fullmatch(name):
             raise ValueError("DataOut field names must contain only ASCII letters, digits or _")
         if name in self._fields or name in self._cell_fields:
             raise ValueError(f"DataOut field name {name!r} is already registered")
-        if isinstance(field, CellData):
+        if self._handler is not None:
+            self._validate_layout()
+        if isinstance(field, Function):
+            _check_dimensions("DataOut.add_data_vector", field, expected=self._pair)
+            field._assembly_revision()
+            handler = field.function_space.dof_handler
+            if self._handler is not None and handler is not self._handler:
+                raise ValueError(f"DataOut field {name!r} belongs to a different DoF handler")
+        elif isinstance(field, CellData):
             _check_dimensions("DataOut.add_data_vector", field.triangulation, expected=self._pair)
             if self._handler is None:
-                # Cell fields can precede the Function that determines the layout.
+                # Cell fields can precede the point field that determines the layout.
                 len(field)
             else:
-                self._validate_layout()
                 field._handle.validate_for(self._handler.triangulation._handle)
             self._cell_fields[name] = field
             self._built = None
             return
-        if not isinstance(field, Function):
-            raise TypeError("DataOut expects a dealii Function or CellData")
-        _check_dimensions("DataOut.add_data_vector", field, expected=self._pair)
-        space = field.function_space
-        field._assembly_revision()
-        if self._handler is None:
-            self.attach_dof_handler(space.dof_handler)
-        self._validate_layout()
-        if space.dof_handler is not self._handler:
-            raise ValueError(f"DataOut field {name!r} belongs to a different DoF handler")
+        elif isinstance(field, classes.BaseForm):
+            raise FormLoweringError(f"DataOut field {name!r} must be a UFL expression without a measure")
+        elif isinstance(field, classes.Expr):
+            try:
+                field, handler = bind_output_expression(field, self._handler, self._pair)
+            except FormLoweringError as error:
+                raise FormLoweringError(f"DataOut field {name!r}: {error}") from error
+        else:
+            raise TypeError("DataOut expects a dealii Function, CellData or a pointwise UFL expression")
+        self.attach_dof_handler(handler)
         self._fields[name] = field
         self._built = None
 
@@ -80,13 +92,19 @@ class DataOut:
         if self._layout != self._layout_stamp():
             raise ValueError("DataOut has a stale DoF layout; create a new DataOut with current fields")
 
+    @staticmethod
+    def _operands(fields):
+        for name, field in fields:
+            for operand in field.operands if isinstance(field, OutputExpression) else (field,):
+                yield name, operand
+
     def build_patches(self, n_subdivisions=None, *, mapping=None):
         """Capture current values and geometry. Call again after updating fields."""
         self._built = self._build_patches(n_subdivisions, mapping)
 
     def _build_patches(self, n_subdivisions, mapping):
         if not self._fields:
-            raise ValueError("DataOut needs at least one Function")
+            raise ValueError("DataOut needs at least one Function or pointwise UFL expression")
         self._validate_layout()
         handler = self._handler
         if n_subdivisions is None:
@@ -106,15 +124,19 @@ class DataOut:
         # Recheck revisions after taking the copies, so all fields come from
         # a coherent snapshot even if a copy allows another thread to run.
         fields = tuple(self._fields.items())
-        snapshots = [field.snapshot() for _, field in fields]
-        for (name, field), (revision, _) in zip(fields, snapshots):
-            if field._assembly_revision() != revision:
+        operands = {id(operand): (name, operand) for name, operand in self._operands(fields)}
+        snapshots = {key: operand.snapshot() for key, (_, operand) in operands.items()}
+        native_fields = [
+            (name, field.native_data(snapshots) if isinstance(field, OutputExpression)
+             else snapshots[id(field)][1])
+            for name, field in fields
+        ]
+        for key, (name, operand) in operands.items():
+            if operand._assembly_revision() != snapshots[key][0]:
                 raise RuntimeError(f"DataOut field {name!r} changed during sampling; retry the build")
         self._validate_layout()
         patches = backend._build_data_out_patches(
-            handler._handle, mapping,
-            [(name, values) for (name, _), (_, values) in zip(fields, snapshots)],
-            int(n_subdivisions),
+            handler._handle, mapping, native_fields, int(n_subdivisions),
         )
         if self._cell_fields:
             patches._set_cell_fields(
@@ -126,8 +148,8 @@ class DataOut:
         if self._built is None:
             return self._build_patches(None, None)
         self._validate_layout()
-        for field in self._fields.values():
-            field._assembly_revision()
+        for _, operand in self._operands(self._fields.items()):
+            operand._assembly_revision()
         return self._built
 
     def write_vtu(self, path):
@@ -160,5 +182,5 @@ class DataOut:
 
 
 def write_vtu(path, **fields):
-    """Write named Functions and CellData on a single current mesh to a VTU file."""
+    """Write named Functions, pointwise expressions and CellData on one mesh."""
     DataOut(**fields).write_vtu(path)

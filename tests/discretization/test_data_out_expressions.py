@@ -1,0 +1,301 @@
+"""Verify pointwise expression samples in native VTU and PyVista output."""
+
+import numpy as np
+import pytest
+import ufl
+
+import dealii as d
+from dealii.binding import output
+
+from test_data_out import (
+    check_entry_points,
+    check_pyvista_grid,
+    check_topology,
+    make_mesh,
+    pyvista,
+    read_vtu,
+)
+
+
+# VTU stores samples and points in Float32.
+ATOL = 2e-6
+
+
+@pytest.fixture(autouse=True)
+def isolate_kernels(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+
+@pytest.mark.parametrize("triangle", [False, True])
+def test_quadratic_patch_fields_match_cell_local_fe_values(tmp_path, triangle):
+    tria = make_mesh(triangle, 2)
+    space = d.FunctionSpace(tria, "Lagrange", 2)
+    dh = space.dof_handler
+    d.DoFRenumbering.Cuthill_McKee(dh)
+    space = d.FunctionSpace(tria, dh.finite_element, dh)
+    x, y = d.DoFTools.map_dofs_to_support_points(dh).T
+    u = d.Function(space).assign(x**2 + x*y/2 + 2*y + abs(x - .5))
+    k = d.Function(space).assign(1 + x + y**2)
+    c = d.Constant(tria, 2.0)
+    X = ufl.SpatialCoordinate(tria)
+    conductivity = ufl.conditional(ufl.lt(ufl.dot(X, X), .3), 4.0, 1.0)
+    grad = ufl.grad(u)
+    fields = {
+        "solution": u,
+        "gradient": grad,
+        "flux": -k*grad,
+        "combined_gradient": grad + 2*ufl.grad(k),
+        "constant_flux": -c*grad,
+        "numeric_flux": -3*grad,
+        "piecewise_flux": -conductivity*grad,
+        "scalar": u + 2*k + X[1],
+    }
+    mapping = tria.get_default_mapping()
+    path = check_entry_points(tmp_path, space, fields, mapping=mapping)
+    points, cells, values = read_vtu(path)
+    assert values.keys() == fields.keys()
+    np.testing.assert_array_equal(values["gradient"][:, 2], 0.0)
+    for name in ("flux", "combined_gradient", "constant_flux", "numeric_flux", "piecewise_flux"):
+        np.testing.assert_array_equal(values[name][:, 2], 0.0)
+
+    fe = d.FEValues(space, d.QGauss(2), mapping=mapping)
+    topology = check_topology(tria, triangle, 2, points, cells)
+    traces = {}
+    for cell, (indices, vertices) in zip(space.active_cells(), topology, strict=True):
+        x, y = points[indices, :2].T
+        side = -1 if vertices[:, 0].mean() < .5 else 1
+        analytic_grad = np.column_stack((2*x + y/2 + side, x/2 + 2))
+        analytic_k = 1 + x + y**2
+        analytic_grad_k = np.column_stack((np.ones_like(y), 2*y))
+        analytic_u = x**2 + x*y/2 + 2*y + abs(x - .5)
+
+        # Compare with native FEValues on this cell. The gradients are affine
+        # under this fixture's affine mappings, so recover them at patch points
+        # from a separate Gauss rule without sharing DataOut's evaluation rule.
+        fe.reinit(cell)
+        gauss_points = fe.quadrature_points
+        basis = np.column_stack((np.ones(len(gauss_points)), gauss_points))
+        fit = np.linalg.lstsq(basis, fe.get_function_gradients(u), rcond=None)[0]
+        direct_gradient = np.column_stack((np.ones(len(x)), x, y)) @ fit
+        np.testing.assert_allclose(direct_gradient, analytic_grad, atol=2e-13, rtol=0)
+
+        for name, expected in {
+            "gradient": direct_gradient,
+            "flux": -analytic_k[:, None]*analytic_grad,
+            "combined_gradient": analytic_grad + 2*analytic_grad_k,
+            "constant_flux": -2*analytic_grad,
+            "numeric_flux": -3*analytic_grad,
+            "piecewise_flux": -np.where(x*x + y*y < .3, 4, 1)[:, None]*analytic_grad,
+        }.items():
+            np.testing.assert_allclose(values[name][indices, :2], expected, atol=ATOL, rtol=0)
+        np.testing.assert_allclose(
+            values["scalar"][indices], analytic_u + 2*analytic_k + y, atol=ATOL, rtol=0
+        )
+        for point, gradient in zip(points[indices], values["gradient"][indices]):
+            if point[0] == .5:
+                traces.setdefault(tuple(point), set()).add(gradient[0])
+
+    assert len(traces) == 3
+    for coincident in traces.values():
+        assert len(coincident) == 2
+        assert max(coincident) - min(coincident) == 2
+
+
+@pytest.mark.parametrize("triangle", [False, True])
+def test_pyvista_preserves_quadratic_expression_and_cell_fields(tmp_path, pyvista, triangle):
+    tria = make_mesh(triangle, 2)
+    space = d.FunctionSpace(tria, "Lagrange", 2)
+    x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
+    u = d.Function(space).assign(x**2 + x + abs(x - .5) + 2*y)
+    gradient = ufl.grad(u)
+    sentinels = 2.0**30 + np.arange(tria.n_active_cells()) / 8
+    error = d.CellData(tria, sentinels)
+    out = d.DataOut(error=error, solution=u, gradient=gradient, flux=-2*gradient)
+    out.add_data_vector(u*u, "energy")
+    out.build_patches()
+    path = tmp_path / "fields.vtu"
+    out.write_vtu(path)
+    grid = out.to_pyvista()
+    reference = pyvista.read(path)
+    check_pyvista_grid(grid, reference)
+    d.write_vtu(path, error=error, gradient=gradient, solution=u, flux=-2*gradient, energy=u*u)
+    check_pyvista_grid(grid, pyvista.read(path))
+
+    assert set(grid.point_data) == {"solution", "gradient", "flux", "energy"}
+    assert set(grid.cell_data) == {"error"}
+    assert grid.n_cells == tria.n_active_cells()
+    expected_error = sentinels[[cell.active_cell_index for cell in tria.active_cells()]]
+    assert grid.cell_data["error"].dtype == np.float64
+    np.testing.assert_array_equal(grid.cell_data["error"], expected_error)
+
+    cell_type = (pyvista.CellType.LAGRANGE_TRIANGLE if triangle
+                 else pyvista.CellType.LAGRANGE_QUADRILATERAL)
+    np.testing.assert_array_equal(grid.celltypes, cell_type)
+    np.testing.assert_array_equal(np.diff(grid.offset), 6 if triangle else 9)
+    np.testing.assert_array_equal(np.sort(grid.cell_connectivity), np.arange(grid.n_points))
+    for y in (0., .5, 1.):
+        interface = np.all(grid.points == [.5, y, 0.], axis=1)
+        traces = grid.point_data["gradient"][interface]
+        np.testing.assert_array_equal(np.unique(traces[:, 0]), [1., 3.])
+        np.testing.assert_array_equal(traces[:, 1], 2.)
+        np.testing.assert_array_equal(traces[:, 2], 0.)
+    np.testing.assert_allclose(grid.point_data["energy"], grid.point_data["solution"]**2,
+                               atol=ATOL, rtol=0)
+
+    u.assign(np.zeros(space.n_dofs))
+    error[0] = -1
+    np.testing.assert_array_equal(out.to_pyvista().cell_data["error"], expected_error)
+    out.build_patches()
+    rebuilt = out.to_pyvista()
+    np.testing.assert_array_equal(rebuilt.point_data["flux"], 0.)
+    np.testing.assert_array_equal(
+        rebuilt.cell_data["error"], [error[cell] for cell in tria.active_cells()]
+    )
+    del out, u, gradient, error, space, tria
+    check_pyvista_grid(grid, reference)
+
+
+def test_mapped_quadrilaterals_use_physical_coordinates_and_gradients(tmp_path):
+    tria = d.Triangulation()
+    d.GridGenerator.hyper_ball(tria)
+    space = d.FunctionSpace(tria, "Q", 2)
+    mapping = d.MappingQ1()
+    support = d.DoFTools.map_dofs_to_support_points(space.dof_handler, mapping=mapping)
+    x, y = support.T
+    u = d.Function(space).assign(2*x - 3*y)
+    k = d.Function(space).assign(4 + x + 2*y)
+    X = ufl.SpatialCoordinate(tria)
+    out = d.DataOut(flux=-k*ufl.grad(u), coordinates=2*X[0] - X[1])
+    out.build_patches(n_subdivisions=2, mapping=mapping)
+    path = tmp_path / "mapped.vtu"
+    out.write_vtu(path)
+    points, _, fields = read_vtu(path)
+    x, y = points[:, :2].T
+    np.testing.assert_allclose(
+        fields["flux"], -(4 + x + 2*y)[:, None]*[2, -3, 0], atol=ATOL, rtol=0
+    )
+    np.testing.assert_allclose(fields["coordinates"], 2*x - y, atol=ATOL, rtol=0)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_rebuild_uses_fresh_fields_and_constants_with_same_kernel(tmp_path, monkeypatch, explicit):
+    tria = make_mesh(False, 2)
+    space = d.FunctionSpace(tria, "Q", 2)
+    x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
+    u = d.Function(space).assign(x)
+    k = d.Function(space).assign(1 + y)
+    material = d.Constant(tria, 2)
+    flux = material*k*ufl.grad(u)
+    compilations = []
+    compile_kernel = output.compile_kernel
+
+    def compile_once(*args, **kwargs):
+        kernel = compile_kernel(*args, **kwargs)
+        compilations.append(kernel.path)
+        return kernel
+
+    monkeypatch.setattr(output, "compile_kernel", compile_once)
+    if explicit:
+        out = d.DataOut()
+        out.attach_dof_handler(space.dof_handler)
+        out.add_data_vector(flux, "flux")
+        out.build_patches()
+    else:
+        out = d.DataOut(flux=flux)
+    path = tmp_path / "fresh.vtu"
+    out.write_vtu(path)
+    points, _, fields = read_vtu(path)
+    y = points[:, 1]
+    np.testing.assert_allclose(fields["flux"], (2*(1 + y))[:, None]*[1, 0, 0], atol=ATOL, rtol=0)
+
+    x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
+    u.assign(3*y)
+    k.assign(2 - x)
+    material.assign(4)
+    if explicit:
+        out.write_vtu(path)
+        np.testing.assert_array_equal(read_vtu(path)[2]["flux"], fields["flux"])
+        out.build_patches()
+    out.write_vtu(path)
+    points, _, fields = read_vtu(path)
+    np.testing.assert_allclose(
+        fields["flux"], (12*(2 - points[:, 0]))[:, None]*[0, 1, 0], atol=ATOL, rtol=0
+    )
+    assert len(compilations) == 1
+
+
+def test_domain_free_literal_and_coordinate_output_on_attached_layout(tmp_path):
+    tria = make_mesh(False, 1)
+    space = d.FunctionSpace(tria, "Q", 1)
+    out = d.DataOut()
+    out.attach_dof_handler(space.dof_handler)
+    out.add_data_vector(ufl.as_ufl(3), "literal")
+    out.add_data_vector(ufl.SpatialCoordinate(tria)[0], "x")
+    path = tmp_path / "expressions.vtu"
+    out.write_vtu(path)
+    points, _, fields = read_vtu(path)
+    np.testing.assert_array_equal(fields["literal"], 3)
+    np.testing.assert_array_equal(fields["x"], points[:, 0])
+
+
+def test_expression_validation_and_atomic_failure(tmp_path):
+    tria = make_mesh(False, 1)
+    space = d.FunctionSpace(tria, "Q", 2)
+    u = d.Function(space)
+    k = d.Function(space)
+    out = d.DataOut(solution=u)
+    foreign = d.Function(d.FunctionSpace(make_mesh(False, 1), "Q", 2))
+    mixed = d.Function(d.FunctionSpace(tria, "Q", 2))
+    vector = d.Function(d.VectorFunctionSpace(tria, "Q", 2))
+    with pytest.raises(ValueError, match="different triangulation"):
+        out.add_data_vector(ufl.grad(foreign), "foreign")
+    with pytest.raises(ValueError, match="share one DoF handler"):
+        out.add_data_vector(mixed*ufl.grad(u), "mixed")
+    with pytest.raises(ValueError, match="scalar Function"):
+        d.DataOut(vector_component=vector[0])
+    with pytest.raises(ValueError, match="Unbound coefficient"):
+        out.add_data_vector(ufl.grad(ufl.Coefficient(space)), "unbound")
+    with pytest.raises(ValueError, match="Unbound constant"):
+        out.add_data_vector(ufl.Constant(tria), "unbound")
+    with pytest.raises(ValueError, match="trial or test"):
+        out.add_data_vector(ufl.grad(ufl.TrialFunction(space)), "trial")
+    with pytest.raises(ValueError, match="without a measure"):
+        out.add_data_vector(u*ufl.dx, "form")
+    with pytest.raises(ValueError, match="scalar or a vector with 2 physical components"):
+        out.add_data_vector(ufl.outer(ufl.grad(u), ufl.grad(u)), "tensor")
+    path = tmp_path / "protected.vtu"
+    out.add_data_vector(ufl.ln(k), "material")
+    k.assign(np.ones(space.n_dofs))
+    out.write_vtu(path)
+    original = path.read_bytes()
+    with k.edit():
+        with pytest.raises(RuntimeError, match="being edited"):
+            out.write_vtu(path)
+    x = d.DoFTools.map_dofs_to_support_points(space.dof_handler)[:, 0]
+    k.assign((x - .5)**2)
+    with pytest.raises(RuntimeError, match=r"DataOut field 'material', cell .+, patch point 1"):
+        out.write_vtu(path)
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob(".py-dealii-vtu-*"))
+
+
+def test_explicit_expression_checks_editing_and_stale_layout(tmp_path):
+    tria = make_mesh(True, 2)
+    space = d.FunctionSpace(tria, "P", 2)
+    u = d.Function(space)
+    out = d.DataOut(gradient=ufl.grad(u))
+    out.build_patches()
+    path = tmp_path / "stale.vtu"
+    with u.edit():
+        with pytest.raises(RuntimeError, match="being edited"):
+            out.write_vtu(path)
+        with pytest.raises(RuntimeError, match="being edited"):
+            out.build_patches()
+    d.DoFRenumbering.Cuthill_McKee(space.dof_handler)
+    with pytest.raises(ValueError, match="stale"):
+        out.write_vtu(path)
+    with pytest.raises(ValueError, match="stale"):
+        out.build_patches()
+    with pytest.raises(ValueError, match="stale"):
+        d.DataOut(gradient=ufl.grad(u))
+    assert not path.exists()
