@@ -8,6 +8,7 @@
 #include "action/matrix_free_action.h"
 #include "assembly/boundary_values_bindings.h"
 #include "assembly/scalar_assembly.h"
+#include "assembly/sparse_matrix_bindings.h"
 #include "assembly/system_constraints.h"
 #include "discretization/native_types.h"
 #include "linear/serial_system.h"
@@ -472,7 +473,7 @@ namespace py_dealii::detail
                const SystemConstraints &constraints,
                const linear::SerialSolveOptions &options)
     {
-      matrix.validate();
+      matrix.validate_layout(*constraints.layout);
       constraints.validate();
       if (constraints.size != matrix.entries.m())
         throw std::invalid_argument("the constraints and matrix sizes differ");
@@ -545,9 +546,19 @@ namespace py_dealii::detail
                     "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
                     "constants"_a = std::vector<double>{},
                     "coefficients"_a = std::vector<std::vector<double>>{});
-      nb::class_<SparseOperator>(module, "SparseMatrix")
+      auto matrix_type = nb::class_<SparseOperator>(module, "SparseMatrix");
+      if constexpr (dim == 2 && spacedim == 2)
+        matrix_type.def(nb::new_([](const CompressedPattern &pattern) {
+          auto snapshot = pattern.snapshot();
+          return std::make_unique<SparseOperator>(std::move(snapshot.entries),
+                                                  std::move(snapshot.layout),
+                                                  snapshot.generation);
+        }), "pattern"_a);
+      bind_sparse_matrix_writes(matrix_type);
+      matrix_type
         .def_prop_ro("dim", [](const SparseOperator &) { return dim; })
         .def_prop_ro("spacedim", [](const SparseOperator &) { return spacedim; })
+        .def("_validate_layout", &SparseOperator::validate_layout, "layout"_a)
         .def_prop_ro("shape", [](const SparseOperator &matrix) {
           matrix.validate();
           return std::make_tuple(matrix.entries.m(), matrix.entries.n());

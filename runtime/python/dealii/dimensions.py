@@ -19,6 +19,7 @@ _NATIVE_EXPORTS = {
     "Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
     "TriangulationCell", "TriangulationFace", "DoFCell",
     "DynamicSparsityPattern", "SparsityPattern",
+    "SparseMatrix",
 }
 
 _SHARED_EXPORTS = {

@@ -699,6 +699,46 @@ for cell in V.active_cells():
     builder.add(cell, A, b)
 ```
 
+## Entrywise sparse matrix assembly
+
+```text wrap
+d.SparseMatrix(pattern)
+```
+
+In the serial 2D runtime, construct a zero-initialized matrix from a
+[compressed sparsity pattern](#dof-sparsity-patterns). This is the matrix
+type returned by UFL assembly and `SystemAssembler`. Use `A.shape`,
+`A.el(i, j)` and `A.vmult(values)` to read or apply it. The matrix owns
+its structure, so replacing or deleting the input pattern leaves existing
+matrices usable. A matrix from DoFTools remembers the handler and the DoF
+layout generation. Rebuild it after refinement, redistribution or renumbering.
+
+Use `A.add(i, j, value)` for one entry, or pass one-dimensional NumPy
+arrays of row and column indices and a real two-dimensional block.
+The block shape must match the two index counts. Strided arrays are
+accepted. All supplied entries must exist in the sparsity pattern, including
+entries with a zero increment. Invalid indices, nonfinite values or a
+failed addition leave the matrix unchanged. Repeated indices accumulate
+in row-then-column order.
+
+```python
+sp = d.DoFTools.make_sparsity_pattern(V.dof_handler)
+A = d.SparseMatrix(sp)
+b = np.zeros(V.n_dofs)
+for cell in V.active_cells():
+    ids = cell.dof_indices
+    Ke, be = local.assemble(cell)
+    A.add(ids, ids, Ke)
+    b[ids] += be
+```
+
+`b[ids] += be` assumes distinct indices within one update. Use
+`np.add.at(b, ids, be)` when the index array contains repeats. The raw
+matrix path leaves boundary elimination and lifting to the caller. To solve
+an already treated system with `d.solve(d.AssembledSystem(A, b, constraints), u)`,
+use matching current layouts for the matrix, the prepared constraints and
+the solution field.
+
 ## Solves and reports
 
 ```text wrap

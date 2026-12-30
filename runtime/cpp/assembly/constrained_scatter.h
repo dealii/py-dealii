@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace py_dealii::assembly
@@ -22,7 +23,19 @@ namespace py_dealii::assembly
     const std::uint64_t generation;
 
     // The sparsity pattern must outlive the matrix that references it.
-    dealii::SparsityPattern sparsity;
+    const std::shared_ptr<const dealii::SparsityPattern> sparsity;
+
+    static std::shared_ptr<const dealii::SparsityPattern>
+    constrained_sparsity(const Layout &layout,
+                         const dealii::AffineConstraints<double> &constraints)
+    {
+      const auto &dofs = layout.native();
+      dealii::DynamicSparsityPattern pattern(dofs.n_dofs(), dofs.n_dofs());
+      dealii::DoFTools::make_sparsity_pattern(dofs, pattern, constraints, false);
+      auto result = std::make_shared<dealii::SparsityPattern>();
+      result->copy_from(pattern);
+      return result;
+    }
 
   public:
     dealii::SparseMatrix<double> entries;
@@ -31,19 +44,34 @@ namespace py_dealii::assembly
                    const dealii::AffineConstraints<double> &constraints)
       : layout(source_layout)
       , generation(source_layout->layout_generation())
-    {
-      const auto &dofs = layout->native();
-      dealii::DynamicSparsityPattern pattern(dofs.n_dofs(), dofs.n_dofs());
-      dealii::DoFTools::make_sparsity_pattern(dofs, pattern, constraints, false);
-      sparsity.copy_from(pattern);
-      entries.reinit(sparsity);
-    }
+      , sparsity(constrained_sparsity(*layout, constraints))
+      , entries(*sparsity)
+    {}
+
+    SparseOperator(std::shared_ptr<const dealii::SparsityPattern> structure,
+                   std::shared_ptr<Layout> source_layout,
+                   const std::uint64_t source_generation)
+      : layout(std::move(source_layout))
+      , generation(source_generation)
+      , sparsity(std::move(structure))
+      , entries(*sparsity)
+    {}
 
     void validate() const
     {
-      layout->native();
-      if (layout->layout_generation() != generation)
-        throw std::invalid_argument("the matrix refers to a stale DoF layout");
+      if (layout)
+        {
+          layout->native();
+          if (layout->layout_generation() != generation)
+            throw std::invalid_argument("the matrix refers to a stale DoF layout");
+        }
+    }
+
+    void validate_layout(const Layout &expected) const
+    {
+      validate();
+      if (layout.get() != &expected)
+        throw std::invalid_argument("the matrix must use the same DoF handler");
     }
   };
 
