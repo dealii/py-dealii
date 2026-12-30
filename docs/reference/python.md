@@ -452,6 +452,42 @@ the same value. Hanging-node relations take precedence over direct values at
 dependent DoFs. After a mesh change, DoF redistribution or DoF renumbering,
 rebuild the space and its conditions before preparing constraints again.
 
+## Local UFL assembly
+
+```text wrap
+d.LocalAssembler(form, L=None, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+d.LocalAssembler.assemble(self, cell)
+```
+
+`LocalAssembler` uses the same mapping and quadrature rules as raw assembly.
+With a single form, rank zero returns a float, rank one a vector and rank two
+a matrix. With a bilinear form and a linear form, it returns `(A, b)` using one
+common quadrature. Arrays are independent, writable NumPy buffers in native
+cell DoF order. Matrix rows are test DoFs and columns are trial DoFs. Pass an
+active cell from the forms' DoF handler. A functional with no discrete fields
+also accepts an active geometric cell on the same triangulation.
+
+Construct the assembler once per set of forms and layout. Each call observes
+committed field and constant revisions and refreshes the numerical snapshot
+when a revision changes. The two forms of a pair use one coherent snapshot
+per cell. To use one set of values for a full pass, finish edits before
+starting the cell loop. Open field edits and changes during snapshot capture
+raise an error. Recreate the spaces, forms and assembler after refinement
+or DoF redistribution.
+
+Add a custom element term to the raw arrays before passing them to
+constrained scatter. With a `SystemAssembler` named `builder`, you can add
+a precomputed element load `extra_load(cell)` in native DoF order.
+
+```python
+local = d.LocalAssembler(a, L, quadrature=d.QGauss(3))
+for cell in V.active_cells():
+    A, b = local.assemble(cell)
+    if cell.material_id == 1:
+        b += extra_load(cell)
+    builder.add(cell, A, b)
+```
+
 ## Solves and reports
 
 ```text wrap

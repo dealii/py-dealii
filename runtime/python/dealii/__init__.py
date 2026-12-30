@@ -8,6 +8,7 @@ from .dof_tools import DoFTools
 from .fe_values import FEValues, _UPDATE_FLAGS
 from .grid_out import GridOut
 from .linear import LinearSolveError, solve
+from .local_assembly import LocalAssembler
 from .nonlinear import SolveReport
 from .system_assembler import SystemAssembler
 from .model import (
@@ -31,6 +32,7 @@ __all__ = [
     "GridGenerator",
     "GridOut",
     "LinearSolveError",
+    "LocalAssembler",
     "QGauss",
     "SolveReport",
     "SystemAssembler",

@@ -405,6 +405,14 @@ class Function(ufl.Coefficient):
                 raise RuntimeError("The coefficient is being edited")
             return self._generation, self._values.copy()
 
+    def _assembly_revision(self):
+        """Check that the field is readable and return its revision without copying."""
+        with self._lock:
+            self.function_space.validate_layout()
+            if self._editing:
+                raise RuntimeError("The coefficient is being edited")
+            return self._generation
+
     def _gather_dof_values(self, native_handler, indices):
         """Read only the requested DoFs under the field's edit lock."""
         with self._lock:
@@ -480,6 +488,10 @@ class Constant(ufl.Constant):
         """Return the revision and an independent copy of the current values."""
         with self._lock:
             return self._generation, self._value.copy()
+
+    def _assembly_revision(self):
+        with self._lock:
+            return self._generation
 
     def assign(self, value):
         array = _real_array(value)
