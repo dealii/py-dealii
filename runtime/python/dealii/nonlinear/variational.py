@@ -45,7 +45,7 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=Non
         for form in (residual, J)
     )
     assembly._require_cell_integrals("nonlinear solve", bound_r, bound_j)
-    rule = assembly.QGauss(assembly._quadrature_size((bound_r, bound_j), space, quadrature))
+    rule = assembly._common_cell_quadrature((bound_r, bound_j), space, quadrature)
     options = dict(quadrature=rule, mapping=mapping)
     constraints = assembly.prepare_constraints(space, bcs, mapping=mapping)
     homogeneous = constraints.homogeneous()

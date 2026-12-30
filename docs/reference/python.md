@@ -1594,6 +1594,9 @@ d.Quadrature(points, weights)
 d.DirichletBC(space, value, boundary)
 d.assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 d.assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+dealii.assembly.assemble_residual(form, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+dealii.assembly.assemble_tangent(form, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+dealii.assembly.assemble_nonlinear_system(tangent, residual, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 d.SystemAssembler(space, bcs=(), *, mapping=None)
 builder.add(cell, matrix, rhs)
 builder.finalize()
@@ -1639,11 +1642,10 @@ weights and leave the physical measure to the integration operation.
 An explicit base for `QIterated` must have shape `(n, 1)`, points on
 `[0, 1]` and weights summing to one within `1e-13`. If both endpoints
 are present, each must appear once so deal.II can combine their weights.
-The [cell](#cell-evaluation) and [facet evaluators](#face-and-subface-evaluation)
-resolve these prescriptions using the
+The [cell](#cell-evaluation) and [facet evaluators](#face-and-subface-evaluation),
+UFL assembly and form-based solves use the
 [internal quadrature resolver](../contracts.md#quadrature-resolver).
-The assembly and Kelly error-estimation entry points currently accept
-`QGauss` and their existing automatic choices.
+The [Kelly estimator](#kelly-error-indicators) accepts `QGauss`.
 
 Pass `mapping=` to choose a degree-one map compatible with the
 triangulation's reference cell. The defaults are Q1 on quadrilaterals and
@@ -1681,8 +1683,27 @@ system = d.assemble_system(a, L, bcs=[bc], quadrature=rule)
 report = d.solve(a == L, u, bcs=[bc], quadrature=rule)
 ```
 
-With `quadrature=d.QGauss(n)`, each rule resolves on its integration
-entity. Under automatic selection, the volume terms in a system share a
+With an explicit prescription, every integral in the form or form pair
+uses that prescription. Named and iterated rules resolve on each
+integration entity, subject to their reference-cell compatibility.
+`Quadrature(points, weights)` must have the integration dimension of
+every integral. A mixed `dx`/`ds` form or pair requires a named or
+iterated rule compatible with both entities. Assembly uses the supplied
+points and weights in order, even when the rule underintegrates the form.
+The following compares UFL and FEValues mass tensors on a single unit
+square with a Q1 space `V`.
+
+```python
+rule = d.Quadrature([[0.75, 0.2], [0.1, 0.6]], [0.7, 0.3])
+cell = next(iter(V.active_cells()))
+fv = d.FEValues(V, rule)
+fv.reinit(cell)
+mass = ufl.TrialFunction(V) * ufl.TestFunction(V) * ufl.dx
+local_mass = d.LocalAssembler(mass, quadrature=rule).cell(cell)
+np.testing.assert_allclose(local_mass, fv.shape_values.T @ (fv.JxW[:, None] * fv.shape_values))
+```
+
+Under automatic selection, the volume terms in a system share a
 rule and each exterior group selects its own order. A group's
 `quadrature_degree` metadata takes precedence. Otherwise selection uses a
 polynomial degree bound on affine cells with a fallback of the highest
@@ -1796,11 +1817,9 @@ also accepts an active geometric cell on the same triangulation.
 
 Automatic volume quadrature follows raw assembly and uses a common rule
 for both forms of a pair. Exterior groups choose automatic rules separately,
-including any `quadrature_degree` metadata. An explicit `QGauss(n)` applies
-to every group and resolves on the reference cell or reference face as
-appropriate. Other quadrature prescriptions must support each integration
-entity they are used on. For instance, an explicit point array for an edge
-must have one reference coordinate per point.
+including any `quadrature_degree` metadata. To integrate an edge-only form
+with custom points, pass one reference coordinate per point and call
+`face(cell, face_no)`.
 
 Construct the assembler once per set of forms and layout. Each call observes
 committed field and constant revisions and refreshes the numerical snapshot
@@ -1944,8 +1963,9 @@ Pass a bilinear form equal to a linear form for a linear solve, or
 assembly. For a system from `assemble_system` or `builder.finalize()`, pass
 `d.solve(system, u)` with a current solution field on the same DoF layout.
 For a UFL equation, pass boundary conditions as the third positional argument or with `bcs=`.
-Choose `mapping`, quadrature and boundary conditions during assembly. The nonlinear path accepts a tangent
-`J` or differentiates the residual with UFL. Newton keywords include
+Choose `mapping`, quadrature and boundary conditions during assembly. The nonlinear path
+uses a common cell rule for all residual and tangent evaluations, including line-search
+trials. It accepts a tangent `J` or differentiates the residual with UFL. Newton keywords include
 `atol`, `rtol`, `max_iterations` and `max_backtracks`. The user field
 updates after successful solves and carries the last accepted iterate on
 numerical Newton failure. The [hyperelastic example](../tutorials/hyperelastic.md)
@@ -2053,9 +2073,9 @@ d.apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadratu
 `Function` increment without constructing a global matrix. Both paths support
 serial scalar P1/P2 triangle cell forms and scalar or one- or two-component
 Q1/Q2 quadrilateral cell forms. For triangles, `QGauss(n)` resolves to the
-native simplex rule of order `n`. Triangle MatrixFree supports orders 1
-through 4. Select `method="fe_values"` when an explicit or automatic rule
-requires a higher order. Both paths use the selected map. Use the default
+native simplex rule of order `n`. MatrixFree accepts `QGauss`, with orders 1
+through 4 on triangles. The FEValues path accepts other compatible
+prescriptions and higher simplex Gauss orders. Both paths use the selected map. Use the default
 `method="matrix_free"` for deal.II MatrixFree evaluation or
 `method="fe_values"` for a directly integrated directional residual. Both
 use homogeneous constraints for the increment, including when the supplied

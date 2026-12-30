@@ -17,7 +17,9 @@ class LocalAssembler:
     committed Function and Constant revisions. Unchanged inputs share a
     snapshot across calls, and a pair shares one coherent set of revisions
     per call. Keep inputs fixed across the loop to use the same coefficients
-    on all entities.
+    on all entities. A supplied prescription must fit every integration
+    entity in the form or pair. Custom point arrays for 2D cells and edges
+    require two and one reference coordinates, respectively.
     """
 
     def __init__(self, form, L=None, *, mapping=None, quadrature=None,

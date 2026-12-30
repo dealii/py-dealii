@@ -21,7 +21,7 @@ from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
 from .model import Function, FunctionSpace
 from .model.objects import _Domain, _native
-from .quadrature import QGauss, _native_quadrature
+from .quadrature import QGauss, Quadrature, _native_quadrature
 from .spatial_function import _SpatialFunction, _is_spatial_callback
 
 
@@ -118,24 +118,49 @@ def _require_cell_integrals(operation, *forms):
         raise NotImplementedError(f"{operation} does not support exterior integrals (ds)")
 
 
-def _check_gauss(quadrature):
-    if quadrature is not None and not isinstance(quadrature, QGauss):
-        raise TypeError("Expected a QGauss rule")
-
-
-def _quadrature_size(forms, reference_space, quadrature):
-    _check_gauss(quadrature)
+def _common_cell_quadrature(forms, reference_space, quadrature):
+    """Keep the supplied prescription, or choose the same Gauss rule for a pair."""
     if quadrature is not None:
-        return quadrature.n
+        return quadrature
 
     affine = reference_space.triangulation._handle.has_affine_cells()
 
-    return max(
+    return QGauss(max(
         _group_quadrature_order(
             form.lowered.pointwise, form.lowered.coefficients, reference_space, affine,
         )
         for form in forms
-    )
+    ))
+
+
+def _native_assembly_rule(forms, space, quadrature):
+    if isinstance(quadrature, Quadrature):
+        cell_dim = space.triangulation.dim
+        dimensions = {
+            cell_dim if group.pointwise.integral_type == "cell" else cell_dim - 1
+            for form in forms for group in form.lowered.groups
+        }
+        if len(dimensions) > 1:
+            raise ValueError(
+                f"Mixed dx/ds requires integration dimensions {cell_dim} (dx) and "
+                f"{cell_dim - 1} (ds). Use a compatible named or iterated rule."
+            )
+        dimension, = dimensions
+        if quadrature.integration_dimension != dimension:
+            measure = "dx" if dimension == cell_dim else "ds"
+            raise ValueError(
+                f"Explicit quadrature for {measure} requires integration dimension "
+                f"{dimension}, got {quadrature.integration_dimension}"
+            )
+    try:
+        return _native_quadrature(quadrature)
+    except TypeError as error:
+        raise TypeError("Expected a quadrature prescription such as QGauss") from error
+
+
+def _cell_assembly_rule(forms, space, quadrature):
+    rule = _common_cell_quadrature(forms, space, quadrature)
+    return rule.n if isinstance(rule, QGauss) else _native_assembly_rule(forms, space, rule)
 
 
 def _group_quadrature_order(pointwise, coefficients, reference_space, affine):
@@ -279,10 +304,7 @@ def _native_kernel(prepared, *, component_aware=False):
 def _integration_rules(forms, space, quadrature):
     """Choose one volume rule for the pair and resolve exterior rules per group."""
     if quadrature is not None:
-        try:
-            native_rule = _native_quadrature(quadrature)
-        except TypeError as error:
-            raise TypeError("Expected a quadrature prescription such as QGauss") from error
+        native_rule = _native_assembly_rule(forms, space, quadrature)
         return tuple(tuple(native_rule for _ in form.lowered.groups) for form in forms)
 
     affine = space.triangulation._handle.has_affine_cells()
@@ -330,8 +352,9 @@ def _native_integral_batches(prepared, rules_by_form, space):
 def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
     """Assemble a raw functional, vector or matrix with the selected mapping.
 
-    Serial 2D scalar forms can include ds and ds(id). QGauss(n) applies to
-    both cells and faces. Automatic exterior rules are chosen per group,
+    Serial 2D scalar forms can include ds and ds(id). Named rules resolve per
+    integration entity. Explicit points must match the integration dimension.
+    Automatic exterior rules are chosen per group,
     using metadata, polynomial bounds or the highest element degree plus two.
     """
     _check_dimensions("assemble", form, mapping)
@@ -345,7 +368,6 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
             raise NotImplementedError(
                 "assemble for this dimension pair does not support exterior integrals (ds)",
             )
-        _check_gauss(quadrature)
         prepared = (bound.prepare_groups(),)
         rules = _integration_rules((bound,), space, quadrature)
         volume, exterior = _native_integral_batches(prepared, rules, space)
@@ -355,12 +377,12 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     else:
         prepared = bound.prepare()
         _check_spaces(prepared, space, allow_vector=True)
-        n = _quadrature_size((bound,), space, quadrature)
+        rule = _cell_assembly_rule((bound,), space, quadrature)
         kernel = _native_kernel(
             prepared, component_aware=bool(space.ufl_element().reference_value_shape),
         )
         prepared.validate_layout()
-        result = native.assemble_form(space.dof_handler._handle, mapping, n, kernel)
+        result = native.assemble_form(space.dof_handler._handle, mapping, rule, kernel)
     return np.asarray(result) if rank == 1 else result
 
 
@@ -379,7 +401,6 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
             raise NotImplementedError(
                 "assemble_system for this dimension pair does not support exterior integrals (ds)",
             )
-        _check_gauss(quadrature)
         groups = tuple(form.prepare_groups() for form in forms)
         rules = _integration_rules(forms, space, quadrature)
         volume, exterior = _native_integral_batches(groups, rules, space)
@@ -394,8 +415,8 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
         prepared = tuple(form.prepare() for form in forms)
         for form in prepared:
             _check_spaces(form, space, allow_vector=True)
+        rule = _cell_assembly_rule(forms, space, quadrature)
         conditions = _boundary_values(space, bcs, mapping)
-        n = _quadrature_size(forms, space, quadrature)
         a_kernel, L_kernel = (
             _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
             for form in prepared
@@ -403,7 +424,7 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
         for form in prepared:
             form.validate_layout()
         matrix, rhs, affine_constraints = native.assemble_system(
-            space.dof_handler._handle, mapping, n, a_kernel, L_kernel, conditions,
+            space.dof_handler._handle, mapping, rule, a_kernel, L_kernel, conditions,
         )
     space.validate_layout()
     return AssembledSystem._from_space(matrix, np.asarray(rhs), affine_constraints, space)
@@ -478,10 +499,10 @@ def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compil
     kernel = _native_kernel(
         prepared, component_aware=bool(space.ufl_element().reference_value_shape)
     )
-    n = _quadrature_size((bound,), space, quadrature)
+    rule = _cell_assembly_rule((bound,), space, quadrature)
     prepared.validate_layout()
     assemble_native = _native().assemble_residual if rank == 1 else _native().assemble_tangent
-    result = assemble_native(space.dof_handler._handle, mapping, n, kernel, constraints)
+    result = assemble_native(space.dof_handler._handle, mapping, rule, kernel, constraints)
     return np.asarray(result) if rank == 1 else result
 
 
@@ -513,7 +534,7 @@ def assemble_nonlinear_system(tangent, residual, constraints, *, mapping=None, q
     space = _reference_space(tangent)
     for bound in (tangent, residual):
         _check_spaces(bound.prepare(), space, allow_vector=True)
-    rule = QGauss(_quadrature_size((tangent, residual), space, quadrature))
+    rule = _common_cell_quadrature((tangent, residual), space, quadrature)
     options = dict(mapping=mapping, quadrature=rule, cache_dir=cache_dir, compiler=compiler)
     matrix = assemble_tangent(tangent, constraints, **options)
     rhs = -assemble_residual(residual, constraints, **options)

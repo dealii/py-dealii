@@ -276,6 +276,17 @@ namespace py_dealii::detail
     using FormResult = std::variant<double, std::vector<double>,
                                     std::shared_ptr<SparseOperator>>;
 
+    // Keep the native Gauss-order argument for existing low-level callers.
+    using CellRule = std::variant<unsigned int, QuadratureRule>;
+
+    static dealii::Quadrature<dim>
+    resolve_cell_rule(const dealii::ReferenceCell<dim> &entity, const CellRule &rule)
+    {
+      if (const auto *order = std::get_if<unsigned int>(&rule))
+        return checked_rule(entity, *order);
+      return resolve_quadrature(entity, std::get<QuadratureRule>(rule));
+    }
+
     template <typename Evaluate>
     static FormResult
     assemble_raw(const std::shared_ptr<DofLayout> &layout,
@@ -342,13 +353,13 @@ namespace py_dealii::detail
     static FormResult
     assemble_form(const std::shared_ptr<DofLayout> &layout,
                   const Mapping &mapping,
-                  const unsigned int quadrature_order,
+                  const CellRule &rule,
                   const KernelForm &form)
     {
       const auto &dofs = layout->native();
       const auto &mesh = *layout->triangulation();
       mesh.validate_mapping(mapping);
-      const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
+      const auto quadrature = resolve_cell_rule(mesh.native_reference_cell(), rule);
       const auto rank = form.layout.rank;
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
         throw std::invalid_argument("scalar assembly requires a scalar finite element");
@@ -365,7 +376,7 @@ namespace py_dealii::detail
     static auto
     assemble_system(const std::shared_ptr<DofLayout> &layout,
                     const std::shared_ptr<const Mapping> &mapping,
-                    const unsigned int quadrature_order,
+                    const CellRule &rule,
                     const KernelForm &bilinear,
                     const KernelForm &linear,
                     const BoundaryValues &conditions)
@@ -379,7 +390,7 @@ namespace py_dealii::detail
       assembly::detail::validate_components(bilinear.layout, dofs.get_fe().n_components());
       assembly::detail::validate_components(linear.layout, dofs.get_fe().n_components());
       const auto quadrature =
-        checked_rule(layout->triangulation()->native_reference_cell(), quadrature_order);
+        resolve_cell_rule(layout->triangulation()->native_reference_cell(), rule);
       const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
       CellKernel evaluate_matrix(bilinear, dofs);
       CellKernel evaluate_rhs(linear, dofs);
@@ -463,7 +474,7 @@ namespace py_dealii::detail
     static FormResult
     assemble_constrained(const std::shared_ptr<DofLayout> &layout,
                          const Mapping &mapping,
-                         const unsigned int quadrature_order,
+                         const CellRule &rule,
                          const KernelForm &form,
                          const SystemConstraints &constraints,
                          const unsigned int rank)
@@ -477,7 +488,7 @@ namespace py_dealii::detail
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
         throw std::invalid_argument("vector assembly requires component-aware kernels");
       assembly::detail::validate_components(form.layout, dofs.get_fe().n_components());
-      const auto quadrature = checked_rule(mesh.native_reference_cell(), quadrature_order);
+      const auto quadrature = resolve_cell_rule(mesh.native_reference_cell(), rule);
       const auto homogeneous = constraints.homogeneous();
       const auto &increments = homogeneous->constraints;
       Vector residual(rank == 1 ? dofs.n_dofs() : 0);
@@ -724,13 +735,15 @@ namespace py_dealii::detail
         {
           module.def("assemble_residual", [](const std::shared_ptr<DofLayout> &layout,
                      const Mapping &mapping,
-                     unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
-            return assemble_constrained(layout, mapping, n, form, constraints, 1);
+                     const CellRule &rule, const KernelForm &form,
+                     const SystemConstraints &constraints) {
+            return assemble_constrained(layout, mapping, rule, form, constraints, 1);
           }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
           module.def("assemble_tangent", [](const std::shared_ptr<DofLayout> &layout,
                      const Mapping &mapping,
-                     unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
-            return assemble_constrained(layout, mapping, n, form, constraints, 2);
+                     const CellRule &rule, const KernelForm &form,
+                     const SystemConstraints &constraints) {
+            return assemble_constrained(layout, mapping, rule, form, constraints, 2);
           }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
         }
       module.def("assemble_form", &assemble_form, "layout"_a, "mapping"_a,
