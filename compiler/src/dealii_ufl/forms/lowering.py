@@ -92,6 +92,13 @@ _SCALAR_OPERATIONS = {
     classes.Exp: "exp",
 }
 
+_COMPARISONS = {
+    classes.LT: "lt",
+    classes.LE: "le",
+    classes.GT: "gt",
+    classes.GE: "ge",
+}
+
 
 class _Factorization:
     def __init__(self, arguments, coefficients, constants, dim):
@@ -102,6 +109,7 @@ class _Factorization:
         self.inputs = {}
         self.argument_slots = {i: set() for i in range(len(arguments))}
         self.memo = {}
+        self.has_conditional = False
 
     def _input(self, source, number, slot):
         index = self.inputs.setdefault(Input(source, number, slot), len(self.inputs))
@@ -147,6 +155,8 @@ class _Factorization:
             return self._terminal(terminal, tuple(int(i) for i in index.indices()))
         if isinstance(node, (classes.Argument, classes.Coefficient, classes.Constant)):
             return self._terminal(node, ())
+        if isinstance(node, classes.Conditional):
+            return self._conditional(node)
 
         operands = tuple(self.factors(arg) for arg in node.ufl_operands)
         if isinstance(node, classes.Sum):
@@ -161,6 +171,27 @@ class _Factorization:
         if operation is None:
             raise FormLoweringError(f"Unsupported scalar UFL operation {type(node).__name__}")
         return {(): Expr(operation, tuple(self._independent(node, arg) for arg in operands))}
+
+    def _conditional(self, node):
+        predicate, true_branch, false_branch = node.ufl_operands
+        comparison = _COMPARISONS.get(type(predicate))
+        if comparison is None:
+            raise FormLoweringError(
+                f"Unsupported UFL conditional predicate {type(predicate).__name__}; "
+                "expected lt, le, gt or ge"
+            )
+        self.has_conditional = True
+        condition = Expr(comparison, tuple(
+            self._independent(predicate, self.factors(operand))
+            for operand in predicate.ufl_operands
+        ))
+        left, right = self.factors(true_branch), self.factors(false_branch)
+        # A branch may have a zero coefficient for a slot used by its peer.
+        return {
+            key: Expr("conditional", (condition, left.get(key, _ZERO), right.get(key, _ZERO)))
+            for key in left | right
+            if left.get(key, _ZERO) != _ZERO or right.get(key, _ZERO) != _ZERO
+        }
 
     @staticmethod
     def _independent(node, polynomial):
@@ -300,7 +331,8 @@ def lower_form(form):
         if degree is not None:
             estimated_degrees.append(degree)
     estimated = None
-    if estimated_degrees and len(estimated_degrees) == len(integrals):
+    if (not factorization.has_conditional and estimated_degrees
+            and len(estimated_degrees) == len(integrals)):
         if all(isinstance(d, int) for d in estimated_degrees):
             estimated = max(estimated_degrees)
         elif all(isinstance(d, tuple) and len(d) == dim for d in estimated_degrees):

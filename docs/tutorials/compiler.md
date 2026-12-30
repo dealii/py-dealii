@@ -75,6 +75,31 @@ the artifact path is reused. The batch API takes sample-major rows; its mask ski
 an inactive row containing NaNs and returns zeros for that row. This batch wrapper
 currently loops over scalar evaluations; it does not promise SIMD acceleration.
 
+## Piecewise coefficients
+
+Use scalar predicates with `ufl.lt`, `ufl.le`, `ufl.gt` or `ufl.ge` in
+`ufl.conditional`. The two branches must be scalar and compatible with the
+form's test and trial linearity. Predicates may depend on coefficients,
+constants and physical coordinates. Equality, logical operations and
+predicates depending on test or trial arguments are outside this subset.
+
+```python
+x = ufl.SpatialCoordinate(mesh)
+k = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
+a = k * ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
+```
+
+In this step-6 coefficient, points exactly at radius 0.5 take the value 1.
+The kernel evaluates only the selected branch at each point. A domain error
+in that branch fails checked evaluation, and inactive JIT batch rows are
+skipped. A direct `VectorizedArray` consumer evaluates one scalar lane at a
+time for conditional kernels, so different lanes can take different branches.
+
+Automatic runtime quadrature uses the nonpolynomial fallback of two extra
+Gauss points per direction beyond the largest element degree. This rule
+does not resolve the interface exactly. Choose an explicit rule when comparing
+assembly methods, such as `quadrature=d.QGauss(3)` for step-6.
+
 ## Include the generated header from C++
 
 The [consumer](../../examples/compiler/consume.cc) includes the generated header

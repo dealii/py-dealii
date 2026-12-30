@@ -67,6 +67,10 @@ jobs:
             -DGENERATED_DIR="$PWD/build/compiler-example"
           cmake --build build/compiler-consumer
           ctest --test-dir build/compiler-consumer --output-on-failure --no-tests=error
+          cmake -S tests/jit/native -B build/conditional-consumer -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python"
+          cmake --build build/conditional-consumer
+          ctest --test-dir build/conditional-consumer --output-on-failure --no-tests=error
 
           cmake -S runtime -B build/runtime -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DPython_EXECUTABLE="$VIRTUAL_ENV/bin/python" \

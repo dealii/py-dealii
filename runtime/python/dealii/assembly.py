@@ -109,6 +109,9 @@ def _quadrature_size(forms, reference_space, quadrature):
                 if inp.source == "coefficient":
                     return field_degrees[inp.number]
                 return int(inp.source == "coordinate")
+            if expr.op == "conditional":
+                # The degree inside a branch says nothing about the interface.
+                return None
             children = tuple(degree(child) for child in expr.args)
             if None in children:
                 return None

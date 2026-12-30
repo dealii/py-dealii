@@ -51,3 +51,39 @@ def test_discrete_coefficients_and_explicit_quadrature(tmp_path):
     assert d.assemble(integral, cache_dir=tmp_path) == pytest.approx(6.5)
     c.assign(4.0)
     assert d.assemble(integral, quadrature=d.QGauss(3), cache_dir=tmp_path) == pytest.approx(12.5)
+
+
+def test_piecewise_diffusion_and_quadrature(tmp_path):
+    mesh = d.UnitSquareMesh(1, 1)
+    x = ufl.SpatialCoordinate(mesh)
+    diffusion = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
+    density = diffusion * ufl.dx
+
+    def independent_integral(n):
+        nodes, weights = np.polynomial.legendre.leggauss(n)
+        points = (nodes + 1) / 2
+        values = np.where(points[:, None]**2 + points[None, :]**2 < 0.25, 20, 1)
+        assert values.min() == 1 and values.max() == 20
+        return weights @ values @ weights / 4
+
+    for n in (2, 3):
+        assert d.assemble(density, quadrature=d.QGauss(n), cache_dir=tmp_path) == pytest.approx(
+            independent_integral(n), abs=2e-13, rel=2e-13
+        )
+    # Rank zero on this mesh defaults to Q1. A conditional uses the
+    # nonpolynomial fallback of degree + 2 points per direction.
+    assert d.assemble(density, cache_dir=tmp_path) == pytest.approx(
+        independent_integral(3), abs=2e-13, rel=2e-13
+    )
+
+    V = d.FunctionSpace(mesh, "Q", 2)
+    p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    form = diffusion * ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
+    direction = d.Function(V)
+    coefficients = np.linspace(-1, 2, V.n_dofs)
+    direction.assign(coefficients)
+    options = dict(quadrature=d.QGauss(3), cache_dir=tmp_path)
+    expected = d.assemble(form, **options).vmult(coefficients.tolist())
+    for method in ("matrix_free", "fe_values"):
+        np.testing.assert_allclose(d.apply(form, direction, method=method, **options),
+                                   expected, rtol=1e-11, atol=1e-11)
