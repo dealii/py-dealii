@@ -154,8 +154,8 @@ test('Step 6 renders the saved measurements and figures beside their producing c
   }
   const outputAfterCode = (nodes, tag, id) => {
     const code = nodes.findIndex((node) => attributes(node)['data-language'] === 'python')
-    const output = nodes.findIndex((node) => node.tagName === tag)
-    assert.ok(code >= 0 && output > code, `missing ${tag} after the code in ${id}`)
+    const output = nodes.findIndex((node, index) => index > code && node.tagName === tag)
+    assert.ok(code >= 0 && output >= 0, `missing ${tag} after the code in ${id}`)
     return nodes[output]
   }
 

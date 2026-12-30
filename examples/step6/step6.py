@@ -12,6 +12,9 @@
 #
 # Expect three rows with 20, 38 and 71 active cells and 89, 183 and 325 DoFs.
 # The free residual norms are about `3.312e-7`, `2.219e-7` and `1.083e-7`.
+# The script numbers cycles from zero and the notebook numbers solves from one.
+# Both select NumPy and CG by default. The runtime's general `solve` default
+# is UMFPACK.
 # To create the figures and VTUs, restart the downloaded notebook and run all
 # cells in the [notebook image](https://dealii.github.io/py-dealii/start/notebooks/). The image includes PyVista
 # and is tested on native AMD64 and ARM64. The saved results on this page and
@@ -561,8 +564,8 @@ if __name__ == "__main__" and not NOTEBOOK:
 # readback. The latter is the Kelly indicator. Compare both against the
 # in-memory grid and the original field samples. The checks allow absolute
 # error up to `1e-7` for point coordinates. Field comparisons use relative
-# tolerance `1e-7`, with absolute tolerances `1e-8` for the solution and
-# `1e-9` for the indicator at cell centers and cells, respectively.
+# tolerance `1e-7`, with absolute tolerances `1e-8` for solution samples and
+# `1e-9` for the cell indicators.
 # See [function and cell output](https://dealii.github.io/py-dealii/reference/python/#function-output).
 
 # %% id="native-output"
