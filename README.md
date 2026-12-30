@@ -126,7 +126,7 @@ GPL-2-or-later license and Gmsh exception in
 See the [official Gmsh Python API](https://gmsh.info/doc/texinfo/gmsh.html#Gmsh-API).
 
 The offline dependency smoke test builds a tagged triangular mesh and renders
-it with the existing VTK, PyVista and Mesa OSMesa pins. It runs both import
+it with the pinned VTK and PyVista versions and Mesa OSMesa. It runs both import
 orders in fresh processes and verifies that the wrapper and native deal.II
 load a single Gmsh library.
 
