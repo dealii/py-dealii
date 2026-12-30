@@ -98,6 +98,7 @@ rfc3986-validator==0.1.1
 rfc3987-syntax==1.1.0
 rpds-py==2026.12.2
 scikit-build-core==0.11.6
+scipy==1.17.1
 scooby==0.12.1
 send2trash==2.2.0
 setuptools==80.9.0

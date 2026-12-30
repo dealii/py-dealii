@@ -75,8 +75,14 @@ python -m pytest -q /tmp/source/tests/jit/test_ufl_kernel.py \
 python - <<'PY'
 import numpy as np
 import pyvista
+from scipy.sparse import csr_array
 from vtkmodules import vtkRenderingOpenGL2  # Register the render window backend.
 from vtkmodules.vtkRenderingCore import vtkRenderWindow
+
+pattern = csr_array(
+    (np.array([True]), np.array([1]), np.array([0, 1, 1])), shape=(2, 2)
+)
+assert pattern.dtype == np.bool_ and pattern.has_canonical_format and pattern[0, 1]
 
 renderer = vtkRenderWindow().GetClassName()
 assert renderer == "vtkOSOpenGLRenderWindow", renderer
