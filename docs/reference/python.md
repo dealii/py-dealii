@@ -978,3 +978,54 @@ Select a Matplotlib backend in your session as usual. In a notebook with
 `ax.figure.savefig("mesh.png")` on the returned axes. Plotting is available
 for dimensions `(2, 2)`. If Matplotlib is missing, install the
 [`plot` extra](../installation.md#inline-plots-and-headless-rendering).
+
+## Plotting DoF labels and sparsity
+
+```text wrap
+d.DoFHandler.plot(self, ax=None)
+d.SparsityPattern.plot(self, ax=None)
+```
+
+`dh.plot()` draws the active mesh with equal physical aspect and places each
+current global DoF index at its support point using the default mapping.
+It supports nodal elements on `(2, 2)` meshes. DoFs with coincident support
+points have overlapping labels. Mesh changes that make the handler stale,
+undistributed DoFs and elements without primitive nodal support points raise
+`ValueError`. Other dimension pairs raise `NotImplementedError`.
+
+`sp.plot()` draws the stored positions of a compressed sparsity pattern with
+columns on the horizontal axis and row zero at the top. The limits span
+the full pattern even when some rows or columns are empty. It uses space
+proportional to the number of stored entries and needs only the
+[`plot` extra](../installation.md#inline-plots-and-headless-rendering).
+Both methods raise `ImportError` if Matplotlib is missing.
+
+Each method returns the supplied Matplotlib axes or creates new axes when
+called without arguments. Plots keep their original data after renumbering,
+mesh changes or replacement of a pattern. To visualize a renumbered layout,
+plot the handler again and build a fresh sparsity pattern.
+
+```python
+import dealii as d
+from matplotlib import pyplot as plt
+
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(
+    tria, [8, 4], (0., 0.), (2., 1.)
+)
+dh = d.DoFHandler(tria)
+dh.distribute_dofs(d.FE_Q(1))
+sp = d.DoFTools.make_sparsity_pattern(dh)
+
+fig, axes = plt.subplots(1, 2, layout="constrained")
+dh.plot(ax=axes[0])
+sp.plot(ax=axes[1])
+
+# Export a small window of the mesh with room to read individual labels.
+detail = dh.plot()
+detail.set(xlim=(0.2, 0.8), ylim=(0.2, 0.8))
+detail.figure.savefig("dof-detail.svg")
+sp.plot().figure.savefig("sparsity.svg")
+```
+
+Set `MPLBACKEND=Agg` before running the example on a headless machine.

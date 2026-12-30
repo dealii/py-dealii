@@ -5,6 +5,7 @@
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <deal.II/lac/sparsity_pattern.h>
 
+#include <nanobind/ndarray.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/filesystem.h>
 #include <nanobind/stl/shared_ptr.h>
@@ -109,6 +110,31 @@ namespace py_dealii
         }, nb::arg("row"), nb::arg("column"));
     }
 
+    nb::object
+    plot_pattern(const CompressedPattern &handle, const nb::object &ax)
+    {
+      const auto &pattern = *handle.entries;
+      const auto size = pattern.empty() ? std::size_t{0} : pattern.n_nonzero_elements();
+      auto pairs = std::make_unique<Index[]>(size * 2);
+      if (size != 0)
+        {
+          std::size_t offset = 0;
+          for (auto entry = pattern.begin(); entry != pattern.end(); ++entry)
+            {
+              pairs[offset++] = entry->row();
+              pairs[offset++] = entry->column();
+            }
+        }
+
+      nb::capsule owner(pairs.get(), [](void *data) noexcept {
+        delete[] static_cast<Index *>(data);
+      });
+      nb::ndarray<nb::numpy, const Index, nb::ndim<2>, nb::c_contig>
+        coordinates(pairs.release(), {size, 2}, owner);
+      return nb::module_::import_("dealii._plotting").attr("plot_sparsity")(
+        nb::make_tuple(pattern.n_rows(), pattern.n_cols()), coordinates, ax);
+    }
+
     std::unique_ptr<CompressedPattern>
     make_sparsity_pattern(const std::shared_ptr<DofLayout> &layout, DynamicPattern *output)
     {
@@ -154,6 +180,8 @@ namespace py_dealii
       .def("copy_from", &CompressedPattern::copy_from, nb::arg("dsp"))
       .def("write_svg", &CompressedPattern::write_svg, nb::arg("path"));
     add_pattern_queries(compressed);
+    compressed.def("plot", &plot_pattern, nb::arg("ax").none() = nb::none(),
+                   "Draw the stored sparsity and return its Matplotlib axes.");
 
     module.def("_make_sparsity_pattern", &make_sparsity_pattern,
                nb::arg("layout"), nb::arg("output").none());

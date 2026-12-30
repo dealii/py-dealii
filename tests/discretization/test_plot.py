@@ -1,10 +1,12 @@
-"""Verify physical mesh geometry and the optional Matplotlib boundary."""
+"""Verify headless plots of native geometry, DoF numbering and sparsity."""
 
 import io
 from itertools import combinations
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
+import numpy as np
 import pytest
 
 import dealii as d
@@ -104,6 +106,125 @@ def test_plot_empty_mesh_and_unsupported_dimension(pyplot, monkeypatch):
         tria.plot()
 
 
+def dof_handler():
+    ctx = d.Dimensions(2)
+    tria = ctx.Triangulation()
+    ctx.GridGenerator.subdivided_hyper_rectangle(tria, [2, 3], (1., 2.), (5., 5.))
+    dh = ctx.DoFHandler(tria)
+    dh.distribute_dofs(ctx.FE_Q(1))
+    return dh
+
+
+def labelled_points(ax):
+    return {int(text.get_text()): text.get_position() for text in ax.texts}
+
+
+def plotted_pairs(ax):
+    (markers,) = ax.lines
+    columns, rows = markers.get_data()
+    return set(zip(rows, columns, strict=True))
+
+
+def native_pairs(pattern):
+    rows, columns = pattern.shape
+    return {(i, j) for i in range(rows) for j in range(columns) if pattern.exists(i, j)}
+
+
+def test_dof_labels_and_sparse_entries_on_independent_axes(pyplot, tmp_path):
+    dh = dof_handler()
+    pattern = d.Dimensions(2).DoFTools.make_sparsity_pattern(dh)
+    fig, (left, right) = pyplot.subplots(1, 2)
+
+    assert dh.plot(ax=left) is left
+    assert not right.collections and not right.lines and not right.texts
+    assert pattern.plot(ax=right) is right
+    assert tuple(fig.axes) == (left, right)
+    assert pyplot.get_fignums() == [fig.number]
+    assert left.get_aspect() == 1
+    assert left.dataLim.bounds == pytest.approx((1., 2., 4., 3.))
+    assert edges(left) == edges(dh.triangulation.plot())
+    points = d.DoFTools.map_dofs_to_support_points(dh)
+    labels = labelled_points(left)
+    assert list(labels) == list(range(dh.n_dofs()))
+    np.testing.assert_allclose(list(labels.values()), points, rtol=0, atol=1e-14)
+    assert all(text.get_clip_on() for text in left.texts)
+    assert not left.lines and not right.collections and not right.texts
+    expected = native_pairs(pattern)
+    assert plotted_pairs(right) == expected
+    assert len(right.lines[0].get_xdata()) == pattern.n_nonzero_elements()
+    assert right.get_xlim() == (-0.5, pattern.shape[1] - 0.5)
+    assert right.get_ylim() == (pattern.shape[0] - 0.5, -0.5)
+
+    ns = {"s": "http://www.w3.org/2000/svg"}
+    dofs = dh.plot()
+    dofs.set_axis_off()
+    assert dofs.figure is not fig
+    dof_svg = tmp_path / "dofs.svg"
+    with pyplot.rc_context({"svg.fonttype": "none"}):
+        dofs.figure.savefig(dof_svg)
+    root = ET.parse(dof_svg).getroot()
+    assert root.tag == f"{{{ns['s']}}}svg" and root.get("viewBox")
+    assert {text.text for text in root.findall(".//s:text", ns)} == set(map(str, labels))
+
+    sparsity = pattern.plot()
+    assert sparsity.figure is not fig and sparsity.figure is not dofs.figure
+    sparsity.lines[0].set_gid("stored-entries")
+    sparsity_svg = tmp_path / "sparsity.svg"
+    sparsity.figure.savefig(sparsity_svg)
+    root = ET.parse(sparsity_svg).getroot()
+    assert root.tag == f"{{{ns['s']}}}svg" and root.get("viewBox")
+    assert len(root.findall(".//s:g[@id='stored-entries']//s:use", ns)) == len(expected)
+
+
+def test_plots_are_snapshots_across_renumbering_and_refinement(pyplot):
+    dh = dof_handler()
+    pattern = d.DoFTools.make_sparsity_pattern(dh)
+    old_dofs, old_sparsity = dh.plot(), pattern.plot()
+    old_labels, old_edges = labelled_points(old_dofs), edges(old_dofs)
+    old_pairs = plotted_pairs(old_sparsity)
+
+    permutation = d.DoFRenumbering.Cuthill_McKee(dh)
+    assert np.any(permutation != np.arange(dh.n_dofs()))
+    new_labels = labelled_points(dh.plot())
+    np.testing.assert_allclose(
+        [new_labels[i] for i in permutation], list(old_labels.values()), rtol=0, atol=1e-14
+    )
+    new_pattern = d.DoFTools.make_sparsity_pattern(dh)
+    assert plotted_pairs(new_pattern.plot()) == {
+        (permutation[row], permutation[column]) for row, column in old_pairs
+    }
+
+    dh.triangulation.refine_global(1)
+    with pytest.raises(ValueError, match="mesh changed after distribution"):
+        dh.plot(ax=old_dofs)
+    pattern.copy_from(d.DynamicSparsityPattern(0, 0))
+    assert labelled_points(old_dofs) == old_labels
+    assert edges(old_dofs) == old_edges
+    assert plotted_pairs(old_sparsity) == old_pairs
+
+
+def test_plot_empty_patterns_and_unavailable_dof_layouts(pyplot, monkeypatch):
+    pattern = d.SparsityPattern()
+    ax = pattern.plot()
+    assert not plotted_pairs(ax)
+    assert ax.get_xlim() == (-0.5, 0.5)
+    assert ax.get_ylim() == (0.5, -0.5)
+
+    pattern.copy_from(d.DynamicSparsityPattern(2, 5))
+    ax = pattern.plot()
+    assert not plotted_pairs(ax)
+    assert ax.get_xlim() == (-0.5, 4.5)
+    assert ax.get_ylim() == (1.5, -0.5)
+
+    tria = dof_handler().triangulation
+    dh = d.DoFHandler(tria)
+    with pytest.raises(ValueError, match="distribute the degrees of freedom"):
+        dh.plot()
+    monkeypatch.setattr(d.Triangulation, "spacedim", property(lambda _: 3))
+    with pytest.raises(NotImplementedError, match=r"DoFHandler.plot.*\(2, 3\)"):
+        dh.plot()
+
+
 def test_import_and_geometry_work_without_matplotlib():
     pytest.importorskip("dealii._native")
     subprocess.run(
@@ -120,13 +241,45 @@ sys.meta_path.insert(0, MissingMatplotlib())
 import dealii as d
 tria = d.Triangulation()
 d.GridGenerator.subdivided_hyper_rectangle(tria, [1, 1], (0., 0.), (1., 1.))
+dh = d.DoFHandler(tria)
+dh.distribute_dofs(d.FE_Q(1))
+sp = d.DoFTools.make_sparsity_pattern(dh)
 assert tria.n_active_cells() == 1 and "matplotlib" not in sys.modules
-try:
-    tria.plot()
-except ImportError as error:
-    assert "py-dealii[plot]" in str(error)
-else:
-    raise AssertionError("plot should explain how to install the optional dependency")
+for obj in (tria, dh, sp):
+    try:
+        obj.plot()
+    except ImportError as error:
+        assert f"{type(obj).__name__}.plot" in str(error)
+        assert "py-dealii[plot]" in str(error)
+    else:
+        raise AssertionError("plot should explain how to install the optional dependency")
+""",
+        ],
+        check=True,
+    )
+
+
+def test_native_sparsity_plot_does_not_import_scipy(pyplot):
+    subprocess.run(
+        [
+            sys.executable, "-c", """
+import sys
+
+class ForbidSciPy:
+    def find_spec(self, name, *args):
+        if name == "scipy" or name.startswith("scipy."):
+            raise AssertionError("native sparsity plotting tried to import SciPy")
+
+sys.meta_path.insert(0, ForbidSciPy())
+import dealii as d
+tria = d.Triangulation()
+d.GridGenerator.hyper_cube(tria)
+dh = d.DoFHandler(tria)
+dh.distribute_dofs(d.FE_Q(1))
+sp = d.DoFTools.make_sparsity_pattern(dh)
+ax = sp.plot()
+ax.figure.canvas.draw()
+assert len(ax.lines[0].get_xdata()) == sp.n_nonzero_elements()
 """,
         ],
         check=True,
