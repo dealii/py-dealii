@@ -84,7 +84,7 @@ class ImageDownloadsTest(unittest.TestCase):
 
         set_catalog(step)
         removed = work / "removed"
-        with patch("notebook_downloads.execute_bundle", side_effect=AssertionError("unexpected execution")):
+        with patch("scripts.notebook_reuse.execute_bundle", side_effect=AssertionError("unexpected execution")):
             stage_downloads(repository, removed, added / "downloads")
         verify_downloads(repository, removed)
         self.assertFalse((removed / "downloads/gallery").exists())

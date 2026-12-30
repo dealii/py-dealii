@@ -7,6 +7,18 @@ on:
         description: Package the verified build for a trusted Pages deployment
         type: boolean
         default: false
+      digest:
+        description: Tutorial digest selected by the trusted Pages planner
+        type: string
+        default: ''
+      seed_run:
+        description: Run of the last successful upstream Pages deployment
+        type: string
+        default: ''
+      seed_artifact:
+        description: Reuse artifact from the successful deployment attempt
+        type: string
+        default: ''
     outputs:
       publish:
         description: The workflow uploaded a current main Pages artifact
@@ -19,13 +31,99 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  inputs:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    outputs:
+      execute: ${{ steps.catalog.outputs.execute }}
+      seed_run: ${{ steps.seed.outputs.seed_run || inputs.seed_run }}
+      seed_artifact: ${{ steps.seed.outputs.seed_artifact || inputs.seed_artifact }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Select execution for published notebook chapters
+        id: catalog
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          catalog = json.loads(Path('site/catalog/catalog.json').read_bytes())
+          published = any(entry['status'] == 'published' for entry in catalog['entries'])
+          print(f'execute={str(published).lower()}')
+          PY
+      - name: Find the trusted reuse seed for a PR preview
+        if: github.event_name == 'pull_request'
+        id: seed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/pages_publication.py seed
+
+  execution:
+    needs: inputs
+    if: needs.inputs.outputs.execute == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    outputs:
+      artifact: ${{ steps.executed.outputs.artifact-id && format('documentation-executions-{0}', github.run_attempt) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Create an isolated directory for the notebook container
+        run: mkdir -m 0777 "$RUNNER_TEMP/notebook-execution"
+      - name: Download the execution seed from the successful upstream Pages attempt
+        if: needs.inputs.outputs.seed_artifact != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEED_RUN: ${{ needs.inputs.outputs.seed_run }}
+          SEED_ARTIFACT: ${{ needs.inputs.outputs.seed_artifact }}
+        run: |
+          if ! gh run download "$SEED_RUN" -R dealii/py-dealii -n "$SEED_ARTIFACT" -D "$RUNNER_TEMP/notebook-execution/seed"; then
+            rm -rf "$RUNNER_TEMP/notebook-execution/seed"
+            echo 'Previous Pages artifact unavailable. Starting with an empty execution cache.'
+          fi
+      - name: Pull the pinned dependency image with read access
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/Dockerfile)
+          bash .github/dependencies/pull-image.sh "$base_image" amd64
+      - name: Stage and verify executed bundles offline
+        run: |
+          bash .github/pages_execution.sh "$RUNNER_TEMP/notebook-execution" | tee "$RUNNER_TEMP/execution.log"
+          grep '^Execution ' "$RUNNER_TEMP/execution.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save verified executions for this workflow
+        id: executed
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: documentation-executions-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/notebook-execution/executions/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: [inputs, execution]
+    if: >-
+      !cancelled() && needs.inputs.result == 'success' &&
+      ((needs.inputs.outputs.execute == 'true' && needs.execution.result == 'success' && needs.execution.outputs.artifact != '') ||
+       (needs.inputs.outputs.execute == 'false' && needs.execution.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     concurrency:
       group: docs-build-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
-      publish: ${{ steps.publish.outputs.current }}
+      publish: ${{ steps.packaged.outcome == 'success' && steps.publish.outputs.current == 'true' }}
       artifact: github-pages-${{ github.run_attempt }}
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
@@ -37,19 +135,50 @@ jobs:
           fetch-depth: ${{ inputs.pages && '0' || '1' }}
       - name: Test tutorial and Pages selection
         run: python3 -m unittest discover -s .github -p test_tutorial_ci.py
+      - name: Download the rendering seed from the successful upstream Pages attempt
+        if: needs.inputs.outputs.seed_artifact != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEED_RUN: ${{ needs.inputs.outputs.seed_run }}
+          SEED_ARTIFACT: ${{ needs.inputs.outputs.seed_artifact }}
+        run: |
+          if ! gh run download "$SEED_RUN" -R dealii/py-dealii -n "$SEED_ARTIFACT" -D "$RUNNER_TEMP/seed"; then
+            rm -rf "$RUNNER_TEMP/seed"
+            echo 'Previous Pages artifact unavailable. Starting with an empty render cache.'
+          fi
+      - name: Set the isolated build directories
+        run: |
+          {
+            echo "PY_DEALII_NOTEBOOKS=$RUNNER_TEMP/reuse/executions"
+            echo "PY_DEALII_RENDER_CACHE=$RUNNER_TEMP/reuse/rendered"
+            echo "PY_DEALII_RENDER_SEED=$RUNNER_TEMP/seed/rendered"
+          } >> "$GITHUB_ENV"
+      - name: Read verified executions from this workflow
+        if: needs.inputs.outputs.execute == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.execution.outputs.artifact }}
+          path: ${{ runner.temp }}/reuse/executions
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: site/.node-version
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci --prefix site
-      - run: npm run build --prefix site
-      - run: npm test --prefix site
+      - name: Build and verify the complete static site
+        run: |
+          SECONDS=0
+          npm run build --prefix site | tee "$RUNNER_TEMP/render.log"
+          {
+            grep '^Render ' "$RUNNER_TEMP/render.log" || true
+            echo "Render summary: $(grep -c '^Render reused ' "$RUNNER_TEMP/render.log" || true) reused, $(grep -c '^Render generated ' "$RUNNER_TEMP/render.log" || true) generated in ${SECONDS}s"
+          } >> "$GITHUB_STEP_SUMMARY"
+          npm test --prefix site
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         if: github.event_name == 'pull_request'
         with:
           python-version: "3.11"
-      - name: Validate an executed tutorial and Gallery entry in preview
+      - name: Validate executed tutorial and Gallery entries at both Pages prefixes
         if: github.event_name == 'pull_request'
         run: |
           python3 -m pip install -r site/scripts/fixtures/notebook-preview/requirements.txt
@@ -62,13 +191,56 @@ jobs:
           path: site/dist/
           if-no-files-found: error
           retention-days: 7
+      - name: Save the candidate reuse artifact
+        if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: pages-reuse-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reuse/
+          if-no-files-found: error
+          retention-days: 30
       - name: Check that the tutorial inputs are current
         if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: publish
-        run: python3 .github/pages_publication.py fresh
+        env:
+          EXPECTED_TUTORIAL_DIGEST: ${{ inputs.digest }}
+        run: |
+          python3 .github/pages_publication.py fresh
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          marker = {'commit': os.environ['GITHUB_SHA'], 'tutorial_digest': os.environ['EXPECTED_TUTORIAL_DIGEST']}
+          Path('site/dist/tutorial-publication.json').write_text(json.dumps(marker) + '\n')
+          PY
       - name: Package trusted site for Pages
         if: steps.publish.outputs.current == 'true'
+        id: packaged
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           name: github-pages-${{ github.run_attempt }}
           path: site/dist/
+
+  required:
+    name: Required documentation checks
+    needs: [inputs, execution, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the selected execution and the verified site build
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          jobs = json.loads(os.environ['RESULTS'])
+          inputs = jobs['inputs']
+          if inputs['result'] != 'success' or jobs['build']['result'] != 'success':
+              raise SystemExit('Documentation input selection or build did not succeed')
+          expected = {'true': 'success', 'false': 'skipped'}[inputs['outputs']['execute']]
+          if jobs['execution']['result'] != expected:
+              raise SystemExit(f'Expected documentation execution result {expected}')
+          PY

@@ -2,15 +2,22 @@ import { existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
 import { catalogPages } from '../catalog/pages.mjs'
 import { readCatalog } from '../catalog/validate.mjs'
 import { guides } from './manual.mjs'
 import { notebookChapter, publicationRepository } from './notebook-site.mjs'
+import { sha256 } from './notebook-artifacts.mjs'
+import { renderCacheEnabled, renderPagePart } from './page-render-cache.mjs'
+import tutorialGuides from './tutorial-guides.json' with { type: 'json' }
 import { github, sitePath } from './site-base.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 const routes = new Map(guides.map((guide) => [guide.source, guide]))
+const tutorialRoutes = new Set(tutorialGuides.map(({ slug }) => slug))
+const markdownParser = unified().use(remarkParse)
 
 function mapOutsideFences(lines, transform) {
   let fence
@@ -72,36 +79,49 @@ export function displayMath(text) {
   ).join('\n')
 }
 
+function rewriteGuideLinks(tree, source, images) {
+  if (!routes.has(path.relative(repository, source))) return
+  visit(tree, ['link', 'image', 'definition'], (node) => {
+    const url = node.url
+    if (/^(?:[a-z][a-z+.-]*:|\/|#|\?)/i.test(url)) return
+
+    const [relativeURL] = url.split(/[?#]/, 1)
+    const target = path.resolve(path.dirname(source), decodeURIComponent(relativeURL))
+    const relativePath = path.relative(repository, target)
+    if (relativePath === '..' || relativePath.startsWith('../') || !existsSync(target)) {
+      throw new Error(`Invalid guide link ${url} in ${path.relative(repository, source)}`)
+    }
+
+    // Keep relative images so Astro can process and bundle them locally.
+    if (node.type === 'image' || /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(target)) {
+      images?.add(target)
+      return
+    }
+
+    const suffix = url.slice(relativeURL.length)
+    const guide = routes.get(relativePath)
+    const encoded = relativePath.split(path.sep).map(encodeURIComponent).join('/')
+    const repoRoute = statSync(target).isDirectory() ? 'tree' : 'blob'
+    const top = guide?.section?.toLowerCase().replaceAll(' ', '-')
+    node.url = guide
+      ? sitePath(`${guide.slug}/`) + (top && suffix === '#' + top ? '' : suffix)
+      : `${github}/${repoRoute}/main/${encoded}${suffix}`
+  })
+}
+
 export function linkFromGuide() {
   return (tree, file) => {
-    if (!file.path) return
-    const source = path.resolve(file.path)
-    if (!routes.has(path.relative(repository, source))) return
-
-    visit(tree, ['link', 'image', 'definition'], (node) => {
-      const url = node.url
-      if (/^(?:[a-z][a-z+.-]*:|\/|#|\?)/i.test(url)) return
-
-      const [relativeURL] = url.split(/[?#]/, 1)
-      const target = path.resolve(path.dirname(source), decodeURIComponent(relativeURL))
-      const relativePath = path.relative(repository, target)
-      if (relativePath === '..' || relativePath.startsWith('../') || !existsSync(target)) {
-        throw new Error(`Invalid guide link ${url} in ${path.relative(repository, source)}`)
-      }
-
-      // Keep relative images so Astro can process and bundle them locally.
-      if (node.type === 'image' || /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(target)) return
-
-      const suffix = url.slice(relativeURL.length)
-      const guide = routes.get(relativePath)
-      const encoded = relativePath.split(path.sep).map(encodeURIComponent).join('/')
-      const repoRoute = statSync(target).isDirectory() ? 'tree' : 'blob'
-      const top = guide?.section?.toLowerCase().replaceAll(' ', '-')
-      node.url = guide
-        ? sitePath(`${guide.slug}/`) + (top && suffix === '#' + top ? '' : suffix)
-        : `${github}/${repoRoute}/main/${encoded}${suffix}`
-    })
+    if (file.path) rewriteGuideLinks(tree, path.resolve(file.path))
   }
+}
+
+async function guideLinkInputs(body, filename) {
+  const tree = markdownParser.parse(body)
+  const images = new Set()
+  rewriteGuideLinks(tree, filename, images)
+  const links = []
+  visit(tree, ['link', 'image', 'definition'], ({ url }) => { links.push(url) })
+  return [links, await Promise.all([...images].map((image) => readFile(image).then(sha256)))]
 }
 
 export function withGuides(local) {
@@ -132,9 +152,16 @@ export function withGuides(local) {
           data: { title, description, tableOfContents },
           filePath,
         })
-        const rendered = await context.renderMarkdown(displayMath(body), {
+        const markdown = displayMath(body)
+        const render = () => context.renderMarkdown(markdown, {
           fileURL: filename ? pathToFileURL(filename) : undefined,
         })
+        const cacheable = entry || page.collection || tutorialRoutes.has(slug)
+        const rendered = renderCacheEnabled && cacheable
+          ? await renderPagePart('markdown', slug, [
+            markdown, filePath, filename ? await guideLinkInputs(markdown, filename) : null,
+          ], render)
+          : await render()
         context.store.set({
           id: slug, body, data, filePath, rendered,
           assetImports: rendered.metadata?.imagePaths,

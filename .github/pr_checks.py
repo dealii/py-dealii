@@ -60,6 +60,8 @@ def select(paths, *, tutorials=None):
             ".github/pages_publication.py",
             ".github/tutorial_changes.py",
             ".github/test_tutorial_ci.py",
+            ".github/pages_execution.sh",
+            "scripts/notebook_reuse.py",
             "README.md",
         } or path.startswith(
             ("docs/", "site/")
