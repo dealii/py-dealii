@@ -45,6 +45,15 @@ jobs:
       - run: npm ci --prefix site
       - run: npm run build --prefix site
       - run: npm test --prefix site
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: "3.11"
+      - name: Validate an executed tutorial and Gallery entry in preview
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -m pip install -r site/scripts/fixtures/notebook-preview/requirements.txt
+          npm run test:preview --prefix site
       - name: Save review artifact
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

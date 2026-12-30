@@ -38,10 +38,15 @@ function readingLink(entry) {
 function originals(entry) {
   const { upstream } = entry
   const description = entry.collection === 'tutorial' ? 'Original C++ tutorial' : 'Original Code Gallery entry'
-  const credit = `Original authors: ${upstream.authors.map(escapeMarkdown).join(', ')}.`
   return [
     link(description, upstream.documentation),
     link('Pinned source', upstream.source),
+  ].join(' · ') + ` · ${attribution(entry)}`
+}
+
+function attribution({ upstream }) {
+  const credit = `Original authors: ${upstream.authors.map(escapeMarkdown).join(', ')}.`
+  return [
     link('Upstream license', upstream.license),
     ...(upstream.citation ? [link('Citation', upstream.citation)] : []),
   ].join(' · ') + `\n\n${credit}` +
@@ -119,9 +124,11 @@ export function catalogPages(catalog) {
   })
   const published = entries.filter((entry) => entry.status === 'published').map((entry) => ({
     slug: chapterPath(entry),
+    entry,
     title: label(entry),
     source: entry.page,
     before: originals(entry),
+    attribution: attribution(entry),
     after: ['## Reading links', ...graph.get(entry.id)].join('\n\n'),
   }))
   return [...landings, ...published]

@@ -1,0 +1,120 @@
+"""Build small execution-contract fixtures without depending on the production executor."""
+
+from importlib.metadata import version
+import json
+from pathlib import Path
+import platform
+import shutil
+import sys
+
+import nbformat
+from nbclient import NotebookClient
+
+HERE = Path(__file__).resolve().parent
+REPOSITORY = HERE.parents[3]
+sys.path.insert(0, str(REPOSITORY))
+from scripts.generate_notebooks import build_bundle, bundle_path, file_record, json_bytes
+
+
+def write(root, filename, data):
+    target = root / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+
+
+def execute(filename):
+    notebook = nbformat.read(filename, as_version=4)
+    NotebookClient(notebook, timeout=30, shutdown_kernel="immediate",
+                   resources={"metadata": {"path": str(filename.parent)}}).execute()
+    for cell in notebook.cells:
+        cell.metadata.pop("execution", None)
+    notebook.metadata.pop("widgets", None)
+    nbformat.validate(notebook)
+    return notebook
+
+
+def stage(root):
+    catalog_path = Path("site/catalog/catalog.json")
+    catalog = json.loads((REPOSITORY / catalog_path).read_bytes())
+    for entry in catalog["entries"]:
+        if entry["id"] == "step-1":
+            source, page = "examples/step1/step1.py", "docs/tutorials/step-1.md"
+        elif entry["id"] == "MCMC-Laplace":
+            source, page = "examples/gallery/MCMC-Laplace/driver.py", "docs/code-gallery/mcmc-laplace.md"
+        else:
+            continue
+        asset = str(Path(page).parent / "assets/reference.svg")
+        source_name = Path(source).name
+        expected = 2.5
+        entry.update(
+            status="published", python=source, page=page, assets=[asset],
+            inputs=[
+                {"path": "examples/data/value.txt", "target": "data/value.txt", "attribution": "Synthetic fixture"},
+                {"path": "examples/data/helper.py", "target": "helper.py", "attribution": "Synthetic fixture"},
+                {"path": "examples/data/raw.svg", "target": "assets/raw.svg", "attribution": "Synthetic fixture"},
+            ],
+            run_profile={"command": f"python {source_name}"},
+            expected_outputs=[
+                {"cell": "measure", "kind": "text"},
+                {"cell": "measure", "kind": "table"},
+                {"cell": "measure", "kind": "image"},
+                {"cell": "geometry", "kind": "image"},
+            ],
+        )
+        write(root, source, (HERE / "example.py").read_bytes())
+        write(root, page, b"# Fixture notes\n\nThe downloaded inputs are synthetic.\n")
+        write(root, asset, (HERE / "reference.svg").read_bytes())
+        write(root, "examples/data/raw.svg", (HERE / "reference.svg").read_bytes())
+        write(root, "examples/data/value.txt", b"2.5\n")
+        write(root, "examples/data/helper.py", b"def integral(value):\n    return value * 1.0\n")
+        bundle = root / "executed" / bundle_path(entry)
+        for filename, data in build_bundle(entry, root).items():
+            write(bundle, filename, data)
+
+        manifest = json.loads((bundle / "manifest.json").read_bytes())
+        notebook_name = manifest["notebook"]["path"]
+        notebook = execute(bundle / notebook_name)
+        measure = next(cell for cell in notebook.cells if cell.id == "measure")
+        measured, = (output.data["application/json"]["integral"] for output in measure.outputs
+                     if "application/json" in output.get("data", {}))
+        assert measured == expected
+        notebook_bytes = json_bytes(notebook)
+        check = {"cell": "measure", "name": "integral", "expected": expected, "atol": 1e-12, "rtol": 0.0}
+        manifest.update(
+            stage="executed", notebook=file_record(notebook_name, notebook_bytes),
+            execution={
+                "profile": "short",
+                "settings": {"args": [], "timeout_seconds": 30, "threads": 1, "memory_mib": 4096, "checks": [check]},
+                "environment": {"python": platform.python_version(), "platform": sys.platform,
+                                "machine": platform.machine(), "packages": {}},
+                "tools": {"runner_sha256": file_record(HERE.name, Path(__file__).read_bytes())["sha256"],
+                          **{tool: version(tool) for tool in ("nbformat", "nbclient", "ipykernel")}},
+                "checks": [{**check, "actual": measured}],
+            },
+            outputs=[
+                {"cell": "measure", "kinds": ["text", "table", "math", "image"]},
+                {"cell": "geometry", "kinds": ["image"]},
+            ],
+        )
+        write(bundle, notebook_name, notebook_bytes)
+        write(bundle, "manifest.json", json_bytes(manifest))
+    write(root, catalog_path, json_bytes(catalog))
+
+
+def check(bundle):
+    manifest = json.loads((bundle / "manifest.json").read_bytes())
+    notebook_path = bundle / manifest["notebook"]["path"]
+    saved = nbformat.read(notebook_path, as_version=4)
+    nbformat.validate(saved)
+    rerun = execute(notebook_path)
+    for notebook in (saved, rerun):
+        measure = next(cell for cell in notebook.cells if cell.id == "measure")
+        numbers = [output.data["application/json"]["integral"] for output in measure.outputs
+                   if "application/json" in output.get("data", {})]
+        assert numbers == [2.5]
+        assert any("image/png" in output.get("data", {}) for output in measure.outputs)
+
+
+if __name__ == "__main__":
+    action, location = sys.argv[1:]
+    {"stage": stage, "check": check}[action](Path(location).resolve())

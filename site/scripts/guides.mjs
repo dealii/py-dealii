@@ -4,8 +4,9 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { visit } from 'unist-util-visit'
 import { catalogPages } from '../catalog/pages.mjs'
-import { catalogFile, readCatalog } from '../catalog/validate.mjs'
+import { readCatalog } from '../catalog/validate.mjs'
 import { guides } from './manual.mjs'
+import { notebookChapter, publicationRepository } from './notebook-site.mjs'
 import { github, sitePath } from './site-base.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
@@ -55,8 +56,8 @@ export function guideContent(source, { section, sections, source: filename }) {
   return { title: headings[0].title, body: body.join('\n').trim() }
 }
 
-export async function readGuide(guide) {
-  const filename = path.resolve(repository, guide.source)
+export async function readGuide(guide, root = repository) {
+  const filename = path.resolve(root, guide.source)
   const source = await readFile(filename, 'utf8').catch((error) => {
     if (error.code !== 'ENOENT') throw error
     throw new Error(`Guide source "${guide.source}" missing for "${guide.slug}"`, { cause: error })
@@ -111,11 +112,15 @@ export function withGuides(local) {
       await local.load(context)
 
       async function loadPage(page) {
-        const { slug, source, description, tableOfContents } = page
+        const { slug, source, entry, description, tableOfContents } = page
         let { title, body } = page
         let filename
         let filePath
-        if (source) {
+        if (entry) {
+          const notes = await readGuide(page, publicationRepository)
+          const chapter = await notebookChapter(page, displayMath(notes.body))
+          body = [chapter.body, page.attribution, page.after].filter(Boolean).join('\n\n')
+        } else if (source) {
           filename = path.resolve(repository, source)
           filePath = path.relative(fileURLToPath(context.config.root), filename)
           const guide = await readGuide(page)
@@ -139,7 +144,7 @@ export function withGuides(local) {
       const guideSlugs = new Set(guides.map(({ slug }) => slug))
       let previousCatalogPages = new Map()
       async function loadCatalog() {
-        const pages = catalogPages(readCatalog())
+        const pages = catalogPages(readCatalog(publicationRepository))
         const previousSources = new Set([...previousCatalogPages.values()].map(({ source }) => source))
         const sources = new Set()
         for (const { slug, source } of pages) {
@@ -166,17 +171,18 @@ export function withGuides(local) {
         }
         previousCatalogPages = newCatalogPages
         if (context.watcher) {
-          for (const source of sources) context.watcher.add(path.resolve(repository, source))
+          for (const source of sources) context.watcher.add(path.resolve(publicationRepository, source))
         }
       }
 
       await loadCatalog()
       await Promise.all(guides.map(loadPage))
       if (context.watcher) {
+        const catalogFile = path.join(publicationRepository, 'site/catalog/catalog.json')
         context.watcher.add(catalogFile)
         context.watcher.on('change', async (changed) => {
           if (changed !== catalogFile && ![...previousCatalogPages.values()].some(({ source }) =>
-            source && changed === path.resolve(repository, source))) return
+            source && changed === path.resolve(publicationRepository, source))) return
           try {
             await loadCatalog()
           } catch (error) {

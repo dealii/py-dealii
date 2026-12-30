@@ -29,3 +29,26 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.sl-markdown-content .notebook-cell,
+.sl-markdown-content .notebook-downloads {
+  min-width: 0;
+}
+
+.sl-markdown-content .notebook-cell pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.sl-markdown-content .notebook-cell figure {
+  margin-inline: 0;
+}
+
+.sl-markdown-content .notebook-cell img {
+  max-width: 100%;
+  height: auto;
+}
+
+.sl-markdown-content .notebook-cell figcaption {
+  color: var(--sl-color-gray-3);
+}

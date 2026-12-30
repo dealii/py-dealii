@@ -98,6 +98,59 @@ separate lines for display math. The Poisson tutorial is at
 relative to the project prefix. Future guides can use `/tutorials/...` and
 the API reference can use `/reference/...`.
 
+### Preview and verify executed chapters
+
+Set `PY_DEALII_NOTEBOOKS` to the root containing the verified execution
+bundles. Use the same repository revision to produce the bundles and build
+the site. For example, after generating and checking the short profile into
+`build/published`, run these commands from the repository root.
+
+```sh
+PY_DEALII_NOTEBOOKS="$PWD/build/published" npm run build --prefix site
+npm run preview --prefix site
+```
+
+Only catalog entries marked `published` use the execution bundles. The
+static build validates bundle identity, source and input digests, the saved
+notebook, the original entry links and the declared outputs by cell ID.
+It renders the notebook cells in order and appends the cataloged Markdown
+page as supplemental notes. Put the chapter narrative and code in the Python
+percent script. Place math and tables beside the calculations that produce
+them, and label figures with alternate text and captions. Use inline PNGs
+for results, or reference a local static image declared in the catalog.
+Raw HTML in narrative cells displays as text. Rich output uses a restricted
+HTML element and attribute set. SVG figures are cleaned and published as PNGs.
+
+The page links to `/downloads/<collection>/<slug>/` under the configured
+prefix. Use `tutorial` or `gallery` as the collection. The Python source,
+executed notebook and manifest keep their original names and exact bytes.
+`bundle.zip` contains those files and every declared input at its staged
+path. Common source and data file types also have direct URLs. Use the ZIP
+to retrieve exact inputs of other types, including original SVG and HTML.
+The images embedded in the chapter are separate static presentation assets.
+
+Before publication, open the chapter in the PR preview at the project
+prefix. Check the original chapter and pinned source links against the
+catalog and open both links. Find the chapter through search. Check cell
+order, table values and units, captions, alternate text, relative links and
+figure content in light and dark mode and at mobile width. Inspect the
+downloaded notebook with execution disabled to confirm its saved results.
+Extract the ZIP into an empty directory and run the displayed command with
+the recorded environment. Restart the notebook kernel and run all cells
+from the extracted directory. Compare the results with the recorded
+profile. After deployment, repeat the direct page, search and download
+checks against the public URL in a signed-out browser.
+
+The documentation PR job exercises those static paths with a synthetic
+tutorial and Gallery entry at two prefixes. The fixture executes with
+Python alone. To reproduce it locally, install the fixture tooling in a
+Python environment and run the preview test.
+
+```sh
+python -m pip install -r site/scripts/fixtures/notebook-preview/requirements.txt
+npm run test:preview --prefix site
+```
+
 ## Artwork and typography
 
 - [Coral's documentation site](https://github.com/2listic/coral/tree/5dd8ef7583b4fcc3ee2c0ccaf80c8e862fae2ff6/site)
