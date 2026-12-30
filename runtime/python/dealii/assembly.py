@@ -18,18 +18,7 @@ from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
 from .model import FunctionSpace
 from .model.objects import _Domain, _native
-
-
-@dataclass(frozen=True)
-class QGauss:
-    """A reference-cell Gauss rule with order n, per axis on tensor cells."""
-
-    n: int
-
-    def __post_init__(self):
-        if isinstance(self.n, bool) or not isinstance(self.n, Integral) or self.n < 1:
-            raise ValueError("QGauss expects a positive integer number of points")
-        object.__setattr__(self, "n", int(self.n))
+from .quadrature import QGauss
 
 
 @dataclass(frozen=True)

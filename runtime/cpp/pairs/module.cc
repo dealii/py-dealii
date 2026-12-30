@@ -12,6 +12,8 @@ namespace nb = nanobind;
 
 namespace py_dealii
 {
+  void register_quadrature(nb::module_ &);
+
 #define PY_DEALII_PAIR(dim, spacedim) void register_pair_##dim##_##spacedim(nb::module_ &);
 #include "native_pairs.inc"
 #undef PY_DEALII_PAIR
@@ -39,6 +41,7 @@ NB_MODULE(_native, module)
 #undef PY_DEALII_PAIR
 
   py_dealii::register_sparsity_patterns(module);
+  py_dealii::register_quadrature(module);
 
   module.def("_for_dimensions", [modules = std::move(modules)](const int dim, const int spacedim) -> nb::object {
     const auto entry = modules.find({dim, spacedim});

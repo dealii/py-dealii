@@ -678,6 +678,12 @@ python examples/adaptation/kelly_refine.py
 
 ```text wrap
 d.QGauss(n)
+d.QGaussLobatto(n)
+d.QMidpoint()
+d.QTrapezoid()
+d.QSimpson()
+d.QIterated(base, repeats)
+d.Quadrature(points, weights)
 d.DirichletBC(space, value, boundary)
 d.assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 d.assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
@@ -693,6 +699,43 @@ use `n` points per axis and triangles use the native simplex rule of order
 For a nonpolynomial form it uses the largest element degree plus two.
 Nonaffine polynomial forms use at least that order and one above their
 affine rule. Use one explicit rule throughout numerical comparisons.
+
+All quadrature constructors are available on the module and on every
+`Dimensions` context. They describe rules independently of the context.
+The integration entity determines the reference cell and the number of
+reference axes. A triangle edge uses the line rule on `[0, 1]`, and a
+tetrahedron face uses the triangle rule. A line cell itself also uses one
+reference axis.
+
+`QGaussLobatto(n)` requires at least two points per axis. The midpoint,
+trapezoid, Simpson and Gauss–Lobatto rules form native tensor products on
+hypercubes. `QIterated(base, repeats)` divides each reference axis of a
+positive-dimensional hypercube into that many equal intervals. It uses
+the native line rule on every interval and combines the weights at shared
+endpoints. For example, `QIterated(QTrapezoid(), 3)` yields four nodes per
+axis, including the endpoints. Orders and repeat counts must be integers
+in the native range. Incompatible cell types and sizes that overflow
+native storage raise an exception.
+
+`Quadrature(points, weights)` takes real integer or floating-point
+array-like inputs with shapes `(n, integration_dimension)` and `(n,)`,
+with `n > 0`. It copies C-order, Fortran-order and strided inputs to
+C-contiguous, native-endian float64 storage and checks finiteness after
+conversion. The `points` and `weights` properties give read-only views
+of that snapshot. Coordinates and weights use the deal.II reference
+entity, for example `[0, 1]^2` for the unit square or the triangle
+with vertices `(0, 0), (1, 0), (0, 1)` and area `1/2`. Supply a separate
+one-coordinate rule for a 2D face. Explicit quadrature preserves order
+and finite signed weights exactly after conversion. Store reference
+weights and leave the physical measure to the integration operation.
+
+An explicit base for `QIterated` must have shape `(n, 1)`, points on
+`[0, 1]` and weights summing to one within `1e-13`. If both endpoints
+are present, each must appear once so deal.II can combine their weights.
+The new prescriptions are available through the
+[internal quadrature resolver](../contracts.md#quadrature-resolver).
+The FEValues, assembly and error-estimation entry points currently accept
+`QGauss` and their existing automatic choices.
 
 Pass `mapping=` to choose a degree-one map compatible with the
 triangulation's reference cell. The defaults are Q1 on quadrilaterals and
