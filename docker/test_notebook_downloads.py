@@ -11,7 +11,7 @@ import nbformat
 
 from notebook_downloads import stage_downloads, trusted_downloads, verify_downloads
 from smoke_notebooks import rerun
-from scripts.tutorial_catalog import read_catalog
+from scripts.tutorial_catalog import CATALOG, PINS, read_catalog
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,9 +27,12 @@ class ImageDownloadsTest(unittest.TestCase):
         template = repository / "notebooks/Start.ipynb"
         template.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "notebooks/Start.ipynb", template)
-        catalog = repository / "site/catalog/catalog.json"
+        catalog = repository / CATALOG
         catalog.parent.mkdir(parents=True)
-        entries = read_catalog(ROOT)["entries"]
+        # Resolve chapter status in the empty fixture tree.
+        shutil.copyfile(ROOT / CATALOG, catalog)
+        shutil.copyfile(ROOT / PINS, repository / PINS)
+        entries = read_catalog(repository)["entries"]
         by_id = {entry["id"]: entry for entry in entries}
         step = {**by_id["step-1"], "status": "implemented", "python": "examples/step1/step1.py",
                 "expected_outputs": [{"cell": "figure", "kind": "image"}]}
