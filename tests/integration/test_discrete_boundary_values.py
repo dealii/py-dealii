@@ -71,6 +71,7 @@ def test_discrete_global_dofs_match_each_side_and_full_boundary(degree, family):
 
 @pytest.mark.parametrize("degree", [1, 2])
 def test_adaptive_lifting_reconstruction_and_reassembly(tmp_path, degree):
+    s = d.Dimensions(2)
     V = square_space(d, degree, adaptive=True)
     tria, dh = V.triangulation, V.dof_handler
     px, py = d.DoFTools.map_dofs_to_support_points(dh).T
@@ -100,9 +101,9 @@ def test_adaptive_lifting_reconstruction_and_reassembly(tmp_path, degree):
     assert 0 < len(free) < np.count_nonzero(~exterior)
     homogeneous = coordinate.constraints.homogeneous()
     extension = np.column_stack([
-        d.apply_constraints(homogeneous, column) for column in np.eye(V.n_dofs)[free]
+        s.apply_constraints(homogeneous, column) for column in np.eye(V.n_dofs)[free]
     ])
-    lift = d.apply_constraints(coordinate.constraints, np.zeros(V.n_dofs))
+    lift = s.apply_constraints(coordinate.constraints, np.zeros(V.n_dofs))
     raw_matrix, raw_rhs = d.assemble(a, **options), d.assemble(L, **options)
     np.testing.assert_allclose(
         system.rhs[free], extension.T @ (raw_rhs - raw_matrix.vmult(lift.tolist())),
@@ -123,13 +124,14 @@ def test_adaptive_lifting_reconstruction_and_reassembly(tmp_path, degree):
     np.testing.assert_array_equal(system.rhs, old_rhs)
     assert not np.allclose(updated.rhs[free], old_rhs[free])
     for assembled, prescribed in [(system, exact), (updated, exact + 3.)]:
-        state = d.apply_constraints(assembled.constraints, np.zeros(V.n_dofs))
+        state = s.apply_constraints(assembled.constraints, np.zeros(V.n_dofs))
         np.testing.assert_allclose(state[exterior], prescribed[exterior], atol=1e-14, rtol=0)
     assert d.solve(a == L, solution, [bc], backend="gmres", **options).converged
     np.testing.assert_allclose(solution.snapshot()[1], exact + 3., atol=1e-11, rtol=0)
 
 
 def test_discrete_provenance_and_retained_source():
+    s = d.Dimensions(2)
     V = square_space(d, 1)
     tria, dh = V.triangulation, V.dof_handler
     foreign = d.FunctionSpace(tria, "Q", 1)
@@ -149,15 +151,16 @@ def test_discrete_provenance_and_retained_source():
 
     bc = d.DirichletBC(V, source, 0)
     with pytest.raises(ValueError, match="exact system space"):
-        d.prepare_constraints(alias, [bc])
+        s.prepare_constraints(alias, [bc])
     trace = d.VectorTools.interpolate_boundary_values(dh, 0, source)
     del source
-    constraints = d.prepare_constraints(V, [bc])
+    constraints = s.prepare_constraints(V, [bc])
     del bc
     assert dict(trace) == {i: constraints.inhomogeneity(i) for i in trace}
 
 
 def test_discrete_trace_edit_lock_and_selected_values():
+    s = d.Dimensions(2)
     V = square_space(d, 2)
     dh = V.dof_handler
     source = d.Function(V)
@@ -169,7 +172,7 @@ def test_discrete_trace_edit_lock_and_selected_values():
         with pytest.raises(RuntimeError, match="being edited"):
             interpolate(dh, 1, source)
         with pytest.raises(RuntimeError, match="being edited"):
-            d.prepare_constraints(V, [bc])
+            s.prepare_constraints(V, [bc])
         assert dict(old) == dict.fromkeys(old, 0.)
     assert dict(interpolate(dh, 1, source)) == dict.fromkeys(old, 2.)
 
@@ -177,19 +180,20 @@ def test_discrete_trace_edit_lock_and_selected_values():
         edit[:] = np.nan
         edit[list(old)] = 4.
     assert dict(interpolate(dh, 1, source)) == dict.fromkeys(old, 4.)
-    constraints = d.prepare_constraints(V, [bc])
+    constraints = s.prepare_constraints(V, [bc])
     assert all(constraints.inhomogeneity(i) == 4. for i in old)
     with pytest.raises(ValueError, match="must be finite"):
         interpolate(dh, 0, source)
     with pytest.raises(ValueError, match="must be finite"):
-        d.prepare_constraints(V, [d.DirichletBC(V, source, "on_boundary")])
+        s.prepare_constraints(V, [d.DirichletBC(V, source, "on_boundary")])
     with pytest.raises(ValueError, match="unknown Dirichlet boundary ID"):
         interpolate(dh, 99, source)
     with pytest.raises(ValueError, match="unknown Dirichlet boundary ID"):
-        d.prepare_constraints(V, [d.DirichletBC(V, source, 99)])
+        s.prepare_constraints(V, [d.DirichletBC(V, source, 99)])
 
 
 def test_conditions_share_one_read_per_function(monkeypatch):
+    s = d.Dimensions(2)
     V = square_space(d, 1)
     source = d.Function(V).assign(np.ones(V.n_dofs))
     original = d.Function._gather_dof_values
@@ -203,13 +207,13 @@ def test_conditions_share_one_read_per_function(monkeypatch):
 
     monkeypatch.setattr(d.Function, "_gather_dof_values", gather)
     conditions = [d.DirichletBC(V, source, boundary) for boundary in [0, 2]]
-    constraints = d.prepare_constraints(V, conditions)
+    constraints = s.prepare_constraints(V, conditions)
     points = d.DoFTools.map_dofs_to_support_points(V.dof_handler)
     indices = np.flatnonzero(np.any(points == 0., axis=1)).tolist()
     assert reads == [indices]
     assert [constraints.inhomogeneity(i) for i in indices] == [1.] * len(indices)
     with pytest.raises(ValueError, match="conflicting Dirichlet values"):
-        d.prepare_constraints(V, [*conditions, d.DirichletBC(V, 0., 0)])
+        s.prepare_constraints(V, [*conditions, d.DirichletBC(V, 0., 0)])
 
 
 @pytest.mark.parametrize("change", ["renumber", "redistribute", "refine"])
