@@ -16,6 +16,8 @@
 
 namespace py_dealii
 {
+  struct TaggedConnectivity;
+
   template <int dim, int spacedim>
   class TriangulationHandle
   {
@@ -75,6 +77,9 @@ namespace py_dealii
 
     bool
     has_affine_cells() const;
+
+    void
+    create_from_tagged_connectivity(const TaggedConnectivity &data);
 
     void
     read_ucd(std::istream &input);
@@ -216,6 +221,9 @@ namespace py_dealii
 
   template <>
   bool TriangulationHandle<3, 3>::has_affine_cells() const;
+
+  template <>
+  void TriangulationHandle<2, 2>::create_from_tagged_connectivity(const TaggedConnectivity &);
 
   using Mesh = TriangulationHandle<2, 2>;
   using DofLayout = DofLayoutHandle<2, 2>;

@@ -48,6 +48,8 @@ target_sources(_native PRIVATE cpp/discretization/grid_in.cc)
 install(TARGETS _native LIBRARY DESTINATION dealii)
 
 target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
+target_sources(_native PRIVATE cpp/discretization/tagged_connectivity.cc
+                               cpp/discretization/tagged_connectivity_bindings.cc)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -86,6 +88,14 @@ if(BUILD_TESTING)
   target_include_directories(test_native_cells PRIVATE cpp)
   target_link_libraries(test_native_cells PRIVATE dealii::dealii)
   add_test(NAME native_cells COMMAND test_native_cells)
+
+  add_executable(test_native_tagged_connectivity
+    ../tests/discretization/native_tagged_connectivity.cc
+    cpp/discretization/tagged_connectivity.cc
+    cpp/pairs/types_2_2.cc)
+  target_include_directories(test_native_tagged_connectivity PRIVATE cpp)
+  target_link_libraries(test_native_tagged_connectivity PRIVATE dealii::dealii)
+  add_test(NAME native_tagged_connectivity COMMAND test_native_tagged_connectivity)
 
   add_executable(test_native_step_one_grids
     ../tests/discretization/native_step_one_grids.cc

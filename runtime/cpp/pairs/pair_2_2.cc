@@ -7,6 +7,7 @@
 #include "discretization/kelly_estimator.h"
 #include "discretization/native_bindings.templates.h"
 #include "discretization/solution_transfer.h"
+#include "discretization/tagged_connectivity.h"
 #include "discretization/triangulation_cell_bindings.h"
 #include "discretization/triangulation_manifold_bindings.h"
 #include "kernel/assembly_bindings.h"
@@ -36,5 +37,6 @@ namespace py_dealii
     register_grid_in(module);
     register_grid_out(module);
     register_solution_transfer(module);
+    register_tagged_connectivity(module);
   }
 } // namespace py_dealii
