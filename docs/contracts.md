@@ -4,6 +4,9 @@
 
 The [D1–D5 decisions](plan.md) set the required behavior. The runtime uses nanobind. Concrete signatures and the kernel buffer layout remain under review.
 
+The [adaptive runtime contract](adaptive-contract.md) specifies the proposed M6 API,
+owner checks, array conventions and step-6 assembly paths.
+
 ## 1. Python objects and ownership
 
 | Object | Symbolic responsibility | Native responsibility |
