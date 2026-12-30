@@ -6,11 +6,11 @@ on:
     branches: [main]
     paths:
       - .github/workflows/notebook.yml
+      - .github/dependencies/pull-image.sh
       - docker/**
       - notebooks/**
       - compiler/**
       - runtime/**
-  workflow_call:
 
 permissions:
   contents: read
@@ -21,11 +21,10 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/dealii/py-dealii
-  BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
 
 jobs:
   build:
-    if: github.repository == 'dealii/py-dealii'
+    if: github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
@@ -42,15 +41,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Build on native hardware
-        run: |
-          docker build --file docker/Dockerfile --tag notebook:ci \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
-          test "$(docker image inspect notebook:ci --format '{{.Architecture}}')" = "${{ matrix.arch }}"
-      - name: Execute the notebook and check the server
-        run: bash docker/smoke-test.sh notebook:ci
+      - uses: ./docker/ci
+        with:
+          arch: ${{ matrix.arch }}
+          ghcr-token: ${{ github.token }}
       - name: Push the tested image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -61,7 +56,6 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       packages: write

@@ -215,6 +215,10 @@ class PullRequestSelectionTest(unittest.TestCase):
         self.assertEqual(select(["docs/tutorials/poisson.md"]), {"docs"})
         self.assertEqual(select(["docs/reference/python.md"]), {"docs", "runtime"})
         self.assertEqual(select([".github/dependencies/action.yml"]), {"dependencies"})
+        self.assertEqual(select([".github/dependencies/pull-image.sh"]),
+                         {"dependencies", "runtime", "notebook"})
+        self.assertEqual(select([".github/workflows/notebook-check.yml"]), {"notebook"})
+        self.assertEqual(select(["docker/Dockerfile"]), {"runtime", "notebook"})
         self.assertEqual(select(["compiler/pyproject.toml"]),
                          {"compiler", "runtime", "notebook", "dependencies"})
         self.assertEqual(select(["examples/poisson/poisson.py"]), {"runtime", "docs"})

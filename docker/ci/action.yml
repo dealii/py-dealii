@@ -1,0 +1,39 @@
+name: Build and verify the notebook image
+description: Pull the pinned dependencies and verify the notebook image on native hardware.
+inputs:
+  arch:
+    description: Native Linux image architecture.
+    required: true
+  ghcr-token:
+    description: GitHub Actions token with read access to the dependency package.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Pull the pinned dependency image with read access
+      id: dependencies
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+        GHCR_TOKEN: ${{ inputs.ghcr-token }}
+      run: |
+        base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/Dockerfile)
+        bash .github/dependencies/pull-image.sh "$base_image" "$ARCH"
+        docker tag "$base_image" py-dealii-dependencies:ci
+        echo "image=$base_image" >> "$GITHUB_OUTPUT"
+    - name: Build on native hardware
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+        BASE_IMAGE: ${{ steps.dependencies.outputs.image }}
+        BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+      run: |
+        time docker build --file docker/Dockerfile --tag notebook:ci \
+          --build-arg BASE_IMAGE=py-dealii-dependencies:ci \
+          --label "org.opencontainers.image.base.name=$BASE_IMAGE" \
+          --label "org.opencontainers.image.base.digest=${BASE_IMAGE##*@}" \
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+        test "$(docker image inspect notebook:ci --format '{{.Os}}/{{.Architecture}}')" = "linux/$ARCH"
+    - name: Execute the notebook and check the server
+      shell: bash
+      run: bash docker/smoke-test.sh notebook:ci

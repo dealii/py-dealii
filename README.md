@@ -6,10 +6,13 @@ Read the [py-dealii manual](https://dealii.github.io/py-dealii/) for installatio
 
 ## Start Jupyter locally
 
-From the repository root on Linux or macOS, build the image once. This works without access to the project's GitHub Container Registry (GHCR) package.
+From the repository root on Linux or macOS, build the dependencies locally and
+use them as the base for the notebook image. These commands use the upstream
+deal.II image and build both project packages from your checkout.
 
 ```sh
-docker build -f docker/Dockerfile -t py-dealii:local .
+docker build -f .github/dependencies/Dockerfile -t py-dealii-dependencies:local .github/dependencies
+docker build -f docker/Dockerfile --build-arg BASE_IMAGE=py-dealii-dependencies:local -t py-dealii:local .
 ```
 
 Start the server each time with the port published on the host's loopback interface.
@@ -46,7 +49,11 @@ To run the same checks as CI against a locally built image, use
 bash docker/smoke-test.sh py-dealii:local
 ```
 
-The [image workflow](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml) tests AMD64 and ARM64 on native runners. Changes to the library, notebook, image or workflow trigger a build. Pull requests only run checks. Successful builds on `main` publish `latest`, `9.8.0` and `sha-<full commit>` to GHCR. A manual run on `main` can rebuild the image.
+Both the [pull request checks](https://github.com/dealii/py-dealii/actions/workflows/pr.yml)
+and the [image workflow](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml)
+test AMD64 and ARM64 on native runners. Pull request jobs have read access to
+the dependency package. Successful builds on upstream `main` publish `latest`,
+`9.8.0` and `sha-<full commit>` to GHCR. A manual run on `main` can rebuild the image.
 
 #### Dependency image
 
@@ -67,16 +74,18 @@ gh workflow run dependencies.yml -R dealii/py-dealii --ref main \
 
 The run summary records the upstream and published index digests, the tested
 platform digests and their compressed layer sizes, and the Python package lock
-checksum. If either platform fails, the workflow leaves the requested tag as
-it was. GHCR may create the package as private. On first publication, a package
-admin may need to set the [dependency package](https://github.com/orgs/dealii/packages/container/package/py-dealii-dependencies)
-visibility to **Public**. Rerun the failed anonymous pull jobs on both native
-runners before adopting the image.
+checksum. A failed platform build leaves the requested tag as it was. After
+publication, read-only jobs verify the index by digest and pull both native
+platforms with the GitHub Actions token. The repository needs Actions read
+access to the dependency package. A package admin can optionally make the
+[dependency package](https://github.com/orgs/dealii/packages/container/package/py-dealii-dependencies)
+public for external users.
 
-For a CI digest update, use the index digest from the successful anonymous
-pull jobs in `ghcr.io/dealii/py-dealii-dependencies:<tag>@sha256:<index-digest>`.
-Keep the previous digest in version control so a rollback can restore that
-reference even after the tag moves. Re-run the affected checks for either change.
+Runtime CI and the notebook build share the `BASE_IMAGE` default in
+[docker/Dockerfile](docker/Dockerfile). For a CI digest update, use the index
+digest from the authenticated verification jobs in
+`ghcr.io/dealii/py-dealii-dependencies:<tag>@sha256:<index-digest>`. Run the runtime
+and notebook checks. To roll back, restore the previous reference in that file.
 
 From a committed checkout, build and test the recipe locally with Docker and
 Buildx. Use `amd64` on x86-64 or `arm64` on AArch64. To override the upstream
