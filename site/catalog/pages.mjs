@@ -1,4 +1,5 @@
 import { github, sitePath } from '../scripts/site-base.mjs'
+import tutorialGuides from '../scripts/tutorial-guides.json' with { type: 'json' }
 
 export const catalogLandings = [
   { collection: 'tutorial', slug: 'tutorials', title: 'Tutorials',
@@ -84,9 +85,7 @@ function landingPage(landing, entries, graph) {
 
   return [
     landing.collection === 'tutorial'
-      ? [link('Poisson guide', sitePath('tutorials/poisson/')),
-        link('Compiler guide', sitePath('tutorials/compiler/')),
-        link('Hyperelasticity guide', sitePath('tutorials/hyperelastic/'))].join(' · ')
+      ? tutorialGuides.map(({ landingLabel, slug }) => link(landingLabel, sitePath(`${slug}/`))).join(' · ')
       : '',
     'Planned entries link to the original deal.II documentation.',
     landing.collection === 'tutorial' ? '## Browse by number' : '## Browse by title',

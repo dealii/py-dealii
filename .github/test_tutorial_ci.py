@@ -1,0 +1,270 @@
+"""Regression tests for PR selection and trusted Pages freshness."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+from pages_publication import last_publication, publication
+from pr_checks import select
+from tutorial_changes import CATALOG, GUIDES, difference, registered_paths, snapshot
+
+
+GUIDES_FIXTURE = [
+    {
+        "group": "Tutorials",
+        "slug": f"tutorials/{name}",
+        "source": f"docs/tutorials/{name}.md",
+        "description": name,
+        "landingLabel": name,
+        "inputs": ["data/shared.csv", f"examples/{name}.py"],
+    }
+    for name in ("first", "second")
+]
+
+
+class TutorialTreeTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        cwd = Path.cwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(directory.name)
+        self.git("init", "--quiet")
+        self.git("config", "user.name", "Tutorial CI test")
+        self.git("config", "user.email", "tutorial-ci@example.invalid")
+        self.write("README.md", "Project")
+        self.legacy = self.commit()
+        self.guides = copy.deepcopy(GUIDES_FIXTURE)
+        self.write(GUIDES, json.dumps(self.guides))
+        self.write("docs/tutorials/first.md", "# First")
+        self.write("docs/tutorials/second.md", "# Second")
+        self.write("examples/first.py", "print(1)")
+        self.write("examples/second.py", "print(2)")
+        self.write("data/shared.csv", "1,2")
+        self.baseline = self.commit()
+
+    @staticmethod
+    def git(*args):
+        return subprocess.check_output(["git", *args], text=True).strip()
+
+    @staticmethod
+    def write(path, content):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "Tutorial test fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def changed(self, head):
+        return difference(snapshot(self.baseline), snapshot(head))
+
+    def eligible(self, candidate, latest, baseline, *, manual=False):
+        return publication(candidate, latest, baseline, manual=manual)[0]
+
+    def test_single_guide_and_referenced_example(self):
+        self.write("docs/tutorials/first.md", "# First\n\nRevised prose")
+        self.write("examples/first.py", "print(3)")
+        changes = self.changed(self.commit())
+        self.assertEqual(changes["entries"], {
+            "tutorials/first": {
+                "change": "changed",
+                "metadata": False,
+                "paths": ["docs/tutorials/first.md", "examples/first.py"],
+            }
+        })
+        self.assertFalse(changes["navigation"])
+
+    def test_shared_assets_refresh_each_consumer(self):
+        self.write("data/shared.csv", "3,4")
+        updated = self.commit()
+        Path("data/shared.csv").unlink()
+        deleted = self.commit()
+        for revision in (updated, deleted):
+            changes = self.changed(revision)
+            self.assertEqual(set(changes["entries"]), {"tutorials/first", "tutorials/second"})
+            for entry in changes["entries"].values():
+                self.assertEqual(entry["paths"], ["data/shared.csv"])
+
+    def test_rename_delete_and_add(self):
+        Path("docs/tutorials/first.md").rename("docs/tutorials/renamed.md")
+        Path("docs/tutorials/second.md").unlink()
+        self.guides[0].update(slug="tutorials/renamed", source="docs/tutorials/renamed.md")
+        self.guides.pop()
+        self.write(GUIDES, json.dumps(self.guides))
+        self.write("docs/tutorials/new.md", "# New")
+        changes = self.changed(self.commit())
+        self.assertEqual(
+            {slug: detail["change"] for slug, detail in changes["entries"].items()},
+            {"tutorials/first": "removed", "tutorials/renamed": "added", "tutorials/second": "removed"},
+        )
+        self.assertTrue(changes["navigation"])
+        self.assertEqual(changes["unassigned"], ["docs/tutorials/new.md"])
+
+    def test_metadata_and_navigation(self):
+        self.guides[0]["description"] = "Updated description"
+        self.guides.reverse()
+        self.write(GUIDES, json.dumps(self.guides))
+        changes = self.changed(self.commit())
+        self.assertEqual(changes["entries"]["tutorials/first"]["paths"], [])
+        self.assertTrue(changes["entries"]["tutorials/first"]["metadata"])
+        self.assertTrue(changes["navigation"])
+
+    def catalog_fixture(self):
+        entries = [
+            {
+                "collection": "tutorial", "id": "step-1", "slug": "step-1",
+                "title": "Numbered tutorial", "status": "implemented",
+                "python": "examples/step1/step1.py", "page": None, "assets": [],
+                "inputs": [{"path": "data/catalog.csv", "target": "shared.csv"}],
+                "prerequisites": [],
+                "upstream": {"documentation": "https://example.invalid/step-1"},
+            },
+            {
+                "collection": "gallery", "id": "sample", "slug": "sample",
+                "title": "Gallery sample", "status": "published",
+                "python": "examples/gallery/sample.py", "page": "docs/code-gallery/sample.md",
+                "assets": ["docs/code-gallery/sample.png"],
+                "inputs": [{"path": "data/catalog.csv", "target": "shared.csv"}],
+                "prerequisites": ["step-1"],
+                "upstream": {"documentation": "https://example.invalid/gallery"},
+            },
+        ]
+        for path in ("examples/step1/step1.py", "examples/gallery/sample.py",
+                     "docs/code-gallery/sample.md", "docs/code-gallery/sample.png", "data/catalog.csv"):
+            self.write(path, "Catalog fixture input")
+        self.write(CATALOG, json.dumps({"schema_version": 1, "entries": entries}))
+        return entries, self.commit()
+
+    def test_catalog_tracks_referenced_inputs_for_tutorials_and_gallery(self):
+        _, catalog_base = self.catalog_fixture()
+        self.write("data/catalog.csv", "Updated input")
+        self.write("docs/code-gallery/sample.png", "Updated plot")
+        changes = difference(snapshot(catalog_base), snapshot(self.commit()))
+        self.assertEqual(changes["entries"]["tutorials/step-1"]["paths"], ["data/catalog.csv"])
+        self.assertEqual(changes["entries"]["code-gallery/sample"]["paths"],
+                         ["data/catalog.csv", "docs/code-gallery/sample.png"])
+        self.assertEqual(len(changes["entries"]), 2)
+        self.assertEqual(changes["catalog_landings"], [])
+
+    def test_catalog_tracks_labels_on_both_ends_of_reading_links(self):
+        entries, catalog_base = self.catalog_fixture()
+        entries[0]["title"] = "Updated tutorial title"
+        self.write(CATALOG, json.dumps({"schema_version": 1, "entries": entries}))
+        changes = difference(snapshot(catalog_base), snapshot(self.commit()))
+        self.assertEqual(changes["catalog_landings"], ["code-gallery", "tutorials"])
+        self.assertEqual(set(changes["entries"]), {"tutorials/step-1", "code-gallery/sample"})
+        for entry in changes["entries"].values():
+            self.assertTrue(entry["metadata"])
+            self.assertEqual(entry["paths"], [])
+
+    def test_library_and_manual_changes(self):
+        for path in ("README.md", "docs/reference/api.md", "runtime/solver.py",
+                     "notebooks/unlisted.ipynb", "examples/unlisted.py", "tests/regression.py"):
+            self.write(path, "Unrelated to tutorials")
+        head = self.commit()
+        self.assertEqual(snapshot(head), snapshot(self.baseline))
+        self.assertFalse(self.eligible(head, head, self.baseline))
+        self.assertTrue(self.eligible(head, head, self.baseline, manual=True))
+        self.assertFalse(self.eligible(self.baseline, head, self.baseline, manual=True))
+
+    def test_unrelated_push_does_not_cancel_or_duplicate_a_tutorial_update(self):
+        self.write("examples/first.py", "print(3)")
+        tutorial = self.commit()
+        self.write("runtime/solver.py", "Unrelated change")
+        later = self.commit()
+        self.assertTrue(self.eligible(tutorial, later, self.baseline))
+        # If the first attempt failed, the unrelated revision picks up the pending change.
+        self.assertTrue(self.eligible(later, later, self.baseline))
+        self.assertFalse(self.eligible(later, later, tutorial))
+
+    def test_later_tutorial_and_successful_manual_deployments_prevent_rollback(self):
+        self.write("examples/first.py", "print(3)")
+        first = self.commit()
+        self.write("examples/second.py", "print(4)")
+        second = self.commit()
+        self.assertFalse(self.eligible(first, second, self.baseline))
+        self.assertEqual(len(self.changed(second)["entries"]), 2)
+        self.assertTrue(self.eligible(second, second, self.baseline))
+        self.write("docs/reference/manual.md", "# Updated manual")
+        manual = self.commit()
+        self.assertFalse(self.eligible(second, manual, manual))
+
+    def test_cold_start(self):
+        self.assertTrue(self.eligible(self.baseline, self.baseline, None))
+        self.assertTrue(self.eligible(self.baseline, self.baseline, self.legacy))
+
+
+class PullRequestSelectionTest(unittest.TestCase):
+    def test_registered_inputs_are_real_files(self):
+        root = Path(__file__).resolve().parents[1]
+        for path in registered_paths():
+            self.assertTrue((root / path).is_file(), path)
+
+    def test_preserves_other_suites(self):
+        self.assertEqual(select(["runtime/solver.py"]), {"runtime", "notebook"})
+        self.assertEqual(select(["examples/unlisted.py"]), {"runtime"})
+        self.assertEqual(select(["notebooks/Start.ipynb"]), {"notebook"})
+        self.assertEqual(select(["notebooks/Poisson.ipynb"]), {"notebook", "docs"})
+        self.assertEqual(select(["docs/tutorials/poisson.md"]), {"docs"})
+        self.assertEqual(select(["docs/reference/python.md"]), {"docs", "runtime"})
+        self.assertEqual(select([".github/dependencies/action.yml"]), {"dependencies"})
+        self.assertEqual(select(["compiler/pyproject.toml"]),
+                         {"compiler", "runtime", "notebook", "dependencies"})
+        self.assertEqual(select(["examples/poisson/poisson.py"]), {"runtime", "docs"})
+        self.assertEqual(select(["data/old-name.csv", "data/new-name.csv"], tutorials=True),
+                         {"docs"})
+
+
+class DeploymentBaselineTest(unittest.TestCase):
+    def test_ignores_failed_skipped_and_other_workflows(self):
+        base = "https://github.com/dealii/py-dealii"
+        sha = "a" * 40
+        deployments = [
+            {"id": number, "ref": "main", "environment": "github-pages", "sha": sha}
+            for number in range(4, 0, -1)
+        ]
+        run = {
+            "path": ".github/workflows/pages.yml",
+            "head_branch": "main",
+            "head_sha": sha,
+            "event": "push",
+            "head_repository": {"full_name": "dealii/py-dealii"},
+        }
+        job = {"head_sha": sha, "steps": [
+            {"name": "Deploy to GitHub Pages", "conclusion": "success"},
+        ]}
+        responses = {
+            "deployments?environment=github-pages&ref=main": deployments,
+            "deployments/4/statuses": [{"state": "failure"}],
+            "deployments/3/statuses": [
+                {"state": "success", "log_url": f"{base}/actions/runs/30/job/300"},
+            ],
+            "deployments/2/statuses": [
+                {"state": "success", "log_url": f"{base}/actions/runs/20/job/200"},
+            ],
+            "deployments/1/statuses": [
+                {"state": "inactive"},
+                {"state": "success", "log_url": f"{base}/actions/runs/10/job/100"},
+            ],
+            "actions/runs/30": run,
+            "actions/runs/20": {**run, "path": ".github/workflows/other.yml"},
+            "actions/runs/10": run,
+            "actions/jobs/300": {**job, "run_id": 30, "steps": []},
+            "actions/jobs/100": {**job, "run_id": 10},
+        }
+
+        def request(path, *, paginate=False):
+            response = responses[path]
+            self.assertEqual(paginate, isinstance(response, list))
+            return response
+
+        self.assertEqual(last_publication(request), sha)
+        responses["actions/jobs/100"]["steps"] = []
+        self.assertIsNone(last_publication(request))

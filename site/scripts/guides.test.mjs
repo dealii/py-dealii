@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { displayMath, guideContent, linkFromGuide, readGuide } from './guides.mjs'
+import { guides } from './manual.mjs'
 import { github, sitePath } from './site-base.mjs'
+import tutorials from './tutorial-guides.json' with { type: 'json' }
+
+test('registered tutorial guides are all included in the manual navigation', () => {
+  const slugs = (entries) => entries.map(({ slug }) => slug).sort()
+  assert.deepEqual(slugs(guides.filter((guide) => guide.slug.startsWith('tutorials/'))),
+    slugs(tutorials))
+})
 
 test('extracts a whole guide or a named section from a canonical source', () => {
   const source = '# Source\n\n## Chapter\r\n\r\nHello.\n\n### Topic\n\nDetails.\n\n## Next\n\nOther.'

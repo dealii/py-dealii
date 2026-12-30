@@ -27,7 +27,7 @@ jobs:
         id: paths
         run: |
           git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
-          python3 .github/pr_checks.py < "$RUNNER_TEMP/files" >> "$GITHUB_OUTPUT"
+          python3 .github/pr_checks.py --revisions HEAD^1 HEAD < "$RUNNER_TEMP/files" >> "$GITHUB_OUTPUT"
 
   compiler:
     needs: changes
