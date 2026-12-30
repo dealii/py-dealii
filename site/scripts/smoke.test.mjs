@@ -36,7 +36,16 @@ test('build emits the splash, notebook instructions, Poisson equations and searc
   const notebook = page('start/notebooks/index.html')
   const poisson = page('tutorials/poisson/index.html')
   const missing = page('404.html')
-  assert.equal(textOf(pageTitle(home)), 'Finite elements from Python')
+  assert.equal(textOf(pageTitle(home)), 'deal.II in Python with UFL')
+  assert.match(textOf(home.find((node) => node.tagName === 'title')), /deal\.II in Python with UFL/)
+  const intro = home.find((node) => attributes(node).class?.split(' ').includes('hero-copy'))
+  assert.match(textOf(intro), /py-dealii is a Python interface to deal\.II/)
+  assert.match(textOf(intro), /weak forms in UFL and use deal\.II/)
+  const links = [...elements(intro)].filter((node) => node.tagName === 'a')
+  assert.equal(attributes(links.find((node) => textOf(node) === 'deal.II')).href,
+    'https://www.dealii.org/')
+  assert.equal(attributes(links.find((node) => textOf(node) === 'UFL')).href,
+    'https://docs.fenicsproject.org/ufl/main/manual/form_language.html')
   assert.equal(textOf(pageTitle(notebook)), 'Start Jupyter locally')
   assert.match(textOf(pageTitle(poisson)), /Scalar Poisson/)
   assert.ok(poisson.some((node) => attributes(node).class?.includes('katex-display')))
@@ -97,7 +106,7 @@ test('Astro preview serves the project prefix, deep links, assets, search and 40
   }
 
   try {
-    assert.match(await (await get('')).text(), /Finite elements from Python/)
+    assert.match(await (await get('')).text(), /deal\.II in Python with UFL/)
     const poisson = await (await get('tutorials/poisson/')).text()
     assert.match(poisson, /Scalar Poisson/)
     assert.match(poisson, /katex-display/)
