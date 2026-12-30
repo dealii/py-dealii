@@ -22,6 +22,16 @@ TOOL_FILES = {
     "site/catalog/schema.json",
     "site/catalog/upstream.json",
 }
+IMAGE_INPUTS = {
+    CATALOG,
+    "scripts/generate_notebooks.py",
+    "scripts/notebook_execution.py",
+    "scripts/notebook_kernel.py",
+}
+
+
+def affects_notebook_image_inputs(paths, repository=REPOSITORY):
+    return bool(IMAGE_INPUTS.intersection(paths)) or uses_catalog_examples(paths, repository)
 
 
 def affects_notebook_generation(paths, repository=REPOSITORY):
@@ -29,6 +39,10 @@ def affects_notebook_generation(paths, repository=REPOSITORY):
         path.startswith("scripts/tests/fixtures/notebook_execution/") for path in paths
     ):
         return True
+    return uses_catalog_examples(paths, repository)
+
+
+def uses_catalog_examples(paths, repository):
     examples = {path for path in paths if path.startswith("examples/")}
     if not examples:
         return False

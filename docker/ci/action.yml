@@ -21,6 +21,12 @@ runs:
         bash .github/dependencies/pull-image.sh "$base_image" "$ARCH"
         docker tag "$base_image" py-dealii-dependencies:ci
         echo "image=$base_image" >> "$GITHUB_OUTPUT"
+    - name: Read previously published downloads
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+        GHCR_TOKEN: ${{ inputs.ghcr-token }}
+      run: bash docker/ci/previous-downloads.sh "$ARCH" "$RUNNER_TEMP/verified-notebooks"
     - name: Build on native hardware
       shell: bash
       env:
@@ -30,6 +36,8 @@ runs:
       run: |
         time docker build --file docker/Dockerfile --tag notebook:ci \
           --build-arg BASE_IMAGE=py-dealii-dependencies:ci \
+          --build-arg "NOTEBOOK_BASE_ID=$BASE_IMAGE" \
+          --build-context "verified-notebooks=$RUNNER_TEMP/verified-notebooks" \
           --label "org.opencontainers.image.base.name=$BASE_IMAGE" \
           --label "org.opencontainers.image.base.digest=${BASE_IMAGE##*@}" \
           --label "org.opencontainers.image.revision=$GITHUB_SHA" .

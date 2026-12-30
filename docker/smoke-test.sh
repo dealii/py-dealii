@@ -2,6 +2,16 @@
 set -euo pipefail
 
 image=${1:?Pass the locally built notebook image}
+repository=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+docker run --rm --network none --cpus=2 \
+    --mount "type=bind,src=$repository,dst=/checkout,readonly" \
+    -e PYTHONPATH=/checkout -e PYTHONDONTWRITEBYTECODE=1 \
+    "$image" bash -ec '
+        test "$(id -u)" -ne 0
+        test -w . && test -w Start.ipynb && test -w Poisson.ipynb
+        python /checkout/docker/smoke_notebooks.py /checkout
+        python /checkout/docker/test_notebook_downloads.py -v
+    '
 docker run --rm -i --cpus=2 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     "$image" bash -se <<'CHECK'
 python - <<'PY'
@@ -140,6 +150,8 @@ landing=$(curl -fsSL -H "Authorization: token $token" -o /dev/null -w '%{url_eff
 test "$landing" = "$url/notebooks/Start.ipynb"
 docker exec -i "$container" python - <<'PY'
 import json
+from pathlib import Path
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from jupyter_client.session import Session
@@ -154,17 +166,23 @@ auth = {"Authorization": f"token {server['token']}"}
 
 def api(path, method, data=None):
     headers = {**auth, "Content-Type": "application/json"}
-    request = Request(f"http://{base}/api/sessions{path}", data=data, headers=headers, method=method)
+    request = Request(f"http://{base}/api/{path}", data=data, headers=headers, method=method)
     with urlopen(request, timeout=60) as response:
         return response.read()
 
 
 notebook = nbformat.read("Poisson.ipynb", as_version=4)
 cells = {cell.id: cell.source for cell in notebook.cells}
+for file in sorted(Path("downloads").rglob("*")):
+    if file.is_file():
+        response = json.loads(api(f"contents/{quote(file.as_posix())}?content=0", "GET"))
+        assert response["path"] == file.as_posix(), response
+        if file.suffix == ".ipynb":
+            assert response["type"] == "notebook", response
 payload = json.dumps({
     "path": "Poisson.ipynb", "type": "notebook", "kernel": {"name": "python3"},
 }).encode()
-opened = json.loads(api("", "POST", payload))
+opened = json.loads(api("sessions", "POST", payload))
 try:
     session = Session()
     kernel = opened["kernel"]["id"]
@@ -174,7 +192,11 @@ try:
         timeout=120,
     )
     try:
-        code = "\n\n".join(cells[cell] for cell in ("poisson-01", "inline-plot-code"))
+        code = "\n\n".join([
+            "import os, tempfile\nassert os.geteuid() != 0\ntempfile.TemporaryFile(dir='.').close()",
+            cells["poisson-01"],
+            cells["inline-plot-code"],
+        ])
         message = session.msg("execute_request", {
             "code": code, "silent": False, "store_history": True,
             "user_expressions": {}, "allow_stdin": False, "stop_on_error": True,
@@ -200,6 +222,6 @@ try:
     finally:
         channels.close()
 finally:
-    api(f"/{opened['id']}", "DELETE")
+    api(f"sessions/{opened['id']}", "DELETE")
 PY
 echo "Notebook execution, authentication and HTTP checks passed."
