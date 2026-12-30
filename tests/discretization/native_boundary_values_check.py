@@ -55,9 +55,11 @@ for case in cases[10:]:
     actual = native._interpolate_coordinate_boundary_values(
         layout, boundary, coordinate_value, mapping,
     )
+    points = native._scalar_boundary_dof_points(layout, boundary, mapping)
     constraints = native.prepare_constraints(layout, mapping, [(boundary, coordinate_value)])
-    assert list(actual) == list(expected)
+    assert list(actual) == list(points) == list(expected)
     assert {i for i in range(n_dofs) if constraints.is_constrained(i)} == expected.keys()
     for i, value in expected.items():
         assert isclose(actual[i], value, rel_tol=0, abs_tol=1e-13)
+        assert isclose(coordinate_value(points[i]), value, rel_tol=0, abs_tol=1e-13)
         assert isclose(constraints.inhomogeneity(i), value, rel_tol=0, abs_tol=1e-13)
