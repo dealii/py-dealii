@@ -42,6 +42,8 @@ target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
 set_target_properties(_native PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 install(TARGETS _native LIBRARY DESTINATION dealii)
 
+target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(test_reference_manifold ../tests/discretization/reference_manifold.cc)
@@ -139,6 +141,15 @@ if(BUILD_TESTING)
             "${Python_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_support_points_check.py"
             "$<TARGET_FILE:test_reference_support_points>"
+  )
+  add_executable(test_reference_sparsity ../tests/discretization/reference_sparsity.cc)
+  target_link_libraries(test_reference_sparsity PRIVATE dealii::dealii)
+  add_test(
+    NAME native_sparsity
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_sparsity_check.py"
+            "$<TARGET_FILE:test_reference_sparsity>"
   )
   add_test(
     NAME native_assembly
