@@ -25,6 +25,15 @@ The `-p` option connects port 8888 on your computer to port 8888 in the containe
 
 Open the **127.0.0.1** link printed by Jupyter, including its generated token. Keep the token private. Choose **Run → Run All Cells** in [Start.ipynb](notebooks/Start.ipynb) to solve a small Poisson problem with a nonzero Dirichlet condition. Use [Poisson.ipynb](notebooks/Poisson.ipynb) to check Q1 and Q2 convergence and experiment with quadrature.
 
+Start also lists implemented and published tutorials and Code Gallery entries.
+The image build executes them with the catalog's short profile, saves verified
+inline results, and stages notebooks, Python sources and declared inputs under
+`downloads/<collection>/<slug>/`. This is the same bundle layout used for the
+manual downloads. Open a notebook from Start to see its saved results and
+original chapter link. To keep an editable copy of a tutorial outside the
+container, copy its whole bundle so the relative inputs and helper modules
+travel with it.
+
 Stop the server with Ctrl+C and confirm shutdown. The container is disposable. To keep your own notebooks, run the following command and save copies in the `work` folder. This leaves the bundled example visible.
 
 ```sh
@@ -43,7 +52,7 @@ Once the multi-architecture build has completed, users with [package access](htt
 docker run --rm -it --pull=always -p 127.0.0.1:8888:8888 ghcr.io/dealii/py-dealii:9.8.0
 ```
 
-To run the same checks as CI against a locally built image, use
+From the same checkout used to build the image, run the CI smoke checks locally.
 
 ```sh
 bash docker/smoke-test.sh py-dealii:local
@@ -54,6 +63,12 @@ and the [image workflow](https://github.com/dealii/py-dealii/actions/workflows/n
 test AMD64 and ARM64 on native runners. Pull request jobs have read access to
 the dependency package. Successful builds on upstream `main` publish `latest`,
 `9.8.0` and `sha-<full commit>` to GHCR. A manual run on `main` can rebuild the image.
+The build can reuse a bundle from the previous published image after checking
+the dependency image, runtime and compiler sources, execution environment,
+current notebook source and inputs, and stored results. It builds missing or
+stale bundles from the current catalog. PR builds can read the prior image and
+verify their own output. Publication uses the independently built images
+from trusted `main`.
 
 #### Dependency image
 

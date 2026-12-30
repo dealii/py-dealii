@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from notebook_generation_changes import affects_notebook_generation
+from notebook_generation_changes import affects_notebook_generation, affects_notebook_image_inputs
 from tutorial_changes import CONTENT_ROOTS, registered_paths, report, snapshot
 
 
@@ -67,6 +67,8 @@ def select(paths, *, tutorials=None):
             suites.add("docs")
     if affects_notebook_generation(paths):
         suites.add("notebook_generation")
+    if affects_notebook_image_inputs(paths):
+        suites.add("notebook")
     return suites
 
 

@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from pages_publication import last_publication, publication
+from notebook_generation_changes import affects_notebook_image_inputs
 from pr_checks import select
 from tutorial_changes import CATALOG, GUIDES, difference, registered_paths, snapshot
 
@@ -222,8 +223,26 @@ class PullRequestSelectionTest(unittest.TestCase):
         self.assertEqual(select(["compiler/pyproject.toml"]),
                          {"compiler", "runtime", "notebook", "dependencies"})
         self.assertEqual(select(["examples/poisson/poisson.py"]), {"runtime", "docs"})
+        self.assertIn("notebook", select(["site/catalog/catalog.json"]))
+        self.assertEqual(select(["scripts/notebook_execution.py"]),
+                         {"notebook", "notebook_generation"})
         self.assertEqual(select(["data/old-name.csv", "data/new-name.csv"], tutorials=True),
                          {"docs"})
+
+    def test_notebook_image_tracks_runnable_catalog_sources_and_inputs(self):
+        with TemporaryDirectory() as directory:
+            repository = Path(directory)
+            catalog = repository / CATALOG
+            catalog.parent.mkdir(parents=True)
+            catalog.write_text(json.dumps({"entries": [
+                {"status": "published", "python": "examples/gallery/demo/run.py",
+                 "inputs": [{"path": "examples/shared/mesh.msh"}]},
+                {"status": "planned", "python": "examples/step2/step2.py", "inputs": []},
+            ]}))
+            for path in ("examples/gallery/demo/run.py", "examples/shared/mesh.msh"):
+                self.assertTrue(affects_notebook_image_inputs({path}, repository))
+            for path in ("examples/step2/step2.py", "examples/unlisted.py", "runtime/solver.py"):
+                self.assertFalse(affects_notebook_image_inputs({path}, repository))
 
 
 class DeploymentBaselineTest(unittest.TestCase):
