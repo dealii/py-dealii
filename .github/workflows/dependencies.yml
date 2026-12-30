@@ -105,10 +105,12 @@ jobs:
           trap 'docker logout ghcr.io' EXIT
           bash .github/dependencies/publish-index.sh
 
-  public:
-    name: Verify anonymous pull (${{ matrix.arch }})
+  verify:
+    name: Verify authenticated pull (${{ matrix.arch }})
     needs: publish
-    permissions: {}
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -119,20 +121,12 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Pull from GHCR with an empty Docker configuration
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Pull the published index by digest with read access
         env:
+          GHCR_TOKEN: ${{ github.token }}
           ARCH: ${{ matrix.arch }}
           INDEX_DIGEST: ${{ needs.publish.outputs.digest }}
-        run: |
-          export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d)
-          reference="$IMAGE:$IMAGE_TAG@$INDEX_DIGEST"
-          printf '{}\n' > "$DOCKER_CONFIG/config.json"
-          if ! docker pull "$reference"; then
-            echo "::error::Anonymous pull of $reference failed. Check the registry error above. If access is denied, the package admin must set visibility to Public and rerun these checks before any consumer uses this digest."
-            exit 1
-          fi
-          actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$IMAGE_TAG" | jq -er .digest)
-          test "$actual" = "$INDEX_DIGEST"
-          test "$(docker image inspect "$reference" --format '{{.Os}}/{{.Architecture}}')" = "linux/$ARCH"
-          printf 'Anonymous pull verified for linux/%s from %s.\n' "$ARCH" "$reference" >> "$GITHUB_STEP_SUMMARY"
+        run: bash .github/dependencies/pull-image.sh "$IMAGE:$IMAGE_TAG@$INDEX_DIGEST" "$ARCH"

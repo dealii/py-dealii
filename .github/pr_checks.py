@@ -38,13 +38,19 @@ def select(paths, *, tutorials=None):
             suites.add("compiler")
         if path in {
             ".github/workflows/runtime.yml",
+            ".github/dependencies/pull-image.sh",
+            "docker/Dockerfile",
             "docs/adaptive-contract.md",
             "docs/reference/python.md",
         } or path.startswith(
             ("compiler/", "runtime/", "tests/", "examples/")
         ):
             suites.add("runtime")
-        if path == ".github/workflows/notebook.yml" or path.startswith(
+        if path in {
+            ".github/workflows/notebook.yml",
+            ".github/workflows/notebook-check.yml",
+            ".github/dependencies/pull-image.sh",
+        } or path.startswith(
             ("docker/", "notebooks/", "compiler/", "runtime/")
         ):
             suites.add("notebook")

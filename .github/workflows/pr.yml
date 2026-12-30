@@ -48,8 +48,8 @@ jobs:
     if: needs.changes.outputs.notebook == 'true'
     permissions:
       contents: read
-      packages: write
-    uses: ./.github/workflows/notebook.yml
+      packages: read
+    uses: ./.github/workflows/notebook-check.yml
 
   notebook_generation:
     needs: changes

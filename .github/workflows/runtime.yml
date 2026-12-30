@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/runtime.yml
+      - .github/dependencies/pull-image.sh
+      - docker/Dockerfile
       - compiler/**
       - runtime/**
       - tests/**
@@ -21,8 +23,9 @@ concurrency:
   group: runtime-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  BASE_IMAGE: ghcr.io/dealii/py-dealii:9.8.0@sha256:e0d23db99af21ba15e79d1ef6c2b367448a6b31b429ebf6f07a3d6e65d814af5
+defaults:
+  run:
+    shell: bash
 
 jobs:
   runtime:
@@ -32,24 +35,35 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Pull the published notebook image
+      - name: Pull the pinned dependency image with read access
+        id: dependencies
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          trap 'docker logout ghcr.io' EXIT
-          docker pull "$BASE_IMAGE"
-      - name: Install both packages and run the test suites
+          base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/Dockerfile)
+          bash .github/dependencies/pull-image.sh "$base_image" amd64
+          echo "image=$base_image" >> "$GITHUB_OUTPUT"
+      - name: Build and install both checkout wheels offline and run the test suites
+        env:
+          BASE_IMAGE: ${{ steps.dependencies.outputs.image }}
         run: |
-          docker run --rm -i --entrypoint bash -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
+          docker run --rm -i --pull never --network none --entrypoint bash \
+            -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
           workspace=$(mktemp -d)
           cp -R /source/compiler /source/runtime /source/tests /source/examples /source/docs "$workspace/"
           cd "$workspace"
-          uv venv --python /usr/bin/python3 .test-env
-          source .test-env/bin/activate
           export CMAKE_BUILD_PARALLEL_LEVEL=2
-          uv pip install ./compiler './runtime[plot]' pytest nanobind==2.13.0 fenics-basix==0.12.0
+          export CXX=/usr/bin/c++ CMAKE_CXX_COMPILER_LAUNCHER=/usr/bin/ccache
+          export CCACHE_BASEDIR="$workspace" CCACHE_NOHASHDIR=true
+          export CXXFLAGS="-ffile-prefix-map=$workspace/build=/py-dealii/build -ffile-prefix-map=$workspace=/py-dealii/source"
+          export SKBUILD_BUILD_DIR="$workspace/build/wheel" CMAKE_ARGS="-DBUILD_TESTING=OFF"
+          export UV_OFFLINE=1
+
+          time uv pip check
+          time uv build --wheel --no-build-isolation --out-dir wheels ./compiler
+          time uv build --wheel --no-build-isolation --out-dir wheels ./runtime
+          time uv pip install --strict wheels/*.whl
 
           python -m pytest -q tests examples/hyperelastic/test_acceptance.py
 
@@ -86,7 +100,6 @@ jobs:
           fi
 
           if [[ -f runtime/cpp/discretization/binding_probe.cc ]]; then
-            uv pip install pybind11==3.0.4
             for binding in pybind11 nanobind; do
               if [[ "$binding" == pybind11 ]]; then
                 binding_dir=$(python -m pybind11 --cmakedir)

@@ -11,7 +11,8 @@ Use a source installation to select a different local deal.II build.
 ## Notebook image
 
 Follow the [local Docker and Jupyter instructions](../README.md#start-jupyter-locally)
-to build from the repository with `docker build -f docker/Dockerfile -t py-dealii:local .`.
+to build the dependency image and use it as the base for the notebook image
+from your checkout.
 Run the container with `-p 127.0.0.1:8888:8888`, then open the loopback URL
 printed by Jupyter. Its per-run token authenticates that session. Run
 **Kernel → Restart Kernel and Run All Cells** in `Start.ipynb` or
