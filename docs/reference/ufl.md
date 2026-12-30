@@ -1,7 +1,7 @@
 # UFL compiler and JIT API
 
 Install [`dealii-ufl`](../installation.md#source-installation) to lower UFL
-forms and generate kernels independently of the Python deal.II runtime.
+forms and expressions and generate kernels independently of the Python deal.II runtime.
 The distribution pins `fenics-ufl==2026.3.0`. Basix is used in the example
 to describe UFL elements and is installed separately.
 
@@ -34,13 +34,72 @@ facet forms, mixed domains, complex data, test-dependent predicates and
 unsupported pullbacks. See the [standalone tutorial](../tutorials/compiler.md#piecewise-coefficients)
 for the piecewise step-6 coefficient and its strict interface test.
 
+## Expression analysis
+
+```text wrap
+dealii_ufl.forms.lower_expression(expression, *, domain=None)
+```
+
+`lower_expression` returns a `dealii_ufl.forms.LoweredExpression` for sampling
+a real scalar or vector UFL expression directly at physical points. It
+retains the mesh domain and the original `coefficients` and `constants`
+in UFL count order within each source. Supply `domain=` for a domain-free
+UFL expression such as `ufl.as_ufl(2)`, or to require a specific mesh.
+
+The `pointwise` descriptor records `reference_cell`,
+`topological_dimension` (dim), `geometric_dimension` (spacedim), and the
+ordered `inputs`. Each input occupies one scalar position in a sample
+row. `Input.source` selects `coefficient`, `constant` or `coordinate`.
+`Input.number` indexes the corresponding operand tuple, or is zero for
+coordinates. Use `Slot.component` for a value component and
+`Slot.axis` for the physical derivative axis of a gradient slot.
+`Slot.component == ()` denotes a scalar operand. Pack exactly the listed
+slots in descriptor order. Supply the physical coordinate and field
+samples for each point, repeating constant values in each sample row.
+
+`output_shape == ()` gives one scalar per point. A vector
+`output_shape == (n,)` gives `n` components in ascending UFL component
+order, including zeros. For `grad(u)` of a scalar field these components
+are the physical coordinate axes in ascending order, including for
+embedded meshes. The shape is independent of form rank. JIT calls return
+one tuple per sample, including for scalars. A C++ consumer receives
+the same components in a flat output array.
+
+The supported scalar operations and conditional predicates are shared
+with forms. Products, gradients of H¹ fields and coordinate-dependent
+piecewise expressions can be composed. `FormLoweringError` reports
+unsupported operators or shapes such as matrix outputs, free indices,
+trial or test arguments, integrals and foreign mesh domains.
+
+```python
+from tempfile import TemporaryDirectory
+
+import basix.ufl
+import ufl
+from dealii_ufl.forms import lower_expression
+from dealii_ufl.jit import compile_kernel
+
+mesh = ufl.Mesh(basix.ufl.element("Lagrange", "triangle", 1, shape=(2,)))
+space = ufl.FunctionSpace(mesh, basix.ufl.element("Lagrange", "triangle", 2))
+u = ufl.Coefficient(space)
+flux = lower_expression(-2 * ufl.grad(u))
+assert flux.pointwise.output_shape == (2,)
+# For u = x**2 + 3*y, grad(u) is (2*x, 3) in physical axes.
+with TemporaryDirectory() as cache:
+    kernel = compile_kernel(flux.pointwise, cache_dir=cache)
+    assert kernel.evaluate_batch([(0.5, 3), (1.0, 3)]) == (
+        (-1.0, -6.0), (-2.0, -6.0)
+    )
+```
+
 ## Standalone C++ and SIMD
 
 ```text wrap
 dealii_ufl.jit.generate_header(form)
 ```
 
-Pass `lower_form(form).pointwise` to obtain a self-contained C++17 header.
+Pass the `pointwise` descriptor from either lowering entry point to obtain a
+self-contained C++17 header.
 A caller provides physical samples in input slot order and stores the
 pointwise result in an output array. For a rank-two form the outputs are
 test-row/trial-column coefficients. Basis gathering, contraction and
@@ -61,7 +120,7 @@ on success.
 dealii_ufl.jit.compile_kernel(form, *, cache_dir, compiler="c++")
 ```
 
-Give `compile_kernel` a pointwise form and a writable cache directory.
+Give `compile_kernel` a pointwise form or expression and a writable cache directory.
 The result owns its loaded kernel library. Call it with a single input
 array, or use `kernel.evaluate_batch(points, active=mask)` for sample-major
 rows and an optional boolean activity mask. Inactive rows are skipped
@@ -69,11 +128,15 @@ and return zeros. The batched Python interface loops over scalar calls.
 The templated header provides the separate SIMD route.
 
 The compilation cache keys the structural expression, layout and toolchain.
-Its version 3 manifest records `reference_cell`, `topological_dimension`
-and `geometric_dimension`. Kernels with different dimensions get separate
-artifacts even when they generate identical C++. Updating sampled coefficient
-values can reuse the same artifact. A checked failure reports the invalid
-evaluation rather than silently returning a partial result.
+Both manifest layouts record `reference_cell`, `topological_dimension` and
+`geometric_dimension`. Cell integrals use version 3 with form rank and
+argument slots. Expressions use version 4 with `kind: "expression"` and
+`output_shape`. They share the v1 C ABI, with sample-major batch rows and
+the first failing active row reported as a one-based status. Different
+shapes, dimensions or layout kinds get separate cache entries even when
+they generate identical C++. Updating numerical samples reuses the
+artifact. Python raises `FloatingPointError` on checked evaluation
+failure and includes the zero-based batch row when applicable.
 
 The [tested reaction–diffusion example](../tutorials/compiler.md) checks
 scalar, batch and header outputs against independent sample values, including

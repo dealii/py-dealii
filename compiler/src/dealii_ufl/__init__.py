@@ -1,1 +1,1 @@
-"""Tools for compiling UFL forms into pointwise kernels."""
+"""Tools for compiling UFL forms and expressions into pointwise kernels."""

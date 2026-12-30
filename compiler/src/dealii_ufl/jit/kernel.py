@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from dealii_ufl.ir import PointwiseForm
+from dealii_ufl.ir import PointwiseExpression, PointwiseForm
 
 from .codegen import generate_header
 
@@ -117,7 +117,9 @@ class Kernel:
         )
 
 
-def compile_kernel(form: PointwiseForm, *, cache_dir: Path, compiler: str = "c++") -> Kernel:
+def compile_kernel(
+    form: PointwiseForm | PointwiseExpression, *, cache_dir: Path, compiler: str = "c++"
+) -> Kernel:
     """Compile and cache a generated header using a C++17 compiler.
 
     Cache keys include the pointwise layout, reference cell, dimensions,
@@ -132,24 +134,29 @@ def compile_kernel(form: PointwiseForm, *, cache_dir: Path, compiler: str = "c++
     version = subprocess.run([executable, "--version"], check=True,
                              text=True, capture_output=True).stdout
     flags = ["-std=c++17", "-O2", "-fPIC", "-shared"]
-    manifest = json.dumps({
-        "version": 3,
+    layout = {
         "scalar": "float64",
-        "integral": "cell",
         "topological_dimension": form.topological_dimension,
         "geometric_dimension": form.geometric_dimension,
         "reference_cell": form.reference_cell,
-        "rank": form.rank,
         "inputs": [asdict(slot) for slot in form.inputs],
-        "test_slots": [asdict(slot) for slot in form.test_slots],
-        "trial_slots": [asdict(slot) for slot in form.trial_slots],
         "output_count": len(form.outputs),
         "batch_layout": "sample-major",
         "point_symbol": "dealii_ufl_pointwise_v1",
         "input_count_symbol": "dealii_ufl_input_count_v1",
         "output_count_symbol": "dealii_ufl_output_count_v1",
         "batch_symbol": "dealii_ufl_batch_v1",
-    }, sort_keys=True, indent=2) + "\n"
+    }
+    if isinstance(form, PointwiseExpression):
+        layout.update(version=4, kind="expression", output_shape=form.output_shape)
+    else:
+        # Preserve the serialized v3 manifest and cache keys of integral kernels.
+        layout.update(
+            version=3, integral="cell", rank=form.rank,
+            test_slots=[asdict(slot) for slot in form.test_slots],
+            trial_slots=[asdict(slot) for slot in form.trial_slots],
+        )
+    manifest = json.dumps(layout, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(
         repr((manifest, header, _WRAPPER, executable, version, flags, platform.platform())).encode()
     ).hexdigest()
