@@ -235,7 +235,9 @@ class TestNativeAssembly(unittest.TestCase):
             assemble(layout, mapping, 3, form, constraints)
             with self.assertRaisesRegex(ValueError, "mapping.*reference cell"):
                 assemble(layout, self.mapping, 3, form, constraints)
-        with self.assertRaisesRegex(ValueError, "MatrixFree.*quadrilateral"):
+        with self.assertRaisesRegex(ValueError, "mapping.*reference cell"):
+            native.apply_matrix_free(layout, self.mapping, 3, zero, constraints, 0, values)
+        with self.assertRaisesRegex(ValueError, "MatrixFree.*compatible directional residual"):
             native.apply_matrix_free(layout, mapping, 3, zero, constraints, 0, values)
 
 

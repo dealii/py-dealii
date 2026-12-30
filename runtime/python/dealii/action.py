@@ -1,4 +1,4 @@
-"""Directional actions without a global matrix on serial 2D Q1/Q2 spaces."""
+"""Directional actions without a global matrix on serial 2D Lagrange spaces."""
 
 import numpy as np
 import ufl
@@ -21,8 +21,9 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     counterparts act on increments. Neither input is modified. Coefficients
     and constants are captured afresh on every call. ``method='fe_values'``
     explicitly assembles the directional residual, without a global matrix.
-    Scalar FE_Q and one- or two-component repeated FE_Q systems are supported. Physical
-    state coefficients must already carry their prescribed boundary values.
+    Cell forms on scalar P1/P2 triangles and scalar or one- or two-component
+    Q1/Q2 quadrilaterals are supported. Physical state coefficients must
+    already carry their prescribed boundary values.
     """
     bcs = tuple(bcs)
     _check_dimensions("apply", form, direction, bcs, mapping)
@@ -35,9 +36,12 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
         raise ValueError("apply expects a bilinear UFL form")
     space = arguments[0].ufl_function_space()
     element = space.ufl_element()
-    if element.cell == ufl.triangle:
-        raise NotImplementedError("Operator actions are currently supported on quadrilaterals")
     shape = element.reference_value_shape
+    if element.cell == ufl.triangle:
+        if shape:
+            raise NotImplementedError("Triangle actions require a scalar P1/P2 space")
+        if any(integral.integral_type() != "cell" for integral in form.integrals()):
+            raise NotImplementedError("Triangle actions support only cell integrals")
     if shape not in ((), (1,), (2,)):
         raise NotImplementedError("apply supports scalar and one- or two-component Q1/Q2 spaces")
     if (arguments[1].ufl_function_space().dof_handler is not space.dof_handler or

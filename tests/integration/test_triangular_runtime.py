@@ -114,13 +114,14 @@ def test_solve_and_reuse_lifted_system_without_geometry(grid, degree, tmp_path, 
 
 
 @pytest.mark.parametrize("method", ["matrix_free", "fe_values"])
-def test_triangle_actions_fail_before_kernel_creation(method, tmp_path):
+def test_triangle_actions_reject_facet_integrals_before_kernel_creation(method, tmp_path):
     tria = d.Triangulation()
     d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, [1, 1], (0., 0.), (1., 1.))
     space = d.FunctionSpace(tria, "P", 1)
-    a = ufl.TrialFunction(space) * ufl.TestFunction(space) * ufl.dx
+    product = ufl.TrialFunction(space) * ufl.TestFunction(space)
+    a = product * ufl.dx + product * ufl.ds
     path = tmp_path / "invalid"
-    with pytest.raises(NotImplementedError, match="quadrilaterals"):
+    with pytest.raises(NotImplementedError, match="only cell integrals"):
         d.apply(a, d.Function(space), method=method, cache_dir=path)
     assert not path.exists()
 
