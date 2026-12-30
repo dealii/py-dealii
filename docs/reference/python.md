@@ -458,9 +458,11 @@ d.VectorTools.interpolate_boundary_values(dh, boundary_id, value, *, mapping=Non
 ```
 
 Use a distributed serial scalar Q1/Q2 or triangular P1/P2 handler. Pass a
-finite real number or a scalar coordinate UFL expression, such as
-`ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(dh.triangulation)`. The
-default mapping comes from `dh.triangulation.get_default_mapping()`. Pass a
+finite real number, a scalar coordinate UFL expression such as
+`ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(dh.triangulation)`, or a
+discrete `Function` whose space uses that exact handler, element and current
+layout. The default mapping comes from
+`dh.triangulation.get_default_mapping()`. Pass a
 compatible `mapping=` to override it for one call. The same operation is
 available through `d.Dimensions(2).VectorTools` and
 `d.Dimensions(3).VectorTools` for their supported scalar spaces.
@@ -475,8 +477,9 @@ Use this snapshot to inspect prescribed values or when eliminating boundary
 DoFs explicitly. Use `DirichletBC` for assembly and solves that prepare
 constraints, including full-boundary selection and hanging-node relations.
 Both APIs sample scalar expressions at the same mapped support points.
+For a `Function`, they gather its selected global DoF values directly.
 See [constraints and assembly](#quadrature-constraints-and-assembly) for the
-supported expression subset.
+supported expression subset and how updates to a `Function` are captured.
 
 The snapshot retains the exact handler and its triangulation and layout
 generations. Access after mesh adaptation, DoF redistribution or renumbering
@@ -699,8 +702,9 @@ triangulation's reference cell. The defaults are Q1 on quadrilaterals and
 linear simplex geometry on triangles. Assembly uses the same mapping for
 integration and for prescribed boundary values.
 
-`DirichletBC` accepts a numeric boundary ID or `"on_boundary"`. Pass a real
-scalar value for a scalar space or a value per component for a vector space.
+`DirichletBC` accepts a numeric boundary ID or `"on_boundary"`. Use a real
+number, a coordinate UFL expression or a discrete `Function` for scalar data.
+For vector spaces, pass one real value per component.
 `assemble` evaluates the raw functional, vector or matrix for a rank-zero,
 rank-one or rank-two UFL form, respectively. `assemble_system` applies
 closed constraints with joint matrix and right-hand-side assembly, including
@@ -734,8 +738,9 @@ On a scalar nodal space, `DirichletBC` also accepts expressions such as
 `ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(space.triangulation)`.
 The supported subset is real literals, indexed physical coordinates, sums,
 products, quotients, powers and real `dot` or `inner` contractions. Coordinates
-must use the space's triangulation. Arguments, coefficients, symbolic
-constants, other terminals and tensor-valued results raise `ValueError`.
+must use the space's triangulation. Expressions containing arguments,
+coefficients, symbolic constants or other unsupported terminals raise
+`ValueError`, as do tensor-valued expressions.
 
 `assemble_system` and `s.prepare_constraints(space, bcs=(), *, mapping=None)`
 sample the expression when building constraints. Boundary interpolation and
@@ -744,6 +749,25 @@ at the selected support points. Conditions that meet at a DoF must prescribe
 the same value. Hanging-node relations take precedence over direct values at
 dependent DoFs. After a mesh change, DoF redistribution or DoF renumbering,
 rebuild the space and its conditions before preparing constraints again.
+
+A discrete `Function` must use the exact scalar `FunctionSpace` passed to
+`DirichletBC` and used by the system. For example, assign nodal data in global
+DoF order and pass the field directly.
+
+```python
+g_h = d.Function(V)
+g_h.assign(nodal_values)
+trace = d.VectorTools.interpolate_boundary_values(V.dof_handler, 0, g_h)
+bc = d.DirichletBC(V, g_h, "on_boundary")
+```
+
+Only the selected boundary DoFs are read. Selected values must be finite.
+An active edit raises `RuntimeError`. A stale space or mismatched handler,
+element or layout raises `ValueError`, including for unrelated layouts of
+the same size. The condition retains the Function. Each new interpolation
+or constraint preparation captures its current values, including assignments
+since the previous call. Earlier traces and assembled systems retain their
+captured values and their usual layout validity checks.
 
 ## Local UFL assembly
 

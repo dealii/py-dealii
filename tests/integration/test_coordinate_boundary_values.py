@@ -154,7 +154,7 @@ def test_coordinate_expression_validation_and_stale_handlers():
         (y[0], "space's triangulation"),
         (x[0] + y[0], "space's triangulation"),
         (ufl.TrialFunction(V), "form arguments"),
-        (s.Function(V), "terminal Function"),
+        (s.Function(V) + x[0], "terminal Function"),
         (s.Constant(tria, 2.), "terminal Constant"),
         (ufl.CellDiameter(tria), "terminal CellDiameter"),
         (ufl.as_ufl(float("inf")), "finite real literals"),

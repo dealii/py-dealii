@@ -11,14 +11,14 @@
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/function.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/vector.h>
 
 namespace py_dealii::assembly
 {
   template <int dim, int spacedim>
-  BoundaryValueMap
-  interpolate_boundary_values(const DofLayoutHandle<dim, spacedim> &layout,
-                              const dealii::types::boundary_id boundary,
-                              const BoundaryEvaluator<spacedim> &evaluate,
+  const dealii::DoFHandler<dim, spacedim> &
+  boundary_interpolation_dofs(const DofLayoutHandle<dim, spacedim> &layout,
                               const dealii::Mapping<dim, spacedim> &mapping)
   {
     const auto &dofs = layout.native();
@@ -32,7 +32,33 @@ namespace py_dealii::assembly
         "boundary interpolation requires a scalar Q1 or Q2 element or a triangular P1 or P2 element");
 
     layout.triangulation()->validate_mapping(mapping);
+    return dofs;
+  }
+
+  template <int dim, int spacedim>
+  BoundaryValueMap
+  interpolate_boundary_values(const DofLayoutHandle<dim, spacedim> &layout,
+                              const dealii::types::boundary_id boundary,
+                              const BoundaryEvaluator<spacedim> &evaluate,
+                              const dealii::Mapping<dim, spacedim> &mapping)
+  {
+    const auto &dofs = boundary_interpolation_dofs(layout, mapping);
     return interpolate_scalar_boundary_trace<dim, spacedim>(dofs, mapping, boundary, evaluate);
+  }
+
+  template <int dim, int spacedim>
+  std::vector<dealii::types::global_dof_index>
+  scalar_boundary_dof_indices(const DofLayoutHandle<dim, spacedim> &layout,
+                              const std::optional<dealii::types::boundary_id> boundary,
+                              const dealii::Mapping<dim, spacedim> &mapping)
+  {
+    const auto &dofs = boundary_interpolation_dofs(layout, mapping);
+    const auto points = scalar_boundary_support_points(dofs, mapping, boundary);
+    std::vector<dealii::types::global_dof_index> indices;
+    indices.reserve(points.size());
+    for (const auto &entry : points)
+      indices.push_back(entry.first);
+    return indices;
   }
 
   template <int dim, int spacedim>
@@ -43,6 +69,8 @@ namespace py_dealii::assembly
     using Layout = DofLayoutHandle<dim, spacedim>;
     using Mapping = dealii::Mapping<dim, spacedim>;
 
+    module.def("_scalar_boundary_dof_indices", &scalar_boundary_dof_indices<dim, spacedim>,
+               nb::arg("layout"), nb::arg("boundary_id").none(), nb::arg("mapping"));
     module.def("_interpolate_constant_boundary_values",
                [](const Layout &layout, const dealii::types::boundary_id boundary,
                   const double value, const Mapping &mapping) {

@@ -19,7 +19,8 @@ namespace py_dealii::assembly
   template <int spacedim>
   struct BoundaryData
   {
-    using Value = std::variant<double, std::vector<double>, BoundaryEvaluator<spacedim>>;
+    using Value = std::variant<double, std::vector<double>, BoundaryEvaluator<spacedim>,
+                               BoundaryValueMap>;
     using Conditions = std::vector<std::pair<std::optional<unsigned int>, Value>>;
   };
 
@@ -49,7 +50,18 @@ namespace py_dealii::assembly
     const auto &element = dofs.get_fe();
     for (const auto &[index, value] : conditions)
       {
-        if (const auto *evaluate = std::get_if<BoundaryEvaluator<spacedim>>(&value))
+        if (const auto *trace = std::get_if<BoundaryValueMap>(&value))
+          {
+            for (const auto &[dof, prescribed_value] : *trace)
+              {
+                if (dof >= dofs.n_dofs())
+                  throw std::invalid_argument("Dirichlet DoF index is outside the layout");
+                if (!std::isfinite(prescribed_value))
+                  throw std::invalid_argument("a Dirichlet value must be finite");
+              }
+            merge(*trace);
+          }
+        else if (const auto *evaluate = std::get_if<BoundaryEvaluator<spacedim>>(&value))
           merge(interpolate_scalar_boundary_trace<dim, spacedim>(dofs, mapping, index, *evaluate));
         else if (const auto *scalar = std::get_if<double>(&value))
           {

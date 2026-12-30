@@ -7,8 +7,9 @@ import numpy as np
 from ufl.core.expr import Expr
 
 from ._boundary_expression import CoordinateBoundaryValue
+from ._boundary_function import gather_function_boundary_values
 from .dimensions import _check_dimensions
-from .model.objects import DoFHandler, _native, _real_scalar
+from .model.objects import DoFHandler, Function, _native, _real_scalar
 
 
 class _BoundaryValues(Mapping):
@@ -46,7 +47,7 @@ class VectorTools:
 
     @staticmethod
     def interpolate_boundary_values(dh, boundary_id, value, *, mapping=None):
-        """Snapshot a scalar constant or coordinate expression on one boundary ID."""
+        """Snapshot a scalar constant, coordinate expression or same-layout Function."""
         _check_dimensions("VectorTools.interpolate_boundary_values", dh, mapping)
         if not isinstance(dh, DoFHandler):
             raise TypeError("Expected a dealii DoFHandler")
@@ -55,16 +56,6 @@ class VectorTools:
         if not 0 <= boundary_id < np.iinfo(np.uintc).max:
             raise ValueError("boundary_id is outside the native boundary ID range")
         native = _native()
-        if isinstance(value, Expr):
-            value = CoordinateBoundaryValue(value, dh.triangulation.ufl_domain())
-            interpolate = native._interpolate_coordinate_boundary_values
-        else:
-            try:
-                value = _real_scalar(value, "value")
-            except OverflowError:
-                raise ValueError("the prescribed boundary value must be finite") from None
-            interpolate = native._interpolate_constant_boundary_values
-
         # Check distribution before negotiating a mapping, even on an empty mesh.
         dh.n_dofs()
         if mapping is None:
@@ -73,7 +64,22 @@ class VectorTools:
             raise TypeError("Expected a dealii Mapping")
         mesh_generation = dh.triangulation.generation
         layout_generation = dh.layout_generation
-        values = interpolate(dh._handle, int(boundary_id), value, mapping)
+        boundary_id = int(boundary_id)
+        if isinstance(value, Function):
+            values, = gather_function_boundary_values(dh, (boundary_id,), value, mapping)
+        elif isinstance(value, Expr):
+            value = CoordinateBoundaryValue(value, dh.triangulation.ufl_domain())
+            values = native._interpolate_coordinate_boundary_values(
+                dh._handle, boundary_id, value, mapping,
+            )
+        else:
+            try:
+                value = _real_scalar(value, "value")
+            except OverflowError:
+                raise ValueError("the prescribed boundary value must be finite") from None
+            values = native._interpolate_constant_boundary_values(
+                dh._handle, boundary_id, value, mapping,
+            )
         result = _BoundaryValues(dh, values, mesh_generation, layout_generation)
         result._validate_layout(dh)
         return result
