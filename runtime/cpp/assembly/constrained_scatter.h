@@ -16,6 +16,13 @@
 
 namespace py_dealii::assembly
 {
+  enum class BoundaryTreatment
+  {
+    raw,
+    constrained,
+    eliminated
+  };
+
   template <typename Layout>
   class SparseOperator
   {
@@ -24,6 +31,7 @@ namespace py_dealii::assembly
 
     // The sparsity pattern must outlive the matrix that references it.
     const std::shared_ptr<const dealii::SparsityPattern> sparsity;
+    BoundaryTreatment boundary_treatment;
 
     static std::shared_ptr<const dealii::SparsityPattern>
     constrained_sparsity(const Layout &layout,
@@ -41,10 +49,12 @@ namespace py_dealii::assembly
     dealii::SparseMatrix<double> entries;
 
     SparseOperator(const std::shared_ptr<Layout> &source_layout,
-                   const dealii::AffineConstraints<double> &constraints)
+                   const dealii::AffineConstraints<double> &constraints,
+                   const BoundaryTreatment treatment = BoundaryTreatment::constrained)
       : layout(source_layout)
       , generation(source_layout->layout_generation())
       , sparsity(constrained_sparsity(*layout, constraints))
+      , boundary_treatment(treatment)
       , entries(*sparsity)
     {}
 
@@ -54,6 +64,7 @@ namespace py_dealii::assembly
       : layout(std::move(source_layout))
       , generation(source_generation)
       , sparsity(std::move(structure))
+      , boundary_treatment(BoundaryTreatment::raw)
       , entries(*sparsity)
     {}
 
@@ -72,6 +83,20 @@ namespace py_dealii::assembly
       validate();
       if (layout.get() != &expected)
         throw std::invalid_argument("the matrix must use the same DoF handler");
+    }
+
+    void require_unconstrained_boundary_treatment() const
+    {
+      if (boundary_treatment == BoundaryTreatment::constrained)
+        throw std::invalid_argument("the matrix was assembled through the constrained path");
+      if (boundary_treatment == BoundaryTreatment::eliminated)
+        throw std::invalid_argument("boundary values have already been applied to the matrix");
+    }
+
+    void commit_boundary_elimination(const dealii::SparseMatrix<double> &updated)
+    {
+      entries.copy_from(updated);
+      boundary_treatment = BoundaryTreatment::eliminated;
     }
   };
 

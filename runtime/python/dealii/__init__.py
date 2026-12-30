@@ -13,6 +13,7 @@ from .grid_out import GridOut
 from .kelly_estimator import KellyErrorEstimator
 from .linear import LinearSolveError, solve
 from .local_assembly import LocalAssembler
+from .matrix_tools import MatrixTools
 from .nonlinear import SolveReport
 from .system_assembler import SystemAssembler
 from .model import (
@@ -43,6 +44,7 @@ __all__ = [
     "KellyErrorEstimator",
     "LinearSolveError",
     "LocalAssembler",
+    "MatrixTools",
     "QGauss",
     "SolveReport",
     "SystemAssembler",

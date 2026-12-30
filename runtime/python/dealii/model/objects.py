@@ -454,9 +454,12 @@ class Function(ufl.Coefficient):
             values[:] = data
         return self
 
-    @contextmanager
     def edit(self):
         """Edit a temporary array and commit it on successful exit."""
+        return self._edit()
+
+    @contextmanager
+    def _edit(self, finalize=None):
         with self._lock:
             self.function_space.validate_layout()
             if self._editing:
@@ -469,8 +472,12 @@ class Function(ufl.Coefficient):
                 self.function_space.validate_layout()
                 if values.shape != self._values.shape:
                     raise ValueError(f"Expected coefficient values of shape {self._values.shape}")
-                self._values = _real_array(values)
-                self._generation += 1
+                updated = _real_array(values)
+                generation = self._generation + 1
+                if finalize is not None and not finalize(updated):
+                    return
+                self._values = updated
+                self._generation = generation
         finally:
             with self._lock:
                 self._editing = False

@@ -739,6 +739,33 @@ an already treated system with `d.solve(d.AssembledSystem(A, b, constraints), u)
 use matching current layouts for the matrix, the prepared constraints and
 the solution field.
 
+## Eliminating prescribed boundary values
+
+```text wrap
+d.MatrixTools.apply_boundary_values(values, matrix, solution, rhs)
+```
+
+Pass the values returned by `VectorTools.interpolate_boundary_values`, a
+raw `SparseMatrix`, a solution `Function`, and an aligned, writable,
+C-contiguous NumPy `float64` RHS of shape `(dh.n_dofs(),)`. Make a
+contiguous copy explicitly to use a strided RHS. Every operand must use the
+same current DoF layout. Use `d.Dimensions(dim).MatrixTools` for operations
+in an explicit runtime dimension context.
+
+The call updates the original matrix, RHS and Function. It zeros the
+prescribed rows and columns off the diagonal, so a symmetric matrix stays
+symmetric. The free RHS receives the lifting term and the prescribed RHS
+entries are the boundary data times their final diagonal. A nonzero
+prescribed diagonal is retained. A zero diagonal takes the first nonzero
+diagonal from the original matrix, or 1 if every diagonal is zero.
+
+The Function retains its symbolic identity and its free entries. A successful
+elimination publishes one coefficient revision. Failed validation or
+nonfinite elimination results leave the matrix, RHS and Function intact.
+Layouts with hanging DoF constraints and matrices assembled through the
+constrained path require `SystemAssembler` or `assemble_system` instead.
+Start from the original matrix and RHS to apply different boundary data.
+
 ## Solves and reports
 
 ```text wrap
