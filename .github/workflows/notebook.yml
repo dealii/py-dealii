@@ -10,13 +10,7 @@ on:
       - notebooks/**
       - compiler/**
       - runtime/**
-  pull_request:
-    paths:
-      - .github/workflows/notebook.yml
-      - docker/**
-      - notebooks/**
-      - compiler/**
-      - runtime/**
+  workflow_call:
 
 permissions:
   contents: read

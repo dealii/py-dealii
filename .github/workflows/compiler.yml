@@ -1,13 +1,7 @@
 name: UFL compiler
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/compiler.yml
-      - compiler/**
-      - tests/fixtures/**
-      - tests/forms/**
-      - tests/jit/**
+  workflow_call:
   push:
     branches:
       - main

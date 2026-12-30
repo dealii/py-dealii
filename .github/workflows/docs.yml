@@ -1,12 +1,7 @@
 name: Documentation
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/docs.yml
-      - README.md
-      - docs/**
-      - site/**
+  workflow_call:
   push:
     branches: [main]
     paths:
