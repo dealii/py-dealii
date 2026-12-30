@@ -22,6 +22,7 @@ endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native_pairs.inc" CONTENT "${pair_declarations}")
 
 nanobind_add_module(_native
+  cpp/assembly/constant_boundary_values.cc
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
   cpp/discretization/dof_support_points.cc
@@ -71,6 +72,15 @@ if(BUILD_TESTING)
   target_link_libraries(test_reference_cells PRIVATE dealii::dealii)
   add_executable(test_reference_support_points ../tests/discretization/reference_support_points.cc)
   target_link_libraries(test_reference_support_points PRIVATE dealii::dealii)
+  add_executable(test_reference_boundary_values ../tests/discretization/reference_boundary_values.cc)
+  target_link_libraries(test_reference_boundary_values PRIVATE dealii::dealii)
+  add_test(
+    NAME native_boundary_values
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_boundary_values_check.py"
+            "$<TARGET_FILE:test_reference_boundary_values>"
+  )
   add_test(
     NAME native_dof_support_points
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"

@@ -1,12 +1,12 @@
 #ifndef PY_DEALII_BOUNDARY_CONSTRAINTS_H
 #define PY_DEALII_BOUNDARY_CONSTRAINTS_H
 
+#include "boundary_trace.h"
+
 #include <deal.II/base/function_lib.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/lac/affine_constraints.h>
-#include <deal.II/numerics/vector_tools_boundary.h>
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -74,16 +74,12 @@ namespace py_dealii::assembly
     for (const auto &[index, value] : conditions)
       {
         const auto interpolate = [&](const dealii::Function<spacedim> &function) {
-          if (index &&
-              (*index >= dealii::numbers::invalid_boundary_id ||
-               std::find(available.begin(), available.end(), *index) == available.end()))
-            throw std::invalid_argument("unknown Dirichlet boundary ID");
+          if (index)
+            check_dirichlet_boundary_id(available, *index);
           for (const auto boundary : available)
             if (!index || *index == boundary)
               {
-                std::map<dealii::types::global_dof_index, double> values;
-                dealii::VectorTools::interpolate_boundary_values(
-                  mapping, dofs, boundary, function, values);
+                const auto values = interpolate_boundary_trace(dofs, mapping, boundary, function);
                 for (const auto &[dof, prescribed_value] : values)
                   {
                     const auto [entry, inserted] = prescribed.emplace(dof, prescribed_value);

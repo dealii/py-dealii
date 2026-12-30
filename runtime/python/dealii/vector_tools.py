@@ -1,0 +1,70 @@
+"""Prescribed boundary values on distributed DoF layouts."""
+
+from collections.abc import Mapping
+from numbers import Integral
+
+import numpy as np
+
+from .dimensions import _check_dimensions
+from .model.objects import DoFHandler, _native, _real_scalar
+
+
+class _BoundaryValues(Mapping):
+    """Read-only values indexed by global DoF, bound to their source layout."""
+
+    def __init__(self, dh, values):
+        self._dof_handler = dh
+        self._mesh_generation = dh.triangulation.generation
+        self._layout_generation = dh.layout_generation
+        self._values = values
+
+    def _validate_layout(self, dh):
+        if dh is not self._dof_handler:
+            raise ValueError("The boundary values belong to a different DoF handler")
+        if dh.triangulation.generation != self._mesh_generation:
+            raise ValueError("The triangulation changed after boundary interpolation")
+        if dh.layout_generation != self._layout_generation:
+            raise ValueError("The DoF layout changed after boundary interpolation")
+
+    def __getitem__(self, index):
+        self._validate_layout(self._dof_handler)
+        return self._values[index]
+
+    def __iter__(self):
+        self._validate_layout(self._dof_handler)
+        return iter(self._values)
+
+    def __len__(self):
+        self._validate_layout(self._dof_handler)
+        return len(self._values)
+
+
+class VectorTools:
+    """Interpolate prescribed values on the current DoF layout."""
+
+    @staticmethod
+    def interpolate_boundary_values(dh, boundary_id, value, *, mapping=None):
+        """Return a read-only mapping from boundary DoF indices to scalar values."""
+        _check_dimensions("VectorTools.interpolate_boundary_values", dh, mapping)
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        if isinstance(boundary_id, bool) or not isinstance(boundary_id, Integral):
+            raise TypeError("boundary_id must be an integer")
+        if not 0 <= boundary_id < np.iinfo(np.uintc).max:
+            raise ValueError("boundary_id is outside the native boundary ID range")
+        try:
+            value = _real_scalar(value, "value")
+        except OverflowError:
+            raise ValueError("the prescribed boundary value must be finite") from None
+
+        # Check distribution before negotiating a mapping, even on an empty mesh.
+        dh.n_dofs()
+        if mapping is None:
+            mapping = dh.triangulation.get_default_mapping()
+        native = _native()
+        if not isinstance(mapping, native.Mapping):
+            raise TypeError("Expected a dealii Mapping")
+        values = native._interpolate_constant_boundary_values(
+            dh._handle, int(boundary_id), value, mapping,
+        )
+        return _BoundaryValues(dh, values)
