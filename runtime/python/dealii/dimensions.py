@@ -214,6 +214,19 @@ class Dimensions:
     dim: int
     spacedim: int | None = None
 
+    @property
+    def SpatialFunction(self):
+        """Base class for Python spatial functions in this pair."""
+        from .spatial_function import _SPATIAL_FUNCTION_TYPES
+
+        return _SPATIAL_FUNCTION_TYPES[self.dim, self.spacedim]
+
+    def vectorized(self, callback):
+        """Adapt a callback that accepts a batch of physical points."""
+        from .spatial_function import _Vectorized
+
+        return _Vectorized(callback, (self.dim, self.spacedim))
+
     def __post_init__(self):
         spacedim = self.dim if self.spacedim is None else self.spacedim
         for name, value in (("dim", self.dim), ("spacedim", spacedim)):
