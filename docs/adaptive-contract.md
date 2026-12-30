@@ -28,7 +28,7 @@ the space before delegating to `V.dof_handler`.
 | Raw local UFL assembly | `d.LocalAssembler(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")` or `d.LocalAssembler(a, L, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")`. `local.assemble(cell)` yields a scalar, vector, matrix or matrix/vector pair according to form rank. |
 | Solve | `d.solve(system, u, *, backend="umfpack", ...)` adds an assembled-system entry point; retain `d.solve(a == L, u, bcs=(), ...)` and `d.solve(R == 0, u, ...)`. The planned linear controls for CG are `backend="cg", preconditioner="ssor", omega=1.2, rtol=1e-6, atol=0.0, max_iterations=1000`. |
 | Cell data and marking | `d.CellData(tria, values=None)`; `len(eta)`, array conversion and `eta[cell]` or `eta[index]` reads and writes. `d.GridRefinement.refine_and_coarsen_fixed_number(tria, eta, *, refine_fraction, coarsen_fraction)` and `refine_and_coarsen_fixed_fraction` with the same arguments. |
-| Estimation | `d.KellyErrorEstimator.estimate(u, *, quadrature=None)` returns `CellData`. The default is `QGauss(degree + 1)` on faces. |
+| Estimation | `d.KellyErrorEstimator.estimate(u, *, mapping=None, quadrature=None)` returns `CellData`. The default is `QGauss(degree + 1)` on faces. |
 | Transfer | `transfer = d.SolutionTransfer(u)`, `transfer.prepare()`, `transfer.interpolate(V_new, *, bcs=())`. Uses the retained handler across one prepared adaptation. |
 | Output | `d.write_vtu(path, **fields)` for named `Function` and `CellData` fields on one current mesh, using a compatible layout for all functions. |
 

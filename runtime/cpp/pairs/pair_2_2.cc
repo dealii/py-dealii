@@ -4,6 +4,7 @@
 #include "discretization/cell_data_bindings.h"
 #include "discretization/fe_values_bindings.h"
 #include "discretization/grid_out.h"
+#include "discretization/kelly_estimator.h"
 #include "discretization/native_bindings.templates.h"
 #include "discretization/solution_transfer.h"
 #include "discretization/triangulation_cell_bindings.h"
@@ -28,6 +29,7 @@ namespace py_dealii
     register_triangulation_manifolds(module, triangulation);
     register_dof_cells(module, handler);
     register_cell_data(module);
+    register_kelly_estimator(module);
     register_fe_values(module);
     register_dof_support_points(module);
     register_constant_boundary_values(module);

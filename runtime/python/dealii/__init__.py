@@ -8,6 +8,7 @@ from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_out import GridOut
+from .kelly_estimator import KellyErrorEstimator
 from .linear import LinearSolveError, solve
 from .local_assembly import LocalAssembler
 from .nonlinear import SolveReport
@@ -36,6 +37,7 @@ __all__ = [
     "GridGenerator",
     "GridOut",
     "GridRefinement",
+    "KellyErrorEstimator",
     "LinearSolveError",
     "LocalAssembler",
     "QGauss",
