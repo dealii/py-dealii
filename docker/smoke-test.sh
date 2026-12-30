@@ -202,6 +202,9 @@ for file in sorted(Path("downloads").rglob("*")):
             assert f"]({file.as_posix()})" in index
             opened_notebook = json.loads(api(f"contents/{quote(file.as_posix())}", "GET"))
             saved = {cell["id"]: cell for cell in opened_notebook["content"]["cells"]}
+            intro = "".join(saved["intro"]["source"]).splitlines()
+            assert intro[2].startswith("[Original C++ tutorial · step-6](")
+            assert " · [C++ source](" in intro[2]
             assert any(o.get("data", {}).get("text/html") for o in saved["cycle-table"]["outputs"])
             for cell_id in ("kelly-before", "requested-marks", "mesh-after", "solution-and-indicator"):
                 assert any(o.get("data", {}).get("image/png") for o in saved[cell_id]["outputs"])

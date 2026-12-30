@@ -174,8 +174,9 @@ def compare_constraint_paths(space, mapping, rule):
     s.DoFTools.make_sparsity_pattern(dh, dynamic, constraints, keep_constrained_dofs=False)
     equivalent = s.SparsityPattern()
     equivalent.copy_from(dynamic)
-    original_csr, equivalent_csr = pattern.to_csr(), equivalent.to_csr()
-    assert (original_csr != equivalent_csr).nnz == 0
+    assert pattern.shape == equivalent.shape
+    assert all(pattern.exists(i, j) == equivalent.exists(i, j)
+               for i in range(size) for j in range(size))
 
     A = s.SparseMatrix(pattern)
     b = np.zeros(size)
@@ -206,7 +207,7 @@ def compare_constraint_paths(space, mapping, rule):
     np.testing.assert_allclose(explicit_residual, system_report.free_residual_norm, rtol=1e-8, atol=1e-12)
     assert explicit_residual <= report.residual_tolerance
 
-    dependent = next(i for i, row in enumerate(rows) if row)
+    dependent = next(i for i, row in enumerate(rows) if row and len(row) > 1)
     boundary = next(i for i, row in enumerate(rows) if row == ())
     reconstructed = offsets[dependent] + sum(weight * values[j] for j, weight in rows[dependent])
     np.testing.assert_allclose(values[dependent], reconstructed, rtol=0., atol=1e-14)
@@ -541,7 +542,7 @@ def add_disk_view(plotter, grid, title, *, scalars=None, preference="point",
                      show_scalar_bar=False, lighting=False)
     plotter.view_xy()
     plotter.enable_parallel_projection()
-    plotter.camera.parallel_scale = 1.35
+    plotter.camera.parallel_scale = 1.6
 
 
 # %% id="kelly-before"
