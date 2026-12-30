@@ -25,6 +25,7 @@ nanobind_add_module(_native
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
   cpp/discretization/dof_support_points.cc
+  cpp/discretization/fe_values_bindings.cc
   cpp/discretization/grid_out.cc
   cpp/pairs/module.cc
   cpp/discretization/step_one_grids.cc
@@ -67,6 +68,15 @@ if(BUILD_TESTING)
   endforeach()
   add_library(test_point_moment MODULE ../tests/kernel/native_fixture.cc)
   target_compile_definitions(test_point_moment PRIVATE FIXTURE_RANK=0 FIXTURE_MOMENT)
+  add_executable(test_reference_fe_values ../tests/discretization/reference_fe_values.cc)
+  target_link_libraries(test_reference_fe_values PRIVATE dealii::dealii)
+  add_test(
+    NAME native_fe_values
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_fe_values_check.py"
+            "$<TARGET_FILE:test_reference_fe_values>"
+  )
   add_executable(test_reference_cells ../tests/discretization/reference_cells.cc)
   target_link_libraries(test_reference_cells PRIVATE dealii::dealii)
   add_executable(test_reference_support_points ../tests/discretization/reference_support_points.cc)
