@@ -1,17 +1,18 @@
 #include "assembly_bindings.h"
 
-#include "assembly/scalar_assembly.h"
 #include "action/matrix_free_action.h"
+#include "assembly/boundary_constraints.h"
+#include "assembly/scalar_assembly.h"
 #include "discretization/native_types.h"
 #include "linear/serial_system.h"
 
-#include <deal.II/base/function_lib.h>
 #include <deal.II/base/quadrature.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
-#include <deal.II/numerics/vector_tools_boundary.h>
 
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/function.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
@@ -25,7 +26,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -43,9 +43,7 @@ namespace py_dealii
     using Dofs     = dealii::DoFHandler<2>;
     using Vector   = dealii::Vector<double>;
     using Constraints = dealii::AffineConstraints<double>;
-    using BoundaryValue = std::variant<double, std::vector<double>>;
-    using BoundaryValues = std::vector<std::pair<std::optional<unsigned int>,
-                                                BoundaryValue>>;
+    using BoundaryValues = assembly::BoundaryConditions<Dofs::space_dimension>;
 
     struct SparseOperator
     {
@@ -484,55 +482,7 @@ namespace py_dealii
       result->layout = layout;
       result->mapping = mapping;
       result->generation = layout->layout_generation();
-      auto &constraints = result->constraints;
-      dealii::DoFTools::make_hanging_node_constraints(dofs, constraints);
-      const auto available = dofs.get_triangulation().get_boundary_ids();
-      std::map<DofIndex, double> prescribed;
-      for (const auto &[index, value] : conditions)
-        {
-          std::vector<double> components;
-          if (const auto scalar = std::get_if<double>(&value))
-            {
-              if (dofs.get_fe().n_components() != 1)
-                throw std::invalid_argument("vector Dirichlet data requires one value per component");
-              components.push_back(*scalar);
-            }
-          else
-            components = std::get<std::vector<double>>(value);
-          if (components.size() != dofs.get_fe().n_components())
-            throw std::invalid_argument("Dirichlet value shape does not match the element");
-          for (const auto component : components)
-            if (!std::isfinite(component))
-              throw std::invalid_argument("a Dirichlet value must be finite");
-          if (index &&
-              (*index >= dealii::numbers::invalid_boundary_id ||
-               std::find(available.begin(), available.end(), *index) == available.end()))
-            throw std::invalid_argument("unknown Dirichlet boundary ID");
-
-          dealii::Functions::ConstantFunction<2> function(components);
-          for (const auto boundary : available)
-            if (!index || *index == boundary)
-              {
-                std::map<DofIndex, double> boundary_values;
-                dealii::VectorTools::interpolate_boundary_values(
-                  *mapping, dofs, boundary, function, boundary_values);
-                for (const auto &[dof, prescribed_value] : boundary_values)
-                  {
-                    const auto [entry, inserted] =
-                      prescribed.emplace(dof, prescribed_value);
-                    if (!inserted && entry->second != prescribed_value)
-                      throw std::invalid_argument(
-                        "conflicting Dirichlet values on one DoF");
-                  }
-              }
-        }
-      for (const auto &[dof, value] : prescribed)
-        if (!constraints.is_constrained(dof))
-          {
-            constraints.add_line(dof);
-            constraints.set_inhomogeneity(dof, value);
-          }
-      constraints.close();
+      result->constraints = make_boundary_constraints(dofs, *mapping, conditions);
       return result;
     }
 

@@ -1,3 +1,4 @@
+#include "assembly/boundary_constraints.h"
 #include "assembly/scalar_system.h"
 #include "discretization/native_types.h"
 #include "linear/serial_system.h"
@@ -6,6 +7,7 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/mapping_q1.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
@@ -38,6 +40,37 @@ namespace
       return 1 + point[0] + 2 * point[1];
     }
   };
+
+  template <int dim>
+  void
+  check_curved_boundary()
+  {
+    Triangulation<dim> mesh;
+    GridGenerator::hyper_ball(mesh);
+    const FE_Q<dim> element(2);
+    DoFHandler<dim> dofs(mesh);
+    dofs.distribute_dofs(element);
+    const MappingQ<dim> curved(2);
+    const MappingQ1<dim> linear;
+    BoundaryEvaluator<dim> radius_squared = [](const auto &point) {
+      double result = 0;
+      for (const double coordinate : point)
+        result += coordinate * coordinate;
+      return result;
+    };
+    const BoundaryConditions<dim> conditions{{std::nullopt, radius_squared}};
+    const auto curved_constraints = make_boundary_constraints(dofs, curved, conditions);
+    const auto linear_constraints = make_boundary_constraints(dofs, linear, conditions);
+    bool distinct_mapping_values = false;
+    for (const auto &line : curved_constraints.get_lines())
+      {
+        compare(line.inhomogeneity, 1., "curved boundary radius squared");
+        if (linear_constraints.get_inhomogeneity(line.index) < 0.99)
+          distinct_mapping_values = true;
+      }
+    if (!distinct_mapping_values)
+      throw std::runtime_error("The fixture must distinguish curved and linear support points");
+  }
 
   void
   check_disk(const std::array<double, 2> &coordinates, const double radius)
@@ -251,6 +284,8 @@ main()
       check_disk({0, 0}, 1);
       check_disk({2.5, -1.25}, 0.4);
       check_coarsening();
+      check_curved_boundary<2>();
+      check_curved_boundary<3>();
       check_system(1);
       check_system(2);
     }

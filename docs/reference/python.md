@@ -150,6 +150,21 @@ An `AssembledSystem` exposes its sparse `matrix`, NumPy `rhs` and native
 global DoF numbering, with constrained rows handled according to deal.II's
 `AffineConstraints` convention.
 
+On a scalar nodal space, `DirichletBC` also accepts expressions such as
+`ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(space.triangulation)`.
+The supported subset is real literals, indexed physical coordinates, sums,
+products, quotients, powers and real `dot` or `inner` contractions. Coordinates
+must use the space's triangulation. Arguments, coefficients, symbolic
+constants, other terminals and tensor-valued results raise `ValueError`.
+
+`assemble_system` and `s.prepare_constraints(space, bcs=(), *, mapping=None)`
+sample the expression when building constraints, at the mapped nodal support
+points of the selected boundary faces. Undefined, complex or non-finite
+values there raise `ValueError`. Conditions that meet at a DoF must prescribe
+the same value. Hanging-node relations take precedence over direct values at
+dependent DoFs. After a mesh change or DoF redistribution, rebuild the space
+and its conditions before preparing constraints again.
+
 ## Solves and reports
 
 ```text wrap
