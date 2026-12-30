@@ -1,0 +1,31 @@
+---
+import DefaultFooter from '@astrojs/starlight/components/Footer.astro'
+---
+
+<DefaultFooter />
+<nav class="project-links" aria-label="Project links">
+  <a href="https://www.dealii.org/">deal.II</a>
+  <a href="https://docs.fenicsproject.org/ufl/main/manual/form_language.html">UFL</a>
+  <a href="https://github.com/dealii/py-dealii">GitHub</a>
+</nav>
+
+<style>
+  .project-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.35rem;
+    border-block-start: 1px solid var(--sl-color-gray-5);
+    margin-block-start: 2rem;
+    padding-block-start: 1rem;
+  }
+
+  a {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    text-underline-offset: .2em;
+  }
+
+  a:is(:hover, :focus-visible) {
+    color: var(--sl-color-text-accent);
+  }
+</style>

@@ -1,0 +1,67 @@
+---
+const base = import.meta.env.BASE_URL
+const navigation = [
+  { title: 'Notebooks', href: base + 'start/notebooks/' },
+  { title: 'Tutorials', href: base + 'tutorials/poisson/' },
+]
+---
+
+<div class="brand-nav">
+  <a class="brand" href={base}>
+    <img src={base + 'clover.png'} width="28" height="28" alt="" />
+    <span>py-dealii</span>
+  </a>
+  <nav aria-label="Main">
+    {navigation.map(({ title, href }) => (
+      <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>
+        {title}
+      </a>
+    ))}
+  </nav>
+</div>
+
+<style>
+  .brand-nav, .brand, nav {
+    display: flex;
+    align-items: center;
+  }
+
+  .brand-nav, nav {
+    gap: clamp(1rem, 3vw, 2rem);
+  }
+
+  .brand {
+    gap: .55rem;
+    color: var(--sl-color-white);
+    font: 680 var(--sl-text-lg) / 1 var(--font-display);
+  }
+
+  .brand img {
+    background: #fff;
+    border-radius: .3rem;
+    padding: .12rem;
+  }
+
+  a {
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  nav {
+    border-inline-start: 1px solid var(--sl-color-gray-5);
+    padding-inline-start: 1.3rem;
+  }
+
+  nav a {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+
+  nav a:is(:hover, :focus-visible, [aria-current]) {
+    color: var(--sl-color-text-accent);
+  }
+
+  @media (max-width: 58rem) {
+    nav { display: none; }
+  }
+</style>
