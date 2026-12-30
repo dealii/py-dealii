@@ -3,6 +3,8 @@
 
 #include "native_types.h"
 
+#include <deal.II/lac/dynamic_sparsity_pattern.h>
+
 #include <filesystem>
 
 namespace dealii
@@ -17,7 +19,18 @@ namespace nanobind
 
 namespace py_dealii
 {
-  struct DynamicPattern;
+  struct DynamicPattern
+  {
+    using Index = dealii::types::global_dof_index;
+
+    DynamicPattern(const Index rows, const Index columns)
+      : entries(std::make_unique<dealii::DynamicSparsityPattern>(rows, columns))
+    {}
+
+    std::unique_ptr<dealii::DynamicSparsityPattern> entries;
+    std::shared_ptr<DofLayout> layout;
+    std::uint64_t generation = 0;
+  };
 
   struct SparsitySnapshot
   {

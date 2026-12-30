@@ -2,6 +2,7 @@
 #define PY_DEALII_AFFINE_CONSTRAINTS_BINDINGS_H
 
 #include "assembly/affine_constraints_population.h"
+#include "assembly/condensation_bindings.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/map.h>
@@ -69,6 +70,7 @@ namespace py_dealii::assembly
 
     if constexpr (dim == 2 && spacedim == 2)
       {
+        bind_condensation(cls);
         cls.def(nb::init<>())
           .def("close", &close_constraints<Layout, dim, spacedim>)
           .def("_check_population", [](const State &state, const Layout &layout) {

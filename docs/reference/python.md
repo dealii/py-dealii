@@ -669,11 +669,10 @@ generations. Access after mesh adaptation, DoF redistribution or renumbering
 raises `ValueError`. Undistributed handlers and incompatible elements or
 mappings also raise `ValueError`.
 
-The [explicit step-3 boundary elimination](https://github.com/dealii/py-dealii/issues/93)
-requires a mesh without hanging nodes. Its elimination applies known values
-at individual DoFs, while a hanging DoF is tied to other DoFs by an affine
-relation. Use the [constrained assembly path](https://github.com/dealii/py-dealii/issues/19)
-to incorporate those relations when scattering and reconstructing the field.
+Use [explicit boundary elimination](#eliminating-prescribed-boundary-values)
+on a conforming mesh or after [condensing homogeneous hanging relations](#condensing-an-assembled-system).
+The [constrained assembly path](https://github.com/dealii/py-dealii/issues/19)
+incorporates hanging relations and prescribed values together during assembly.
 
 ## Affine constraints
 
@@ -731,6 +730,65 @@ list and leaves the input sequence untouched. Open constraints, an unrelated
 handler, or a stale layout after mesh adaptation, DoF redistribution or
 renumbering raise `ValueError`. Distribution during a field edit raises
 `RuntimeError`. Failed population or distribution preserves the inputs.
+
+### Condensing an assembled system
+
+```text wrap
+constraints.condense(dsp)
+constraints.condense(matrix)
+constraints.condense(rhs)
+constraints.condense(matrix, rhs)
+```
+
+In the serial 2D context, populate and close the constraints on the same
+DoF handler used to build the dynamic pattern. Condense that pattern before
+copying it into a compressed pattern and assembling the raw cell and boundary
+contributions. Pattern condensation adds couplings and keeps the original
+entries available for assembly.
+
+```python
+import dealii as d
+import numpy as np
+
+s = d.Dimensions(2)
+dh = V.dof_handler
+c = s.AffineConstraints()
+s.DoFTools.make_hanging_node_constraints(dh, c)
+c.close()
+dsp = s.DynamicSparsityPattern(dh.n_dofs(), dh.n_dofs())
+s.DoFTools.make_sparsity_pattern(dh, dsp)
+c.condense(dsp)
+sp = s.SparsityPattern()
+sp.copy_from(dsp)
+A = s.SparseMatrix(sp)
+b = np.zeros(dh.n_dofs())
+# Assemble raw contributions into A and b.
+c.condense(A)
+c.condense(b)
+```
+
+The separate matrix and RHS calls apply homogeneous constraints. For
+inhomogeneous constraints, use `c.condense(A, b)` on a fresh raw system so
+deal.II can use the original matrix for lifting. The matrix-only overload
+computes the same condensed matrix for either kind of constraint, but
+discards the information needed to lift a later RHS. The vector-only
+overload rejects inhomogeneous constraints.
+
+All overloads update their arguments in place and return `None`. Matrices
+and RHS arrays retain the full DoF count. On the free DoFs, the joint call
+computes `C.T @ A @ C` and `C.T @ (b - A @ g)` for the extension
+`u = C @ y + g`. deal.II fills constrained diagonals with the mean absolute
+raw diagonal and zeros the corresponding RHS entries. After solving,
+call `c.distribute(u)` to reconstruct the constrained values.
+
+The native matrix must be square, use the same current numbering as the
+constraints, and contain the required couplings. Complete raw assembly
+before condensing. Matrices already condensed, boundary-eliminated, or
+assembled through constrained scatter reject condensation. A RHS must be
+an aligned, writable, C-contiguous NumPy array of native `float64` with
+shape `(dh.n_dofs(),)` and finite entries. The caller supplies its DoF
+ordering and uses each raw RHS for just one elimination path. Validation
+or numerical failure leaves the destinations intact.
 
 ## Fields and mutation
 
@@ -1228,7 +1286,7 @@ d.MatrixTools.apply_boundary_values(values, matrix, solution, rhs)
 ```
 
 Pass the values returned by `VectorTools.interpolate_boundary_values`, a
-raw `SparseMatrix`, a solution `Function`, and an aligned, writable,
+`SparseMatrix`, a solution `Function`, and an aligned, writable,
 C-contiguous NumPy `float64` RHS of shape `(dh.n_dofs(),)`. Make a
 contiguous copy explicitly to use a strided RHS. Every operand must use the
 same current DoF layout. Use `d.Dimensions(dim).MatrixTools` for operations
@@ -1244,8 +1302,12 @@ diagonal from the original matrix, or 1 if every diagonal is zero.
 The Function retains its symbolic identity and its free entries. A successful
 elimination publishes one coefficient revision. Failed validation or
 nonfinite elimination results leave the matrix, RHS and Function intact.
-Layouts with hanging DoF constraints and matrices assembled through the
-constrained path require `SystemAssembler` or `assemble_system` instead.
+On a conforming layout, start with the raw system. On an adaptive layout,
+first condense exactly the homogeneous hanging relations in both the
+matrix and RHS, then prescribe values at free DoFs. If boundary data
+involves a hanging DoF, prepare both kinds of constraints and use joint
+condensation or constrained assembly. After a staged solve, reconstruct
+the hanging values with `constraints.distribute(solution)`.
 Start from the original matrix and RHS to apply different boundary data.
 
 ## Solves and reports

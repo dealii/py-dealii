@@ -27,17 +27,6 @@ namespace py_dealii
 {
   using Index = dealii::types::global_dof_index;
 
-  struct DynamicPattern
-  {
-    DynamicPattern(const Index rows, const Index columns)
-      : entries(std::make_unique<dealii::DynamicSparsityPattern>(rows, columns))
-    {}
-
-    std::unique_ptr<dealii::DynamicSparsityPattern> entries;
-    std::shared_ptr<DofLayout> layout;
-    std::uint64_t generation = 0;
-  };
-
   CompressedPattern::CompressedPattern()
     : entries(std::make_shared<dealii::SparsityPattern>())
   {}
