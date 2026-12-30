@@ -8,6 +8,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <stdexcept>
 #include <utility>
 
 namespace nb = nanobind;
@@ -16,6 +17,47 @@ namespace py_dealii
 {
   namespace
   {
+    std::uint64_t
+    boundary_id(const nb::handle value)
+    {
+      const auto integer = nb::module_::import_("numbers").attr("Integral");
+      const int valid = PyObject_IsInstance(value.ptr(), integer.ptr());
+      if (valid < 0)
+        throw nb::python_error();
+      if (!valid || PyBool_Check(value.ptr()))
+        throw nb::type_error("boundary_id must be an integer");
+      const auto index = nb::steal<nb::object>(PyNumber_Index(value.ptr()));
+      if (!index.is_valid())
+        throw nb::python_error();
+      const auto id = PyLong_AsUnsignedLongLong(index.ptr());
+      if (PyErr_Occurred())
+        {
+          PyErr_Clear();
+          throw std::invalid_argument("boundary_id is outside the native boundary ID range");
+        }
+      return id;
+    }
+
+    void
+    set_boundary_id(const TriangulationFace &face, const nb::handle id)
+    {
+      face.set_boundary_id(boundary_id(id));
+    }
+
+    void
+    mark_boundary(const std::shared_ptr<Mesh> &owner,
+                  const nb::callable &predicate,
+                  const nb::handle id)
+    {
+      TriangulationFace::mark_boundary(owner, [&](const CellPoint &point) {
+        const auto result = predicate(point);
+        const int matched = PyObject_IsTrue(result.ptr());
+        if (matched < 0)
+          throw nb::python_error();
+        return matched == 1;
+      }, boundary_id(id));
+    }
+
     class CellCursor
     {
     public:
@@ -98,7 +140,8 @@ namespace py_dealii
       .def_prop_ro("center", &TriangulationFace::center)
       .def_prop_ro("at_boundary", &TriangulationFace::at_boundary)
       .def_prop_ro("n_children", &TriangulationFace::n_children)
-      .def_prop_ro("boundary_id", &TriangulationFace::boundary_id);
+      .def_prop_rw("boundary_id", &TriangulationFace::boundary_id, &set_boundary_id)
+      .def("set_boundary_id", &set_boundary_id, nb::arg("boundary_id"));
 
     nb::class_<TriangulationCell>(module, "TriangulationCell")
       .def_prop_ro("id", &TriangulationCell::id)
@@ -142,6 +185,8 @@ namespace py_dealii
       .def("cells", [](std::shared_ptr<Mesh> owner) {
         return CellRange(std::move(owner), false);
       })
-      .def("_active_face_segments", &active_face_segments);
+      .def("_active_face_segments", &active_face_segments)
+      .def("mark_boundary", &mark_boundary, nb::arg("predicate"), nb::kw_only(),
+           nb::arg("boundary_id"));
   }
 } // namespace py_dealii

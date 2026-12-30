@@ -3,6 +3,7 @@
 
 #include "native_types.h"
 
+#include <functional>
 #include <utility>
 
 namespace py_dealii
@@ -32,6 +33,11 @@ namespace py_dealii
     bool at_boundary() const;
     unsigned int n_children() const;
     dealii::types::boundary_id boundary_id() const;
+    void set_boundary_id(std::uint64_t boundary_id) const;
+
+    static void mark_boundary(const std::shared_ptr<Mesh> &owner,
+                              const std::function<bool(const CellPoint &)> &predicate,
+                              std::uint64_t boundary_id);
 
   private:
     const NativeTriangulation::face_iterator &native() const;
