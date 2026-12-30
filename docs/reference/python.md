@@ -247,6 +247,49 @@ np.testing.assert_allclose(stiffness, np.einsum("q,qid,qjd->ij", weights, grad, 
 np.testing.assert_allclose(load, phi.T @ weights, atol=1e-12)
 ```
 
+## Face and subface evaluation
+
+```text wrap
+d.FEFaceValues(space_or_mapping, element_or_rule=None, quadrature=None, *, mapping=None, flags=None)
+d.FESubfaceValues(space_or_mapping, element_or_rule=None, quadrature=None, *, mapping=None, flags=None)
+```
+
+Both constructors follow the [cell evaluator](#cell-evaluation) conventions
+for mappings, flags, shapes, discrete field samples, and read-only snapshots.
+In `Dimensions(2)`, `QGauss(n)` provides `n` points on each face or subface.
+`normal_vectors` has shape `(q, s)` and contains outward unit normals.
+It requires `d.update_normal_vectors`, which is enabled by default in both
+facet evaluators along with values, gradients, points and weights. The sum
+of `JxW` gives the mapped length of the selected face or subface.
+
+`fv.reinit(cell, f)` evaluates the whole face of an active cell.
+`sv.reinit(coarse, f, s)` evaluates subface `s` of an active coarse cell
+at a hanging interface and uses the coarse cell's outward normal.
+Face and subface numbers are zero-based. Invalid indices raise `IndexError`.
+Subface evaluation requires a refined neighbor across the selected face.
+An incompatible or stale cell raises `ValueError`.
+
+- At a conforming interior face, use `cell.neighbor(f)` for the opposite
+  cell and `cell.neighbor_face_no(f)` for its face number.
+- From the fine side, `fine.neighbor_is_coarser(f)` is true.
+  `fine.neighbor(f)` gives the coarse cell and
+  `fine.neighbor_of_coarser_neighbor(f)` returns its `(face_no, subface_no)`.
+- From the coarse side, iterate `range(coarse.face(f).n_children)` and use
+  `coarse.neighbor_child_on_subface(f, s)` to find the opposite fine cell.
+  Its corresponding face has a coarser neighbor with the coarse cell's ID
+  and returns `(f, s)` from `neighbor_of_coarser_neighbor`.
+
+These neighbor methods return geometric cells. For field samples, recover the
+matching DoF cell from `V.active_cells()` using the active cell index within
+the current mesh generation.
+
+The [flux-jump example](../../examples/flux_jump/flux_jump.py) aligns the two
+quadrature orders by physical position, adds the two outward normal derivatives,
+and integrates the squared sum. It visits each conforming face or hanging
+subface once and assigns half its integral to each adjoining active cell.
+With the runtime installed, run `python examples/flux_jump/flux_jump.py` from
+the repository root. The example uses explicit evaluator calls and NumPy.
+
 ## Solution transfer
 
 ```text wrap

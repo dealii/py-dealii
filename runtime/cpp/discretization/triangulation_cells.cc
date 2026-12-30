@@ -52,6 +52,16 @@ namespace py_dealii
       throw std::invalid_argument("the cell, face or traversal is stale after a triangulation change");
   }
 
+  unsigned int
+  checked_subface(const NativeTriangulation::cell_iterator &cell,
+                  const unsigned int face, const std::int64_t subface)
+  {
+    if (cell->at_boundary(face) || cell->neighbor_is_coarser(face) ||
+        !cell->neighbor(face)->has_children() || !cell->face(face)->has_children())
+      throw std::invalid_argument("the face must border a finer neighbor");
+    return checked_index(subface, cell->face(face)->n_children(), "subface index out of range");
+  }
+
   TriangulationFace::TriangulationFace(std::shared_ptr<Mesh> owner,
                                        const NativeTriangulation::face_iterator &face,
                                        const std::uint64_t generation)
@@ -77,6 +87,12 @@ namespace py_dealii
   TriangulationFace::at_boundary() const
   {
     return native()->at_boundary();
+  }
+
+  unsigned int
+  TriangulationFace::n_children() const
+  {
+    return native()->n_children();
   }
 
   dealii::types::boundary_id
@@ -221,17 +237,33 @@ namespace py_dealii
     return !cell->at_boundary(face) && cell->neighbor_is_coarser(face);
   }
 
+  unsigned int
+  TriangulationCell::neighbor_face_no(const std::int64_t index) const
+  {
+    const auto &cell = active_cell();
+    const auto face = checked_index(index, cell->n_faces(), "face index out of range");
+    if (cell->at_boundary(face))
+      throw std::invalid_argument("a boundary face has no neighbor face");
+    return cell->neighbor_face_no(face);
+  }
+
+  std::pair<unsigned int, unsigned int>
+  TriangulationCell::neighbor_of_coarser_neighbor(const std::int64_t index) const
+  {
+    const auto &cell = active_cell();
+    const auto face = checked_index(index, cell->n_faces(), "face index out of range");
+    if (cell->at_boundary(face) || !cell->neighbor_is_coarser(face))
+      throw std::invalid_argument("the face must border a coarser neighbor");
+    return cell->neighbor_of_coarser_neighbor(face);
+  }
+
   TriangulationCell
   TriangulationCell::neighbor_child_on_subface(const std::int64_t index,
                                                const std::int64_t subface) const
   {
     const auto &cell = active_cell();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
-    if (cell->at_boundary(face) || cell->neighbor_is_coarser(face) ||
-        !cell->neighbor(face)->has_children() || !cell->face(face)->has_children())
-      throw std::invalid_argument("the face must border a finer neighbor");
-    const auto child = checked_index(subface, cell->face(face)->n_children(),
-                                     "subface index out of range");
+    const auto child = checked_subface(cell, face, subface);
     return {owner, cell->neighbor_child_on_subface(face, child), generation};
   }
 

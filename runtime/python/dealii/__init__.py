@@ -5,7 +5,7 @@ from .action import apply
 from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
-from .fe_values import FEValues, _UPDATE_FLAGS
+from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_out import GridOut
 from .linear import LinearSolveError, solve
 from .local_assembly import LocalAssembler
@@ -26,6 +26,8 @@ __all__ = [
     "DoFHandler",
     "DoFRenumbering",
     "DoFTools",
+    "FEFaceValues",
+    "FESubfaceValues",
     "FEValues",
     "Function",
     "FunctionSpace",
