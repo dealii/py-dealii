@@ -1,10 +1,12 @@
-# Proposed dimension context API
+# Dimension context API
 
 [Component contracts](contracts.md) · [Adaptive step-6 contract](adaptive-contract.md) · [Capability matrix](development-status.md#dimension-capabilities) · [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35) · [Triangulation and GridGenerator decision](https://github.com/dealii/py-dealii/issues/48)
 
-The context API is a proposal. Step-6 stays serial and uses the `(2, 2)`
-quadrilateral path through the module-level API. Its implementation can
-proceed without the context facade or additional dimensions.
+`Dimensions` accepts all six pairs. The current numerical runtime is serial
+`(2, 2)` and the module exposes its operations directly as shorthand. Step-6
+uses the `(2, 2)` quadrilateral path. The sections below also describe proposed
+features for later stages. See the [capability matrix](development-status.md#dimension-capabilities)
+for operation availability.
 
 ## Context and compatibility
 
@@ -84,6 +86,11 @@ Explicit `FunctionSpace` construction keeps its scalar inference for an
 untagged one-component element. An ambient vector has Cartesian components.
 A tangency condition requires an explicit constraint.
 
+The installed `(2, 2)` quadrilateral runtime supports one or two vector
+components in Q1 and Q2. `components=None` selects two. A one-component
+vector uses a boundary value with one entry and keeps its component axis
+in UFL values and gradients.
+
 Require `V.ufl_domain() is tria.ufl_domain()` and
 `V.triangulation is V.dof_handler.triangulation is tria`. The space passes
 the private UFL domain to the UFL space constructor. The coordinate element
@@ -161,6 +168,25 @@ geometric meaning. Full-dimensional cells and codimension-two curves have no
 canonical cell normal. A request for an unavailable normal fails explicitly.
 
 ## Construction and solve
+
+Use the context or the module for numerical operations on the same `(2, 2)`
+triangulation.
+
+```python
+import dealii as d
+import ufl
+
+s = d.Dimensions(2)
+tria = s.Triangulation()
+s.GridGenerator.subdivided_hyper_rectangle(tria, [2, 2], (0., 0.), (1., 1.))
+V = s.FunctionSpace(tria, "Q", 1)
+p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
+u = s.Function(V)
+bc = s.DirichletBC(V, 0., "on_boundary")
+report = s.solve(a == v * ufl.dx, u, [bc], backend="gmres", quadrature=d.QGauss(2))
+assert report.converged
+```
 
 The [current 2D regression](../tests/integration/test_dimensions_legacy.py)
 exercises `d.solve(a == L, u, [bc], backend="gmres", quadrature=d.QGauss(2))`
@@ -247,21 +273,14 @@ handler from an unrelated surface mesh still fails owner validation.
   cell-specific operations. Coordinate feature-owned registrations with
   [T3](https://github.com/dealii/py-dealii/issues/52) and step-6, retaining
   lazy loading for the module shorthand.
-- D3 ([#39](https://github.com/dealii/py-dealii/issues/39)) owns the independent
-  compiler and manifest migration. T2 supplies the optional
-  `PointwiseForm.reference_cell` from the actual UFL cell and records it in
-  the version 2 manifest while retaining the scalar ABI v1. Extend this
-  metadata while preserving manually constructed pointwise forms. A missing
-  cell descriptor cannot establish native cell or quadrature compatibility.
-  Identify each artifact by its
+- D3 ([#39](https://github.com/dealii/py-dealii/issues/39)) records
   `reference_cell`, `topological_dimension` and `geometric_dimension` in
-  addition to its inputs, expressions and existing cache identity. Record
-  physical derivative axes and vector components separately. Version
-  incompatible manifests and bypass legacy cache entries when their metadata
-  cannot validate the requested pair. Recompile safely under the new key.
-  Coordinate lowering with [piecewise forms](https://github.com/dealii/py-dealii/issues/16),
-  triangle kernels and cache metadata with [T2](https://github.com/dealii/py-dealii/issues/51),
-  and native manifest validation with D2.
+  the version 3 manifest. The scalar and batch symbols retain ABI v1.
+  The compiler packs physical derivative axes and vector components
+  separately. Manually constructed pointwise forms still default to a
+  full-dimensional layout, with an optional reference cell. Native cell
+  and quadrature compatibility require a known reference cell. The new
+  metadata is part of the compilation cache key.
 - D4 and D5 add separate interval and volume instantiations using that
   registry. D6 and D7 own surface and curve acceptance. Promote specific
   operations in the [capability matrix](development-status.md#dimension-capabilities)

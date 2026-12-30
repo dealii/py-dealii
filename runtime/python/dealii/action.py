@@ -7,6 +7,7 @@ from .assembly import (
     QGauss, _bind, _check_spaces, _native_kernel, _quadrature_size, _resolve_mapping,
     assemble_residual, prepare_constraints,
 )
+from .dimensions import _check_dimensions
 from .model import Function
 from .model.objects import _native
 
@@ -20,9 +21,11 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     counterparts act on increments. Neither input is modified. Coefficients
     and constants are captured afresh on every call. ``method='fe_values'``
     explicitly assembles the directional residual, without a global matrix.
-    Scalar FE_Q and two-component repeated FE_Q systems are supported. Physical
+    Scalar FE_Q and one- or two-component repeated FE_Q systems are supported. Physical
     state coefficients must already carry their prescribed boundary values.
     """
+    bcs = tuple(bcs)
+    _check_dimensions("apply", form, direction, bcs)
     if method not in ("matrix_free", "fe_values"):
         raise ValueError("Expected method='matrix_free' or method='fe_values'")
     if not isinstance(direction, Function):
@@ -32,8 +35,8 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
         raise ValueError("apply expects a bilinear UFL form")
     space = arguments[0].ufl_function_space()
     shape = space.ufl_element().reference_value_shape
-    if shape not in ((), (2,)):
-        raise NotImplementedError("apply supports scalar or two-component Q1/Q2 spaces")
+    if shape not in ((), (1,), (2,)):
+        raise NotImplementedError("apply supports scalar and one- or two-component Q1/Q2 spaces")
     if (arguments[1].ufl_function_space().dof_handler is not space.dof_handler or
             direction.function_space.dof_handler is not space.dof_handler):
         raise ValueError("form and direction must use the same DoF handler")

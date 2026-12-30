@@ -2,6 +2,7 @@
 
 from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
 from .action import apply
+from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .linear import LinearSolveError, solve
 from .nonlinear import SolveReport
 from .model import (
@@ -12,6 +13,7 @@ from .model import (
 __all__ = [
     "AssembledSystem",
     "Constant",
+    "Dimensions",
     "DirichletBC",
     "DoFHandler",
     "Function",
@@ -31,7 +33,7 @@ __all__ = [
 
 def __getattr__(name):
     """Expose native construction handles when the extension is needed."""
-    if name in {"Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem"}:
+    if name in _NATIVE_EXPORTS:
         from .model.objects import _native
 
         return getattr(_native(), name)

@@ -2,9 +2,30 @@
 
 Import the runtime as `import dealii as d`. This reference covers the
 implemented real-double serial 2D APIs for scalar Q1/Q2 and repeated scalar
-elements for two-component fields. See the [installation guide](../installation.md)
+elements for one- and two-component vector fields. See the [installation guide](../installation.md)
 for dependency requirements and the [Poisson](../tutorials/poisson.md) and
 [hyperelastic](../tutorials/hyperelastic.md) tutorials for complete programs.
+
+## Dimension contexts
+
+```text wrap
+d.Dimensions(dim, spacedim=None)
+```
+
+`dim` is the topological dimension and `spacedim` is the physical coordinate
+dimension. The second argument defaults to `dim`. The two properties are
+read-only and contexts compare by pair. Use `d.Dimensions(2)` for the
+same numerical operations available on the module. For example, use
+`s.Triangulation()`, `s.GridGenerator`, `s.FunctionSpace` and `s.solve`
+with `s = d.Dimensions(2)`. A quadrature descriptor such as `d.QGauss(3)`
+can be shared across contexts.
+
+All six pairs satisfying `1 <= dim <= spacedim <= 3` can be constructed.
+Numerical operations are available on `(2, 2)`. Calls requiring an
+unavailable operation raise `NotImplementedError`. A mismatched operand's
+dimensions raise `ValueError` with the expected and actual pair. See the
+[dimension contract](../dimensions-contract.md) for the shapes and
+planned specializations.
 
 ## Triangulation and function spaces
 
@@ -14,7 +35,7 @@ d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, coloriz
 d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False)
 d.DoFHandler(triangulation)
 d.FunctionSpace(triangulation, element, degree_or_handler)
-d.VectorFunctionSpace(triangulation, family, degree)
+d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
 ```
 
 Create a `Triangulation` and populate it with `GridGenerator`. For a
@@ -29,7 +50,8 @@ default linear geometry mapping, available through `tria.get_default_mapping()`.
 `FunctionSpace(tria, "Q", degree)` creates a scalar space. The explicit form
 `FunctionSpace(tria, fe, dh)` retains an already distributed handler and the
 element it was distributed with. `VectorFunctionSpace(tria, "Q", degree)`
-constructs a repeated scalar Q element for two components. Both convenience
+uses the physical dimension for the component count. Set `components=1`
+for a singleton vector with UFL shape `(1,)`. Both convenience
 constructors also accept `"Lagrange"`. Use the actual space in UFL arguments
 and fields. `V.triangulation`, `V.n_dofs`, `V.dof_handler` and
 `V.finite_element` expose the runtime layout.

@@ -4,6 +4,7 @@ import numpy as np
 import ufl
 
 from .. import assembly
+from ..dimensions import _check_dimensions
 from ..model import Function
 from ..model.objects import _native
 from .newton import InadmissibleStateError, NewtonSolveError, newton_solve
@@ -19,6 +20,8 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, quadrature=None,
     layout or compiler errors. With an older runtime lacking this typed
     exception, native errors propagate unchanged.
     """
+    bcs = tuple(bcs)
+    _check_dimensions("solve_nonlinear", residual, u, bcs, J)
     space = u.function_space
     if not isinstance(residual, ufl.Form) or len(residual.arguments()) != 1:
         raise ValueError("R == 0 requires a residual with one test argument")
