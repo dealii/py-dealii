@@ -19,3 +19,9 @@ ctest --test-dir build/reference --output-on-failure
 The comparison covers local mass, Laplace and asymmetric matrices on a unit square and a distorted quadrilateral. Local order is (0,0), (1,0), (0,1), (1,1) on the reference cell. The two paths apply the same tensor-product Gauss rule. The unit-square matrices also have exact tensor-product references.
 
 The [native step-6 reference](step6/README.md) generates adaptive traces and replay plans for comparisons with the Python runtime.
+
+With the `py-dealii` runtime and its `plot` extra installed, the `reference_step1_tutorial`
+CTest runs the [step-1 Python script](../../examples/step1/step1.py) in a clean
+working directory and compares it with a direct deal.II trace. It checks SVG
+exports, active and marked cells for the full five-pass case, both boundary
+radii (absolute tolerance `2e-14`) and cell and iterator lifetime after refinement.

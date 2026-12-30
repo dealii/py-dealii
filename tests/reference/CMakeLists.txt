@@ -9,6 +9,9 @@ enable_testing()
 add_executable(cell_reference cell_reference.cc)
 deal_ii_setup_target(cell_reference)
 
+add_executable(step1_reference step1/step1_reference.cc)
+deal_ii_setup_target(step1_reference)
+
 add_executable(step6_reference step6/step6_reference.cc)
 deal_ii_setup_target(step6_reference)
 add_test(NAME reference_step6_compact COMMAND step6_reference --compact)
@@ -29,6 +32,10 @@ if(PY_DEALII_REFERENCE_PYTHON_TESTS)
   add_test(NAME reference_poisson
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/compare_poisson.py"
             $<TARGET_FILE:poisson_reference>)
+  add_test(NAME reference_step1_tutorial
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step1/check_tutorial.py"
+            $<TARGET_FILE:step1_reference>)
+  set_tests_properties(reference_step1_tutorial PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME reference_step6_trace
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step6/check_trace.py"
             $<TARGET_FILE:step6_reference>)
