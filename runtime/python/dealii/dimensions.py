@@ -181,6 +181,9 @@ def _lookup_namespace_member(pair, namespace_name, operation):
             return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "DoFTools" and hasattr(_native_backend(pair), f"_{operation}"):
         return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "VectorTools" and operation == "interpolate_boundary_values":
+        if hasattr(_native_backend(pair), "_interpolate_coordinate_boundary_values"):
+            return _in_dimensions(getattr(namespace, operation), pair)
     return None
 
 

@@ -6,6 +6,7 @@
 #include "local_cell_assembly.h"
 
 #include "action/matrix_free_action.h"
+#include "assembly/boundary_values_bindings.h"
 #include "assembly/scalar_assembly.h"
 #include "assembly/system_constraints.h"
 #include "discretization/native_types.h"
@@ -580,6 +581,7 @@ namespace py_dealii::detail
         })
         .def("distribute", &apply_constraints, "values"_a)
         .def("homogeneous", &SystemConstraints::homogeneous);
+      register_boundary_values<dim, spacedim>(module);
       module.def("prepare_constraints", &SystemConstraints::prepare, "layout"_a, "mapping"_a, "bcs"_a);
       if constexpr (dim == 2 && spacedim == 2)
         module.def("apply_matrix_free", &apply_matrix_free, "layout"_a, "mapping"_a,

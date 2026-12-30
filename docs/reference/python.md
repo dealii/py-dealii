@@ -375,21 +375,31 @@ out.write_gnuplot(tria, Path("grid.gnuplot"))
 d.VectorTools.interpolate_boundary_values(dh, boundary_id, value, *, mapping=None)
 ```
 
-Use a distributed serial scalar Q1 or Q2 handler in two dimensions. The
-default mapping comes from `dh.triangulation.get_default_mapping()`. A
-compatible `mapping=` overrides it for one call. The same operation is
-available as `d.Dimensions(2).VectorTools.interpolate_boundary_values`.
+Use a distributed serial scalar Q1/Q2 or triangular P1/P2 handler. Pass a
+finite real number or a scalar coordinate UFL expression, such as
+`ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(dh.triangulation)`. The
+default mapping comes from `dh.triangulation.get_default_mapping()`. Pass a
+compatible `mapping=` to override it for one call. The same operation is
+available through `d.Dimensions(2).VectorTools` and
+`d.Dimensions(3).VectorTools` for their supported scalar spaces.
 
-The result is a read-only mapping from global DoF indices to prescribed
-values. It supports `len(values)`, iteration, `values[index]` and `dict(values)`.
-Boundary ID `0` selects every side of an uncolored square. A colored face
-includes its corner DoFs and, for Q2, its edge DoFs. An absent boundary ID
-raises `ValueError`. The prescribed value must be a finite real number.
+The result is a read-only snapshot keyed by global DoF index. It supports
+`len(values)`, iteration, `values[index]` and `dict(values)`. Pass one
+numeric boundary ID. For example, ID `0` selects every side of an uncolored
+square, while a colored side includes its own corners and any edge DoFs.
+An absent ID raises `ValueError`.
 
-The result retains the exact handler and its triangulation and layout
-generations. Access after mesh adaptation or DoF redistribution raises
-`ValueError`. Undistributed handlers and incompatible elements or mappings
-also raise `ValueError`. Interpolation only reads the mesh and DoF layout.
+Use this snapshot to inspect prescribed values or when eliminating boundary
+DoFs explicitly. Use `DirichletBC` for assembly and solves that prepare
+constraints, including full-boundary selection and hanging-node relations.
+Both APIs sample scalar expressions at the same mapped support points.
+See [constraints and assembly](#quadrature-constraints-and-assembly) for the
+supported expression subset.
+
+The snapshot retains the exact handler and its triangulation and layout
+generations. Access after mesh adaptation, DoF redistribution or renumbering
+raises `ValueError`. Undistributed handlers and incompatible elements or
+mappings also raise `ValueError`.
 
 The [explicit step-3 boundary elimination](https://github.com/dealii/py-dealii/issues/93)
 requires a mesh without hanging nodes. Its elimination applies known values
@@ -548,9 +558,9 @@ must use the space's triangulation. Arguments, coefficients, symbolic
 constants, other terminals and tensor-valued results raise `ValueError`.
 
 `assemble_system` and `s.prepare_constraints(space, bcs=(), *, mapping=None)`
-sample the expression when building constraints, at the mapped nodal support
-points of the selected boundary faces. Undefined, complex or non-finite
-values there raise `ValueError`. Conditions that meet at a DoF must prescribe
+sample the expression when building constraints. Boundary interpolation and
+constraint preparation both reject undefined, complex or non-finite values
+at the selected support points. Conditions that meet at a DoF must prescribe
 the same value. Hanging-node relations take precedence over direct values at
 dependent DoFs. After a mesh change, DoF redistribution or DoF renumbering,
 rebuild the space and its conditions before preparing constraints again.
