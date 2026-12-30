@@ -26,6 +26,7 @@ jobs:
           IMAGE_TAG: "9.8.0"
         run: |
           bash .github/dependencies/test-release.sh
+          bash .github/dependencies/test-publish-index.sh
           base=$(bash .github/dependencies/release.sh resolve)
           echo "base=$base" >> "$GITHUB_OUTPUT"
 
