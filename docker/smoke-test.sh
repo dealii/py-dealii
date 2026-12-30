@@ -56,7 +56,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 import pyvista
-from vtkmodules.vtkRenderingOpenGL2 import vtkRenderWindow
+# Import the backend to register its render window factory with VTK.
+from vtkmodules import vtkRenderingOpenGL2
+from vtkmodules.vtkRenderingCore import vtkRenderWindow
 
 
 def decode_png(cell):
@@ -121,4 +123,68 @@ curl -fsS -H "Authorization: token $token" "$url/api/contents/Start.ipynb" |
 assert json.load(sys.stdin)["type"] == "notebook"'
 landing=$(curl -fsSL -H "Authorization: token $token" -o /dev/null -w '%{url_effective}' "$url/")
 test "$landing" = "$url/notebooks/Start.ipynb"
+docker exec -i "$container" python - <<'PY'
+import json
+from urllib.request import Request, urlopen
+
+from jupyter_client.session import Session
+from jupyter_server.serverapp import list_running_servers
+import nbformat
+from websocket import create_connection
+
+server = next(list_running_servers())
+base = "127.0.0.1:8888"
+auth = {"Authorization": f"token {server['token']}"}
+
+
+def api(path, method, data=None):
+    headers = {**auth, "Content-Type": "application/json"}
+    request = Request(f"http://{base}/api/sessions{path}", data=data, headers=headers, method=method)
+    with urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+notebook = nbformat.read("Poisson.ipynb", as_version=4)
+cells = {cell.id: cell.source for cell in notebook.cells}
+payload = json.dumps({
+    "path": "Poisson.ipynb", "type": "notebook", "kernel": {"name": "python3"},
+}).encode()
+opened = json.loads(api("", "POST", payload))
+try:
+    session = Session()
+    kernel = opened["kernel"]["id"]
+    channels = create_connection(
+        f"ws://{base}/api/kernels/{kernel}/channels?session_id={session.session}",
+        header=auth,
+        timeout=120,
+    )
+    try:
+        code = "\n\n".join(cells[cell] for cell in ("poisson-01", "inline-plot-code"))
+        message = session.msg("execute_request", {
+            "code": code, "silent": False, "store_history": True,
+            "user_expressions": {}, "allow_stdin": False, "stop_on_error": True,
+        })
+        channels.send(session.pack({**message, "channel": "shell"}).decode())
+        got_image = got_reply = idle = False
+        while not (got_image and got_reply and idle):
+            event = json.loads(channels.recv())
+            if event["parent_header"].get("msg_id") != message["msg_id"]:
+                continue
+            kind, content = event["msg_type"], event["content"]
+            if kind == "error":
+                raise RuntimeError(f"{content['ename']}: {content['evalue']}")
+            if kind == "execute_reply":
+                assert content["status"] == "ok", content["status"]
+                got_reply = True
+            if kind == "status":
+                idle = content["execution_state"] == "idle"
+            if kind in ("display_data", "execute_result"):
+                got_image |= bool(content.get("data", {}).get("image/png"))
+            if got_reply and idle:
+                assert got_image, "No inline PNG from the authenticated notebook session"
+    finally:
+        channels.close()
+finally:
+    api(f"/{opened['id']}", "DELETE")
+PY
 echo "Notebook execution, authentication and HTTP checks passed."
