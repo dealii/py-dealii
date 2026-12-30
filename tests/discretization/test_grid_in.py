@@ -70,6 +70,7 @@ def test_nonzero_tags_and_text_path(tmp_path):
     assert tags == {(0.5, 0.0): 4, (1.0, 0.5): 8, (0.5, 1.0): 0, (0.0, 0.5): 0}
 
 
+@pytest.mark.parametrize("attach_in_constructor", [False, True])
 @pytest.mark.parametrize(
     ("contents", "message"),
     [
@@ -85,10 +86,15 @@ def test_nonzero_tags_and_text_path(tmp_path):
          "invalid UCD mesh"),
     ],
 )
-def test_malformed_or_unsupported_mesh_leaves_empty_target(tmp_path, contents, message):
+def test_malformed_or_unsupported_mesh_leaves_empty_target(
+    tmp_path, contents, message, attach_in_constructor
+):
     tria = d.Triangulation()
-    reader = d.GridIn()
-    reader.attach_triangulation(tria)
+    if attach_in_constructor:
+        reader = d.GridIn(tria)
+    else:
+        reader = d.GridIn()
+        reader.attach_triangulation(tria)
     path = tmp_path / "bad.inp"
     path.write_text(contents, encoding="ascii")
     with pytest.raises(ValueError, match=message):
@@ -139,11 +145,45 @@ def test_attachment_and_repeated_operations(tmp_path):
     assert other.generation == 1
 
 
+@pytest.mark.parametrize("api", [d, d.Dimensions(2)])
+def test_constructor_and_explicit_attachment_are_equivalent(api, tmp_path):
+    tria = api.Triangulation()
+    other = api.Triangulation()
+    reader = api.GridIn()
+    reader.attach_triangulation(other)
+    reader.read_ucd(str(CIRCLE_GRID))
+    with pytest.raises(FileNotFoundError):
+        api.GridIn(tria).read_ucd(tmp_path / "absent.inp")
+    assert tria.n_active_cells() == tria.generation == 0
+    with pytest.raises(TypeError, match="Triangulation"):
+        api.GridIn(object())
+    with pytest.raises(ValueError, match="must be empty"):
+        api.GridIn(other)
+
+    volume = d.Dimensions(3).Triangulation()
+    with pytest.raises(ValueError, match="expects dimensions"):
+        api.GridIn(volume)
+    with pytest.raises(ValueError, match="expects dimensions"):
+        reader.attach_triangulation(volume)
+
+    api.GridIn(tria).read_ucd(CIRCLE_GRID)
+    for cell, reference in zip(tria.active_cells(), other.active_cells(), strict=True):
+        np.testing.assert_array_equal(cell.vertices, reference.vertices)
+        assert cell.material_id == reference.material_id
+        assert [face.boundary_id if face.at_boundary else None for face in cell.faces()] == [
+            face.boundary_id if face.at_boundary else None for face in reference.faces()
+        ]
+    assert tria.n_active_cells() == 20
+    assert tria.ufl_domain().ufl_cell() == ufl.quadrilateral
+    assert api.FunctionSpace(tria, "Q", 1).n_dofs == 25
+    tria.refine_global(1)
+    assert tria.n_active_cells() == 80
+
+
 def test_attached_triangulation_lifetime():
-    reader = d.GridIn()
     tria = d.Triangulation()
     first = weakref.ref(tria)
-    reader.attach_triangulation(tria)
+    reader = d.GridIn(tria)
     del tria
     gc.collect()
     assert first() is not None

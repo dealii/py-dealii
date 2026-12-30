@@ -9,14 +9,16 @@ from .model.objects import Triangulation, _native
 class GridIn:
     """Read planar quadrilateral UCD meshes into an empty serial triangulation."""
 
-    def __init__(self):
+    def __init__(self, triangulation=None):
         self._triangulation = None
+        if triangulation is not None:
+            self.attach_triangulation(triangulation)
 
     def attach_triangulation(self, triangulation):
         """Retain the empty triangulation to populate on the next read."""
-        _check_dimensions("GridIn.attach_triangulation", triangulation)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
+        _check_dimensions("GridIn.attach_triangulation", triangulation, expected=(2, 2))
         if triangulation.n_active_cells():
             raise ValueError("the triangulation must be empty")
         self._triangulation = triangulation

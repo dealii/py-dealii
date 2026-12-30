@@ -413,16 +413,17 @@ from the repository root with
 ## UCD mesh input
 
 ```text wrap
-d.GridIn()
+d.GridIn(triangulation=None)
 d.GridIn.attach_triangulation(self, triangulation)
 d.GridIn.read_ucd(self, path)
 ```
 
-Use `d.GridIn()` or `d.Dimensions(2).GridIn()` to populate an empty serial
-`Triangulation` from an AVS UCD file. The reader keeps the attached
-triangulation alive until the reader is discarded or attached to another
-empty triangulation. Pass a string or a text path-like object such as
-`pathlib.Path`.
+Use `d.GridIn(tria)` or `d.Dimensions(2).GridIn(tria)` to populate an empty
+serial `Triangulation` from an AVS UCD file. You can also create the reader
+without a triangulation and call `attach_triangulation(tria)` before reading.
+A retained reader keeps the attached triangulation alive until the reader is
+discarded or successfully attached to another empty triangulation. Pass a
+string or a text path-like object such as `pathlib.Path`.
 
 ```python
 from pathlib import Path
@@ -430,9 +431,7 @@ from pathlib import Path
 import dealii as d
 
 tria = d.Triangulation()
-reader = d.GridIn()
-reader.attach_triangulation(tria)
-reader.read_ucd(Path("examples/step5/circle-grid.inp"))
+d.GridIn(tria).read_ucd(Path("examples/step5/circle-grid.inp"))
 space = d.FunctionSpace(tria, "Q", 1)
 ```
 
