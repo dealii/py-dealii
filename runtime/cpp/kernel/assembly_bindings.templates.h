@@ -468,7 +468,34 @@ namespace py_dealii::detail
       throw std::logic_error("unknown linear termination status");
     }
 
-    static std::tuple<linear::LinearSolveReport, std::vector<double>, std::string>
+    using NativeSolveResult = std::tuple<linear::LinearSolveReport,
+                                         std::vector<double>, std::string>;
+
+    static NativeSolveResult
+    run_numeric_solve(const dealii::SparseMatrix<double> &matrix,
+                      const std::vector<double> &rhs,
+                      const Constraints &constraints,
+                      const linear::SerialSolveOptions &options,
+                      const std::optional<std::vector<double>> &initial_field = std::nullopt)
+    {
+      Vector solution;
+      const auto native_rhs = to_native(rhs, matrix.m());
+      const auto native_initial = initial_field ?
+        std::optional<Vector>(to_native(*initial_field, matrix.m())) : std::nullopt;
+      try
+        {
+          const auto report = linear::solve_serial(matrix, native_rhs, constraints,
+                                                   options, solution,
+                                                   native_initial ? &*native_initial : nullptr);
+          return {report, to_list(solution), ""};
+        }
+      catch (const linear::LinearSolveError &error)
+        {
+          return {error.report, {}, error.what()};
+        }
+    }
+
+    static NativeSolveResult
     run_serial(const SparseOperator &matrix,
                const std::vector<double> &rhs,
                const SystemConstraints &constraints,
@@ -479,22 +506,7 @@ namespace py_dealii::detail
       constraints.validate();
       if (constraints.size != matrix.entries.m())
         throw std::invalid_argument("the constraints and matrix sizes differ");
-      Vector solution;
-      const auto native_rhs = to_native(rhs, matrix.entries.m());
-      const auto native_initial = initial_field ?
-        std::optional<Vector>(to_native(*initial_field, matrix.entries.m())) : std::nullopt;
-      try
-        {
-          const auto report = linear::solve_serial(matrix.entries, native_rhs,
-                                                   constraints.constraints,
-                                                   options, solution,
-                                                   native_initial ? &*native_initial : nullptr);
-          return {report, to_list(solution), ""};
-        }
-      catch (const linear::LinearSolveError &error)
-        {
-          return {error.report, {}, error.what()};
-        }
+      return run_numeric_solve(matrix.entries, rhs, constraints.constraints, options, initial_field);
     }
 
     static auto
@@ -506,6 +518,35 @@ namespace py_dealii::detail
       auto [report, values, message] = run_serial(matrix, rhs, constraints, {backend});
       return std::make_tuple(termination_name(report.termination), std::move(values),
                              report.residual_norm, std::move(message));
+    }
+
+    static linear::SerialSolveOptions
+    serial_options(const std::string &backend,
+                   const std::string &preconditioner,
+                   const std::optional<double> omega,
+                   const double rtol,
+                   const double atol,
+                   const unsigned int max_iterations)
+    {
+      linear::SerialSolveOptions options{backend};
+      if (backend == "cg")
+        options.cg = linear::CGOptions{preconditioner, omega, rtol, atol, max_iterations};
+      return options;
+    }
+
+    static auto
+    solve_result(NativeSolveResult result)
+    {
+      auto [report, values, message] = std::move(result);
+      nb::dict diagnostics;
+      diagnostics["iterations"] = report.iterations;
+      diagnostics["algebraic_residual_norm"] = nb::cast(report.residual_norm);
+      diagnostics["monitored_residual_norm"] = nb::cast(report.monitored_residual_norm);
+      diagnostics["free_residual_norm"] = nb::cast(report.free_residual_norm);
+      diagnostics["residual_tolerance"] = nb::cast(report.residual_tolerance);
+      diagnostics["initial_algebraic_residual_norm"] = nb::cast(report.initial_algebraic_residual_norm);
+      return std::make_tuple(termination_name(report.termination), std::move(values),
+                             std::move(diagnostics), std::move(message));
     }
 
     static auto
@@ -520,19 +561,39 @@ namespace py_dealii::detail
                            const unsigned int max_iterations,
                            const std::optional<std::vector<double>> &initial_field)
     {
-      linear::SerialSolveOptions options{backend};
-      if (backend == "cg")
-        options.cg = linear::CGOptions{preconditioner, omega, rtol, atol, max_iterations};
-      auto [report, values, message] = run_serial(matrix, rhs, constraints, options, initial_field);
-      nb::dict diagnostics;
-      diagnostics["iterations"] = report.iterations;
-      diagnostics["algebraic_residual_norm"] = nb::cast(report.residual_norm);
-      diagnostics["monitored_residual_norm"] = nb::cast(report.monitored_residual_norm);
-      diagnostics["free_residual_norm"] = nb::cast(report.free_residual_norm);
-      diagnostics["residual_tolerance"] = nb::cast(report.residual_tolerance);
-      diagnostics["initial_algebraic_residual_norm"] = nb::cast(report.initial_algebraic_residual_norm);
-      return std::make_tuple(termination_name(report.termination), std::move(values),
-                             std::move(diagnostics), std::move(message));
+      const auto options = serial_options(backend, preconditioner, omega, rtol, atol, max_iterations);
+      return solve_result(run_serial(matrix, rhs, constraints, options, initial_field));
+    }
+
+    static auto
+    solve_sparse_report(const SparseOperator &matrix,
+                        const std::vector<double> &rhs,
+                        const DofLayout &layout,
+                        const std::string &backend,
+                        const std::string &preconditioner,
+                        const std::optional<double> omega,
+                        const double rtol,
+                        const double atol,
+                        const unsigned int max_iterations)
+    {
+      matrix.validate_layout(layout);
+      const auto size = layout.native().n_dofs();
+      const auto &entries = matrix.entries;
+      if (size == 0 || entries.m() != size || entries.n() != size ||
+          rhs.size() != size || !entries.get_sparsity_pattern().is_compressed())
+        throw std::invalid_argument("a compressed square matrix and RHS must match the DoF count");
+      for (const auto &entry : entries)
+        if (!std::isfinite(entry.value()))
+          throw std::invalid_argument("matrix entries must be finite");
+      if (!std::all_of(rhs.begin(), rhs.end(), [](const double value) {
+            return std::isfinite(value);
+          }))
+        throw std::invalid_argument("right-hand side entries must be finite");
+
+      Constraints empty;
+      empty.close();
+      const auto options = serial_options(backend, preconditioner, omega, rtol, atol, max_iterations);
+      return solve_result(run_numeric_solve(entries, rhs, empty, options));
     }
 
   public:
@@ -632,6 +693,10 @@ namespace py_dealii::detail
                  "constraints"_a, "backend"_a, "preconditioner"_a = "ssor",
                  "omega"_a.none() = nb::none(), "rtol"_a = 1e-6, "atol"_a = 0.0,
                  "max_iterations"_a = 1000, "initial_field"_a.none() = nb::none());
+      module.def("_solve_sparse_report", &solve_sparse_report, "matrix"_a, "rhs"_a,
+                 "layout"_a, "backend"_a, "preconditioner"_a = "ssor",
+                 "omega"_a.none() = nb::none(), "rtol"_a = 1e-6, "atol"_a = 0.0,
+                 "max_iterations"_a = 1000);
       if constexpr (dim == 2 && spacedim == 2)
         {
           using LocalCellAssembly = LocalCellEvaluator<KernelForm>;

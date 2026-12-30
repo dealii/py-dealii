@@ -3,6 +3,7 @@
 import math
 from numbers import Integral, Real
 
+import numpy as np
 import ufl
 from ufl.equation import Equation
 
@@ -71,15 +72,38 @@ def _linear_options(backend, initial_guess, options):
     return {}
 
 
-def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack",
-          cache_dir=None, compiler="c++", J=None, initial_guess=_UNSET, **solver_options):
-    """Solve an assembled system, a linear equation, or a nonlinear residual.
+def _solve_sparse(matrix, u, rhs, backend, solver_options):
+    if not isinstance(rhs, np.ndarray) or rhs.dtype.kind not in "iuf":
+        raise TypeError("Expected a real NumPy right-hand side as the third positional argument")
+    space = u.function_space
+    if rhs.shape != (space.n_dofs,):
+        raise ValueError(f"Expected right-hand side shape ({space.n_dofs},)")
+    options = _linear_options(backend, _UNSET, solver_options)
+    with np.errstate(over="ignore", invalid="ignore"):
+        numeric_rhs = np.asarray(rhs, dtype=np.float64).tolist()
+    with u.edit() as draft:
+        result = _native()._solve_sparse_report(
+            matrix, numeric_rhs, space.dof_handler._handle, backend, **options,
+        )
+        report, values = _linear_solution(*result)
+        draft[:] = values
+    return report
 
-    For CG on a symmetric positive definite system, both linear entry points
+
+def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None,
+          backend="umfpack", cache_dir=None, compiler="c++", J=None,
+          initial_guess=_UNSET, **solver_options):
+    """Solve a matrix and RHS, assembled system, linear equation, or nonlinear residual.
+
+    With a SparseMatrix, the third positional argument is the numerical NumPy
+    RHS. Iterative solves start from zero and use the provided algebraic system.
+    Pass boundary conditions positionally or with bcs for UFL equations.
+
+    For CG on a symmetric positive definite system, the linear entry points
     accept preconditioner ("ssor" or "identity"), omega (SSOR only), rtol,
     atol and max_iterations. The stopping target is max(atol, rtol * ||b||).
-    CG starts from zero by default. Pass initial_guess="current" to use a
-    snapshot of u, with its constrained entries converted to algebraic values.
+    CG starts from zero by default. For equations or assembled systems,
+    initial_guess="current" uses a snapshot of u with algebraic constrained entries.
     The default backend is UMFPACK. Explicit GMRES retains its fixed controls.
 
     Pass geometry, quadrature and boundary conditions when assembling the
@@ -93,8 +117,24 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
     """
     if not isinstance(u, Function):
         raise TypeError("Expected a deal.II Function as the solution")
-    bcs = tuple(bcs)
-    _check_dimensions("solve", equation, u, bcs, J, mapping)
+    _check_dimensions("solve", equation, u, J, mapping)
+
+    if not isinstance(equation, (Equation, AssembledSystem)):
+        if not isinstance(equation, _native().SparseMatrix):
+            raise TypeError("Expected a UFL equation, an AssembledSystem or a SparseMatrix")
+        if (bcs is not ... or mapping is not None or quadrature is not None
+                or cache_dir is not None or compiler != "c++" or J is not None):
+            raise TypeError("Assembly, boundary and Newton options require a UFL equation")
+        if initial_guess is not _UNSET:
+            raise TypeError("initial_guess is available for equations and assembled linear systems")
+        return _solve_sparse(equation, u, rhs_or_bcs, backend, solver_options)
+
+    if rhs_or_bcs is not ...:
+        if bcs is not ...:
+            raise TypeError("Provide boundary conditions either positionally or with bcs")
+        bcs = rhs_or_bcs
+    bcs = () if bcs is ... else tuple(bcs)
+    _check_dimensions("solve", bcs)
 
     if isinstance(equation, AssembledSystem):
         if bcs or mapping is not None or quadrature is not None:
@@ -112,8 +152,6 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
                 raise ValueError("The assembled system must use the solution function's DoF handler")
             system._space.validate_layout()
     else:
-        if not isinstance(equation, Equation):
-            raise TypeError("Expected a UFL equation or an AssembledSystem")
         a, L = equation.lhs, equation.rhs
         if isinstance(a, ufl.Form) and isinstance(L, (int, float)) and L == 0:
             if initial_guess is not _UNSET:
@@ -145,10 +183,16 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
         system = assemble_system(
             a, L, bcs, mapping=mapping, quadrature=quadrature, cache_dir=cache_dir, compiler=compiler,
         )
-    status, values, diagnostics, message = _native()._solve_serial_report(
+    result = _native()._solve_serial_report(
         system.matrix, system.rhs.tolist(), system.constraints, backend,
         initial_field=initial_field, **options,
     )
+    report, values = _linear_solution(*result)
+    u.assign(values)
+    return report
+
+
+def _linear_solution(status, values, diagnostics, message):
     converged = status == "solved"
     residual = diagnostics["algebraic_residual_norm"]
     report = SolveReport(
@@ -165,5 +209,4 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
     )
     if not converged:
         raise LinearSolveError(message, report)
-    u.assign(values)
-    return report
+    return report, values
