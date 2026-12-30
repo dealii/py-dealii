@@ -23,7 +23,8 @@ function assertEntry(symbol, names) {
       !['function', 'method', 'class', 'property', 'constant', 'attribute'].includes(symbol.kind) ||
       typeof symbol.doc !== 'string' || !Array.isArray(symbol.members) || !Array.isArray(symbol.signatures) ||
       symbol.signatures.some(({ text, doc }) => typeof text !== 'string' || typeof doc !== 'string' ||
-        !text.startsWith(symbol.name + '('))) {
+        !text.startsWith(symbol.name + '(')) ||
+      (['function', 'method'].includes(symbol.kind) && !symbol.signatures.length)) {
     throw new Error(`Invalid or duplicate reference record for ${symbol.name}`)
   }
   names.add(symbol.name)
@@ -75,7 +76,7 @@ export function referenceNotes(markdown) {
   // The legacy pages still supply the how-tos and deep-link headings while
   // open feature branches can keep editing their prose. Signature fences are
   // generated solely from the installed artifact.
-  return markdown.replace(/^```text wrap\r?\n[\s\S]*?^```[ \t]*$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+  return markdown.replace(/^```text wrap\r?\n[\s\S]*?^```[ \t]*$/gm, '').trim()
 }
 
 async function authoredFragments() {
@@ -179,15 +180,19 @@ export function withApiReference(loader) {
       const directory = process.env.PY_DEALII_API
       const revision = process.env.PY_DEALII_API_REVISION
       if (!directory && revision) throw new Error('Expected installed API artifacts (PY_DEALII_API)')
-      const generated = directory && referencePages(await apiArtifacts(directory, revision), await authoredFragments())
+      const generated = directory
+        ? referencePages(await apiArtifacts(directory, revision), await authoredFragments())
+        : undefined
       const renderer = sha256(await readFile(fileURLToPath(import.meta.url)))
 
       async function render(slug, title, body, previous) {
         const filename = previous?.filePath && path.resolve(fileURLToPath(context.config.root), previous.filePath)
         const fileURL = filename ? pathToFileURL(filename) : undefined
         const markdown = displayMath(body)
-        const rendered = await renderPagePart('api', slug, [renderer, markdown, previous?.filePath],
-          () => context.renderMarkdown(markdown, { fileURL }))
+        const renderMarkdown = () => context.renderMarkdown(markdown, { fileURL })
+        const rendered = previous
+          ? await renderMarkdown()
+          : await renderPagePart('api', slug, [renderer, markdown], renderMarkdown)
         const data = previous?.data ?? await context.parseData({ id: slug, data: { title } })
         context.store.set({ id: slug, data, body, rendered, filePath: previous?.filePath,
           assetImports: rendered.metadata?.imagePaths })

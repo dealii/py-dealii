@@ -279,11 +279,11 @@ jobs:
 
   required:
     name: Required documentation checks
-    needs: [inputs, execution, build]
+    needs: [inputs, execution, api-compiler, build]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Require the selected execution and the verified site build
+      - name: Require the installed API artifacts and the verified site build
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
@@ -292,10 +292,7 @@ jobs:
           import os
 
           jobs = json.loads(os.environ['RESULTS'])
-          inputs = jobs['inputs']
-          if inputs['result'] != 'success' or jobs['build']['result'] != 'success':
-              raise SystemExit('Documentation input selection or build did not succeed')
-          expected = {'true': 'success', 'false': 'skipped'}[inputs['outputs']['execute']]
-          if jobs['execution']['result'] != expected:
-              raise SystemExit(f'Expected documentation execution result {expected}')
+          failures = [name for name, job in jobs.items() if job['result'] != 'success']
+          if failures:
+              raise SystemExit('Documentation jobs did not succeed: ' + ', '.join(failures))
           PY

@@ -102,6 +102,45 @@ current revision, so it also picks up changes elsewhere in the manual. Verify
 the deployed digest, the [public home page](https://dealii.github.io/py-dealii/)
 and a changed and unchanged chapter after deployment.
 
+## Generated API reference
+
+Install the runtime and compiler wheels built from the checkout, then generate
+both records with the same command used in CI.
+
+```sh
+python scripts/generate_api_reference.py --output build/api-reference
+export PY_DEALII_API="$PWD/build/api-reference"
+export PY_DEALII_API_REVISION="$(git rev-parse HEAD)"
+npm run build --prefix site
+npm run preview --prefix site
+```
+
+Keep `PY_DEALII_NOTEBOOKS` pointed at the verified chapter bundles for this
+checkout, as for any full local site build. The site build and preview can use
+these local inputs offline after the dependencies are installed. Set
+`PY_DEALII_BASE=/alternate/manual/` to verify another URL prefix. Run
+`npm test --prefix site` from the generated build environment to check every
+local route and anchor.
+
+Write API docstrings with implementations. Add a public method and its
+normal Python docstring to a class such as `dealii.GridIn`. After rebuilding
+and reinstalling the wheel, the method appears on `/reference/python/gridin/`
+with its own anchor and the actual parameter defaults. A native binding can
+supply the docstring on its nanobind declaration. Typed Python overloads live
+next to the implementation. For a longer limitation or runnable example, add
+an independent Markdown file in `docs/reference/api/` whose first heading gives
+the fully qualified installed name. The build rejects fragments for absent
+symbols. The legacy reference routes retain their topic headings, notes and
+examples during migration. The installed metadata supplies the signatures.
+
+The documentation workflow extracts compiler metadata in a standalone
+installation and runtime metadata inside the offline native build. It checks
+both artifact checksums and commit IDs before rendering. PR artifacts produce
+review previews. Trusted Pages builds generate their own inputs from upstream
+`main`. A change to an authored API fragment schedules publication and leaves
+the verified notebook execution keys intact. Unchanged generated API pages can
+reuse their rendered bodies from a successful Pages run.
+
 ## Add a chapter
 
 Add numbered tutorials as `examples/stepN/stepN.py` and Gallery projects as
