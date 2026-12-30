@@ -110,6 +110,17 @@ class GeneratorTests(unittest.TestCase):
     def tree(folder):
         return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
+    def test_preserve_authored_links_to_the_pinned_tutorial(self):
+        upstream = self.step["upstream"]
+        chapter, pinned_source = upstream["documentation"], upstream["source"]
+        links = f"[Original tutorial]({chapter}) · [C++ example]({pinned_source})"
+        script = f"# %% [markdown]\n# # Example\n#\n# {links}\n\n# %%\nprint(1)\n"
+        intro = generator.convert(self.step, script).cells[0].source.splitlines()
+        self.assertTrue(intro[2].startswith(links))
+        self.assertEqual(intro[2].count(chapter), 1)
+        self.assertEqual(intro[2].count(pinned_source), 1)
+        self.assertEqual(intro[2].count(upstream["program"]), 1)
+
     def test_select_convert_reproduce_and_run_staged_source(self):
         self.cli("--step", "1")
         self.cli("--step", "1", "--check")
