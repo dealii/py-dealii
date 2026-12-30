@@ -1,3 +1,4 @@
+#include "dof_support_points.h"
 #include "native_types.h"
 #include "triangulation_cell_bindings.h"
 #include "assembly/evaluation_error.h"
@@ -108,6 +109,7 @@ NB_MODULE(_native, module)
     .def_prop_ro("layout_generation", &DofLayout::layout_generation)
     .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
     .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
+  py_dealii::register_dof_support_points(module);
   nb::exception<py_dealii::assembly::PointwiseEvaluationError>(
     module, "KernelDomainError", PyExc_RuntimeError);
   py_dealii::register_assembly(module);

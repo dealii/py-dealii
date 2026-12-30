@@ -10,6 +10,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 nanobind_add_module(_native
+  cpp/discretization/dof_support_points.cc
   cpp/discretization/native_bindings.cc
   cpp/discretization/native_types.cc
   cpp/discretization/triangulation_cells.cc
@@ -44,6 +45,15 @@ if(BUILD_TESTING)
   target_compile_definitions(test_point_moment PRIVATE FIXTURE_RANK=0 FIXTURE_MOMENT)
   add_executable(test_reference_cells ../tests/discretization/reference_cells.cc)
   target_link_libraries(test_reference_cells PRIVATE dealii::dealii)
+  add_executable(test_reference_support_points ../tests/discretization/reference_support_points.cc)
+  target_link_libraries(test_reference_support_points PRIVATE dealii::dealii)
+  add_test(
+    NAME native_dof_support_points
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_support_points_check.py"
+            "$<TARGET_FILE:test_reference_support_points>"
+  )
   add_test(
     NAME native_assembly
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
