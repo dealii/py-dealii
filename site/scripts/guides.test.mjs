@@ -12,6 +12,14 @@ test('registered tutorial guides are all included in the manual navigation', () 
     slugs(tutorials))
 })
 
+test('guide downloads are tracked as publication inputs', () => {
+  for (const guide of tutorials) {
+    for (const download of guide.downloads ?? []) {
+      assert.ok(guide.inputs.includes(download), `${guide.slug} must list ${download} as an input`)
+    }
+  }
+})
+
 test('extracts a whole guide or a named section from a canonical source', () => {
   const source = '# Source\n\n## Chapter\r\n\r\nHello.\n\n### Topic\n\nDetails.\n\n## Next\n\nOther.'
   const guide = guideContent(source, { source: 'docs/guide.md' })

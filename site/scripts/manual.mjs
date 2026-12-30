@@ -1,3 +1,4 @@
+import { posix } from 'node:path'
 import { catalogLandings } from '../catalog/pages.mjs'
 import tutorials from './tutorial-guides.json' with { type: 'json' }
 
@@ -94,3 +95,7 @@ export const sections = [
 ]
 
 export const guides = sections.flatMap(({ guides }) => guides).filter(({ source }) => source)
+
+export function guideDownloadFile(guide, source) {
+  return `${guide.slug}/${posix.basename(source)}`
+}

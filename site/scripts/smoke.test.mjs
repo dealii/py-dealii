@@ -9,6 +9,8 @@ import { base } from './site-base.mjs'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const origin = new URL(process.env.PY_DEALII_SITE_URL ?? 'https://manual.test').origin
+const poissonDownload = 'downloads/tutorials/poisson/Poisson.ipynb'
+const poissonNotebook = new URL('../../notebooks/Poisson.ipynb', import.meta.url)
 
 function attributes(node) {
   return Object.fromEntries((node.attrs ?? []).map(({ name, value }) => [name, value]))
@@ -58,6 +60,39 @@ test('build emits the splash, notebook instructions, Poisson equations and searc
   const plot = home.find((node) => attributes(node).src?.includes('poisson-convergence'))
   assert.equal(attributes(plot).loading, 'eager')
   assert.ok(poisson.some((node) => attributes(node).src?.includes('poisson-convergence')))
+})
+
+test('the Poisson guide serves the executed notebook and displays its saved results', () => {
+  const poisson = page('tutorials/poisson/index.html')
+  const link = poisson.find((node) => attributes(node).href === base + poissonDownload)
+  assert.ok(link && Object.hasOwn(attributes(link), 'download'), 'expected the notebook download link')
+  assert.ok(poisson.some((node) => attributes(node).href ===
+    'https://github.com/dealii/py-dealii/blob/main/examples/poisson/poisson.py'))
+  const download = readFileSync(path.join(dist, poissonDownload))
+  assert.ok(download.equals(readFileSync(poissonNotebook)), 'expected the canonical notebook bytes')
+
+  const notebook = JSON.parse(download)
+  const output = (id, mime) => {
+    const cell = notebook.cells.find((cell) => cell.id === id)
+    assert.ok(cell.execution_count > 0, `expected a saved execution for ${id}`)
+    const value = cell.outputs.find(({ data }) => data?.[mime])?.data[mime]
+    return Array.isArray(value) ? value.join('') : value
+  }
+  const rows = (nodes) => nodes.filter((node) => node.tagName === 'tr').map((row) =>
+    [...elements(row)].filter((cell) => ['th', 'td'].includes(cell.tagName)).map(textOf))
+  const savedRows = rows([...elements(parse(output('poisson-09', 'text/html')))])
+  assert.equal(savedRows.length, 16, 'expected a header and 15 convergence rows')
+  const table = poisson.find((node) => node.tagName === 'table')
+  assert.deepEqual(rows([...elements(table)]), savedRows)
+
+  const savedImage = Buffer.from(output('inline-plot-code', 'image/png'), 'base64')
+  const image = poisson.find((node) => attributes(node).src?.includes('poisson-solution'))
+  assert.ok(image, 'expected the Poisson solution figure')
+  const { alt, src } = attributes(image)
+  assert.match(alt, /quadrilateral Q1/)
+  assert.ok(src.startsWith(base), `expected the image under ${base}`)
+  const renderedImage = readFileSync(path.join(dist, src.slice(base.length)))
+  assert.ok(renderedImage.equals(savedImage), 'expected the exact saved field PNG')
 })
 
 test('local pages, assets and anchors resolve under the configured base', () => {
@@ -110,6 +145,8 @@ test('Astro preview serves the project prefix, deep links, assets, search and 40
     const poisson = await (await get('tutorials/poisson/')).text()
     assert.match(poisson, /Scalar Poisson/)
     assert.match(poisson, /katex-display/)
+    const download = Buffer.from(await (await get(poissonDownload)).arrayBuffer())
+    assert.ok(download.equals(readFileSync(poissonNotebook)), 'expected the canonical notebook bytes over HTTP')
     const plot = page('index.html').map(attributes).find(({ src }) => src?.includes('poisson-convergence'))
     assert.match((await get(plot.src.slice(base.length))).headers.get('content-type'), /^image\//)
     assert.match((await get('clover.png')).headers.get('content-type'), /^image\//)

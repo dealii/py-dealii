@@ -186,8 +186,9 @@ VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow PYVISTA_OFF_SCREEN=true \
 ```
 
 Choose the installed environment's Python kernel. Set `POISSON_CXX` to a
-C++ compiler wrapper when the default compiler is unsuitable. The executed
-copy includes the numerical table and the static field image.
+C++ compiler wrapper when the default compiler is unsuitable. The downloadable
+notebook already includes the verified table and field image. Run the cells to
+reproduce the results in your environment.
 
 ## Verification record
 
