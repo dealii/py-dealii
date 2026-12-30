@@ -31,6 +31,7 @@ nanobind_add_module(_native
   cpp/discretization/quadrature_bindings.cc
   cpp/discretization/quadrature_rule.cc
   cpp/discretization/solution_transfer.cc
+  cpp/output/convergence_table.cc
   cpp/pairs/module.cc
   cpp/discretization/cell_data.cc
   cpp/discretization/cell_data_bindings.cc
