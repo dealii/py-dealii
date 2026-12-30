@@ -18,6 +18,7 @@
 
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace nb = nanobind;
@@ -105,11 +106,26 @@ namespace py_dealii
           return std::make_unique<dealii::FE_SimplexP<dim, spacedim>>(degree);
         }), nb::arg("degree"));
 
-    nb::class_<SystemElement, Element>(module, "FESystem")
-      .def(nb::new_([](const ScalarElement &base, const unsigned int multiplicity) {
-        if (multiplicity == 0)
-          throw std::invalid_argument("FESystem needs a positive multiplicity");
-        return std::make_unique<SystemElement>(base, multiplicity);
+    const auto make_system = [](const ScalarElement &base, const unsigned int multiplicity) {
+      if (multiplicity == 0)
+        throw std::invalid_argument("FESystem needs a positive multiplicity");
+      return std::make_unique<SystemElement>(base, multiplicity);
+    };
+    auto system = nb::class_<SystemElement, Element>(module, "FESystem");
+    system.def(nb::new_(make_system), nb::arg("base_element"), nb::arg("multiplicity"));
+    if constexpr (dim != 2 || spacedim != 2)
+      system.def(nb::new_([](nb::handle base, const unsigned int) -> std::unique_ptr<SystemElement> {
+        if (nb::hasattr(base, "dim") && nb::hasattr(base, "spacedim"))
+          {
+            const auto actual_dim = nb::cast<int>(base.attr("dim"));
+            const auto actual_spacedim = nb::cast<int>(base.attr("spacedim"));
+            if (actual_dim != dim || actual_spacedim != spacedim)
+              throw std::invalid_argument(
+                "FESystem expects dimensions (" + std::to_string(dim) + ", " +
+                std::to_string(spacedim) + "), got (" + std::to_string(actual_dim) + ", " +
+                std::to_string(actual_spacedim) + ")");
+          }
+        throw nb::type_error("FESystem expects a native FE_Q base element");
       }), nb::arg("base_element"), nb::arg("multiplicity"));
 
     auto handler = nb::class_<DofLayout>(module, "DoFHandler");

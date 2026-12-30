@@ -151,4 +151,11 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:test_point_moment>"
             "$<TARGET_FILE:test_reference_cells>"
   )
+
+  add_executable(test_native_hexahedron
+    ../tests/discretization/native_hexahedron.cc
+    cpp/pairs/types_3_3.cc)
+  target_include_directories(test_native_hexahedron PRIVATE cpp)
+  target_link_libraries(test_native_hexahedron PRIVATE dealii::dealii)
+  add_test(NAME native_hexahedron COMMAND test_native_hexahedron)
 endif()

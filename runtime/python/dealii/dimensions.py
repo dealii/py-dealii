@@ -1,6 +1,8 @@
 """Pair selection for the public numerical runtime."""
 
+from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import wraps
 from importlib import import_module
 from numbers import Integral
 
@@ -11,6 +13,7 @@ from ufl.equation import Equation
 
 
 _DEFAULT_PAIR = (2, 2)
+_ACTIVE_PAIR = ContextVar("dealii_dimensions", default=_DEFAULT_PAIR)
 _NATIVE_EXPORTS = {
     "SphericalManifold",
     "Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
@@ -45,6 +48,12 @@ _SUBMODULE_OPERATIONS = {
     "assemble_tangent": "assembly",
     "assemble_nonlinear_system": "assembly",
     "solve_nonlinear": "nonlinear.variational",
+}
+
+_LINEAR_OPERATIONS = {
+    "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace", "Function",
+    "Constant", "DirichletBC", "bind_form", "assemble", "assemble_system",
+    "prepare_constraints", "apply_constraints", "update_constraints", "solve",
 }
 
 _PLANNED_OPERATIONS = {
@@ -100,7 +109,13 @@ def _dimension_pairs(operand):
                 return
 
 
-def _check_dimensions(operation, *operands, expected=_DEFAULT_PAIR):
+def _current_dimensions():
+    return _ACTIVE_PAIR.get()
+
+
+def _check_dimensions(operation, *operands, expected=None):
+    if expected is None:
+        expected = _current_dimensions()
     for operand in operands:
         for actual in _dimension_pairs(operand):
             if actual != expected:
@@ -118,16 +133,48 @@ def _native_backend(pair):
     return native._for_dimensions(*pair)
 
 
+def _in_dimensions(operation, pair):
+    @wraps(operation)
+    def call(*args, **kwargs):
+        token = _ACTIVE_PAIR.set(pair)
+        try:
+            return operation(*args, **kwargs)
+        finally:
+            _ACTIVE_PAIR.reset(token)
+
+    return call
+
+
+def _python_operation(name):
+    submodule = _SUBMODULE_OPERATIONS.get(name)
+    module = import_module(f".{submodule}", __package__) if submodule else import_module(
+        __package__
+    )
+    return getattr(module, name, None)
+
+
 def _lookup_operation(pair, name):
-    """Resolve the current runtime's operation, with one boundary for new pairs."""
+    """Resolve operations implemented by the context's installed runtime."""
     if pair == _DEFAULT_PAIR:
-        submodule = _SUBMODULE_OPERATIONS.get(name)
-        module = import_module(f".{submodule}", __package__) if submodule else import_module(
-            __package__
-        )
-        return getattr(module, name, None)
+        return _python_operation(name)
     if name in _NATIVE_EXPORTS:
         return getattr(_native_backend(pair), name, None)
+    if name in _LINEAR_OPERATIONS and _native_backend(pair) is not None:
+        return _in_dimensions(_python_operation(name), pair)
+    return None
+
+
+def _lookup_namespace_member(pair, namespace_name, operation):
+    namespace = _python_operation(namespace_name)
+    if pair == _DEFAULT_PAIR:
+        return getattr(namespace, operation, None)
+    if namespace_name == "GridGenerator":
+        backend = _native_backend(pair)
+        native_type = getattr(backend, "Triangulation", None)
+        if hasattr(native_type, operation):
+            return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "DoFTools" and hasattr(_native_backend(pair), f"_{operation}"):
+        return _in_dimensions(getattr(namespace, operation), pair)
     return None
 
 
@@ -145,9 +192,8 @@ class _OperationNamespace:
     name: str
 
     def __getattr__(self, name):
-        namespace = _lookup_operation(self.pair, self.name)
-        if namespace is not None and not name.startswith("_"):
-            operation = getattr(namespace, name, None)
+        if not name.startswith("_"):
+            operation = _lookup_namespace_member(self.pair, self.name, name)
             if operation is not None:
                 return operation
         if name in _NAMESPACES[self.name]:

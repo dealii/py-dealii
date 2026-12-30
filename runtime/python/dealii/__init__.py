@@ -1,5 +1,7 @@
 """A Python interface to variational problems with deal.II and UFL."""
 
+from importlib import import_module as _import_module
+
 from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
 from .action import apply
 from .cell_data import CellData, GridRefinement
@@ -55,7 +57,5 @@ __all__ = [
 def __getattr__(name):
     """Expose native construction handles when the extension is needed."""
     if name in _NATIVE_EXPORTS or name in _UPDATE_FLAGS:
-        from .model.objects import _native
-
-        return getattr(_native(), name)
+        return getattr(_import_module("._native", __package__), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

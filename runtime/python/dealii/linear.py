@@ -4,7 +4,7 @@ import ufl
 from ufl.equation import Equation
 
 from .assembly import AssembledSystem, assemble_system
-from .dimensions import _check_dimensions
+from .dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions
 from .model import Function
 from .model.objects import _native
 from .nonlinear import SolveReport
@@ -52,6 +52,9 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
             raise TypeError("Expected a UFL equation or an AssembledSystem")
         a, L = equation.lhs, equation.rhs
         if isinstance(a, ufl.Form) and isinstance(L, (int, float)) and L == 0:
+            pair = _current_dimensions()
+            if pair != _DEFAULT_PAIR:
+                raise NotImplementedError(f"nonlinear solve is unavailable for dimensions {pair}")
             from .nonlinear.variational import solve_nonlinear
 
             return solve_nonlinear(
