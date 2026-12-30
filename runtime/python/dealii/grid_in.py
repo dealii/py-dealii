@@ -7,7 +7,7 @@ from .model.objects import Triangulation, _native
 
 
 class GridIn:
-    """Read planar quadrilateral UCD meshes into an empty serial triangulation."""
+    """Read mesh files into an empty serial planar triangulation."""
 
     def __init__(self, triangulation=None):
         self._triangulation = None
@@ -22,6 +22,32 @@ class GridIn:
         if triangulation.n_active_cells():
             raise ValueError("the triangulation must be empty")
         self._triangulation = triangulation
+
+    def read_vtk(self, path):
+        """Read a planar legacy ASCII VTK grid from a text path."""
+        self._read_vtk_path(path, "read_vtk")
+
+    def read_vtu(self, path):
+        """Restore a mesh from a trusted, compatible deal.II VTU archive."""
+        self._read_vtk_path(path, "read_vtu")
+
+    def _read_vtk_path(self, path, method):
+        triangulation = self._triangulation
+        if triangulation is None:
+            raise ValueError("attach a triangulation before reading a mesh")
+        if triangulation.n_active_cells():
+            raise ValueError("the triangulation must be empty")
+        filename = fspath(path)
+        if not isinstance(filename, str):
+            raise TypeError(f"GridIn.{method} expects a text path")
+        with open(filename, "rb") as stream:
+            data = stream.read()
+        if method == "read_vtk":
+            data = data.replace(b"\r\n", b"\n")
+        try:
+            getattr(_native(), f"_{method}")(triangulation._handle, data)
+        except ValueError as error:
+            raise ValueError(f"{filename}: {error}") from error
 
     def read_ucd(self, path):
         """Populate the attached triangulation from a string or PathLike filename."""

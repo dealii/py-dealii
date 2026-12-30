@@ -140,6 +140,14 @@ namespace py_dealii
   void
   register_grid_in(nanobind::module_ &module)
   {
+    module.def("_read_vtk", [](Mesh &mesh, const nanobind::bytes &data) {
+      std::istringstream input(std::string(data.c_str(), data.size()));
+      mesh.read_vtk(input);
+    });
+    module.def("_read_vtu", [](Mesh &mesh, const nanobind::bytes &data) {
+      std::istringstream input(std::string(data.c_str(), data.size()));
+      mesh.read_vtu(input);
+    });
     module.def("_read_ucd", [](Mesh &mesh, const nanobind::bytes &data) {
       std::istringstream input(std::string(data.c_str(), data.size()));
       mesh.read_ucd(input);

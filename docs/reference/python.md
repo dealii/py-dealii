@@ -547,6 +547,76 @@ out.write_svg(tria, "grid.svg")
 out.write_gnuplot(tria, Path("grid.gnuplot"))
 ```
 
+## VTK grid files
+
+```text wrap
+d.GridIn.read_vtk(self, path)
+d.GridIn.read_vtu(self, path)
+d.GridOut.write_vtk(self, tria, path)
+d.GridOut.write_vtu(self, tria, path, *, serialize_triangulation=False)
+```
+
+These methods accept a string or `pathlib.Path` and use native deal.II for
+serial meshes in `Dimensions(2)`. The reader needs an [empty attached
+triangulation](#ucd-mesh-input). A successful read advances its generation once
+and makes the default mapping available for its cell type.
+
+```python
+from pathlib import Path
+
+import dealii as d
+
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(
+    tria, [2, 1], (0., 0.), (2., 1.)
+)
+out = d.GridOut()
+out.write_vtk(tria, Path("grid.vtk"))
+out.write_vtu(tria, "grid.vtu", serialize_triangulation=True)
+
+flat = d.Triangulation()
+flat_reader = d.GridIn(flat)
+flat_reader.read_vtk("grid.vtk")
+restored = d.Triangulation()
+archive_reader = d.GridIn(restored)
+archive_reader.read_vtu("grid.vtu")
+```
+
+Legacy VTK input accepts ASCII `UNSTRUCTURED_GRID` version 3.0 or 5.1 with
+linear triangles or quadrilaterals in the xy plane. Choose one cell type per
+file and put the cells before any tagged lines. Use VTK perimeter order for
+quadrilaterals. Optional `CELL_DATA` consists of scalar `int` arrays named
+`MaterialID` and `ManifoldID`. `MaterialID` specifies material IDs on cells
+and boundary IDs on boundary lines. An interior line carrying a manifold ID
+uses `MaterialID=-1`. The manifold ID `-1` denotes the flat manifold.
+Omitted IDs use deal.II's defaults.
+
+`write_vtk` writes active cells and lines with non-default IDs using ASCII
+version 3.0 and full coordinate precision. The exported grid is a single
+level of cells when read back. For a mesh with hanging nodes use serialized
+VTU to preserve its refinement hierarchy. Legacy VTK export requires a
+conforming mesh.
+
+`write_vtu` defaults to `serialize_triangulation=False`, the native default
+for a visualization VTU. With the flag enabled, the file also embeds the
+native deal.II triangulation. `read_vtu` restores this archive, including
+the hierarchy, coordinates, connectivity and IDs. Read only trusted
+archives produced by a compatible deal.II build for the same dimensions and
+triangulation settings. The files preserve manifold IDs. If your mesh uses
+custom manifold objects, attach them again with
+[`set_manifold`](#spherical-boundary-refinement) before refinement.
+
+An ordinary visualization VTU raises `ValueError` with a missing
+`dealiiData` diagnostic. For external conforming linear VTU, read with
+`vtkXMLUnstructuredGridReader` or `pyvista.read` and use the VTK object
+adapter when it is available. [Object adapter tracking issue](https://github.com/dealii/py-dealii/issues/200)
+
+Binary legacy VTK, unsupported cells and malformed arrays also raise
+`ValueError`. Input failures preserve the target and its generation.
+Unreadable input paths raise `OSError`. Output file open and write failures
+raise `RuntimeError` with the path. For field values, use
+[`DataOut`](#function-output).
+
 ## Function output
 
 ```text wrap
