@@ -49,7 +49,10 @@ cells by name within a mesh or a controlled replay. The zero-based
 on active cells. `neighbor(f)` returns `None` on boundary faces,
 `neighbor_is_coarser(f)` returns `False` there and subface traversal requires
 a finer neighbor on the given face. Interior faces have no public
-`boundary_id`. Flags are readable and editable on active cells. A cell cannot
+`boundary_id`. Assign `face.boundary_id` or call `face.set_boundary_id(id)`
+for a boundary face. See [boundary marking](reference/python.md#boundary-ids)
+for all-level traversal and trace snapshot semantics. Refinement flags are
+readable and editable on active cells. A cell cannot
 carry both flags. Traversals, cells and faces require the triangulation generation
 in which they were created. Create a fresh traversal after refinement.
 

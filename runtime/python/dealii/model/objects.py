@@ -107,6 +107,10 @@ class Triangulation:
     def boundary_ids(self):
         return self._handle.boundary_ids()
 
+    def mark_boundary(self, predicate, *, boundary_id):
+        """Set the ID of each boundary face whose physical center matches, at every level."""
+        _native_operation(self._handle, "mark_boundary")(predicate, boundary_id=boundary_id)
+
     def set_manifold(self, manifold_id, manifold):
         """Store a native copy for entities carrying this manifold ID."""
         _check_dimensions("Triangulation.set_manifold", manifold, expected=(self.dim, self.spacedim))

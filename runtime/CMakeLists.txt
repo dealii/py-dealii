@@ -180,4 +180,14 @@ if(BUILD_TESTING)
   target_include_directories(test_native_hexahedron PRIVATE cpp)
   target_link_libraries(test_native_hexahedron PRIVATE dealii::dealii)
   add_test(NAME native_hexahedron COMMAND test_native_hexahedron)
+
+  add_executable(test_reference_boundary_marking ../tests/discretization/reference_boundary_marking.cc)
+  target_link_libraries(test_reference_boundary_marking PRIVATE dealii::dealii)
+  add_test(
+    NAME native_boundary_marking
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_boundary_marking_check.py"
+            "$<TARGET_FILE:test_reference_boundary_marking>"
+  )
 endif()

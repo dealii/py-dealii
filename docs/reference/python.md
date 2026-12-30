@@ -34,6 +34,7 @@ planned specializations.
 d.Triangulation()
 d.Triangulation.active_cells(self)
 d.Triangulation.cells(self)
+d.Triangulation.mark_boundary(self, predicate, *, boundary_id)
 d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)
 d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False)
 d.GridGenerator.hyper_ball(tria, center=(0.0, 0.0), radius=1.0)
@@ -84,6 +85,7 @@ symbols loads `dealii._native`.
 ```text wrap
 d.TriangulationCell
 d.TriangulationFace
+d.TriangulationFace.set_boundary_id(boundary_id)
 d.DoFCell
 d.Mapping
 d.MappingQ1()
@@ -119,6 +121,52 @@ returns an owned vector in the same order and accesses only the cell's DoFs.
 The field must use this handler and the current layout. Both accesses
 require an active cell. DoF redistribution and renumbering invalidate old
 DoF cells and traversals.
+
+### Boundary IDs
+
+In the `(2, 2)` runtime, assign `face.boundary_id` or call
+`face.set_boundary_id(boundary_id)` to label one boundary face. Both spellings
+accept integer IDs from zero up to the reserved interior ID, exclusive.
+Booleans, out-of-range IDs, interior faces and stale faces raise an exception.
+The setter edits the selected face and preserves its manifold ID.
+
+`tria.mark_boundary(predicate, boundary_id=...)` passes the physical center of
+each boundary face in the all-level traversal to `predicate`, including
+inactive parent faces. A match updates that face alone. For a predicate that
+splits a coarse face, the parent and its children keep their own center-based
+labels, and later coarsening exposes the parent's stored ID. New children
+inherit their parent's marker during refinement. This follows the all-level
+labeling used by [deal.II step-7](https://github.com/dealii/dealii/blob/v9.8.0/examples/step-7/step-7.cc#L938-L979).
+
+The helper evaluates every predicate before applying any label. A predicate
+exception discards the selection. Boundary writes to the same triangulation
+from inside a predicate raise `ValueError`. A callback that changes the
+triangulation's topology invalidates the traversal and aborts the selection.
+
+```python
+import dealii as d
+
+s = d.Dimensions(2)
+tria = s.Triangulation()
+s.GridGenerator.hyper_cube(tria, -1.0, 1.0)
+tria.refine_global(3)
+
+
+def left_or_bottom(x):
+    return abs(x[0] + 1.0) < 1e-12 or abs(x[1] + 1.0) < 1e-12
+
+
+tria.mark_boundary(left_or_bottom, boundary_id=1)
+assert tria.boundary_ids() == [0, 1]
+```
+
+Relabeling preserves the geometry generation and the DoF numbering. Existing
+cell and face handles stay usable, and face getters, new boundary traces, and
+new constraint or tagged-facet assembly use current IDs. Previously returned
+boundary trace values, prepared constraints, and assembled numerical systems
+keep their original selections and values. Reprepare these snapshots to use
+new markers. Facet assembly should read current IDs when selecting faces for
+an assembly pass.
 
 ## DoF renumbering
 

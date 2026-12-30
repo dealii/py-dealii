@@ -106,6 +106,7 @@ namespace py_dealii
 
   private:
     friend class CellData;
+    friend class TriangulationFace;
 
     void
     validate_local_adaptation() const;
@@ -120,6 +121,7 @@ namespace py_dealii
     Native triangulation;
     std::uint64_t mesh_generation = 0;
     std::uint64_t flags_generation = 0;
+    bool evaluating_boundary_predicate = false;
     std::optional<std::uint64_t> prepared_marking;
     std::optional<std::uint64_t> executed_marking;
   };

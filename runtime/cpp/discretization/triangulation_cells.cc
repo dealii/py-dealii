@@ -14,6 +14,14 @@ namespace py_dealii
       return {{point[0], point[1]}};
     }
 
+    dealii::types::boundary_id
+    checked_boundary_id(const std::uint64_t id)
+    {
+      if (id >= dealii::numbers::internal_face_boundary_id)
+        throw std::invalid_argument("boundary_id is outside the native boundary ID range");
+      return static_cast<dealii::types::boundary_id>(id);
+    }
+
     unsigned int
     checked_index(const std::int64_t index,
                   const unsigned int size,
@@ -102,6 +110,56 @@ namespace py_dealii
     if (!face->at_boundary())
       throw std::invalid_argument("an interior face has no boundary ID");
     return face->boundary_id();
+  }
+
+  void
+  TriangulationFace::set_boundary_id(const std::uint64_t id) const
+  {
+    const auto &face = native();
+    if (!face->at_boundary())
+      throw std::invalid_argument("an interior face has no boundary ID");
+    if (owner->evaluating_boundary_predicate)
+      throw std::invalid_argument("cannot relabel faces while evaluating a boundary predicate");
+    face->set_boundary_id(checked_boundary_id(id));
+  }
+
+  void
+  TriangulationFace::mark_boundary(const std::shared_ptr<Mesh> &owner,
+                                   const std::function<bool(const CellPoint &)> &predicate,
+                                   const std::uint64_t id)
+  {
+    const auto marker = checked_boundary_id(id);
+    if (owner->evaluating_boundary_predicate)
+      throw std::invalid_argument("cannot relabel faces while evaluating a boundary predicate");
+    const auto &tria = owner->native();
+    if (tria.n_levels() == 0)
+      return;
+
+    const auto generation = owner->generation();
+    std::vector<TriangulationFace> selected;
+    {
+      struct ResetPredicateState
+      {
+        bool &active;
+        ~ResetPredicateState() { active = false; }
+      } reset{owner->evaluating_boundary_predicate};
+      owner->evaluating_boundary_predicate = true;
+      for (const auto &cell : tria.cell_iterators())
+        for (const auto f : cell->face_indices())
+          {
+            TriangulationFace face(owner, cell->face(f), generation);
+            if (!face.at_boundary())
+              continue;
+            const bool match = predicate(face.center());
+            // A callback can change the mesh, including on the last face.
+            // Validate before the next iterator use or any writes.
+            check_triangulation_generation(*owner, generation);
+            if (match)
+              selected.push_back(std::move(face));
+          }
+    }
+    for (const auto &face : selected)
+      face.set_boundary_id(marker);
   }
 
   TriangulationCell::TriangulationCell(std::shared_ptr<Mesh> owner,
