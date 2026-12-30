@@ -2,7 +2,7 @@
 
 from importlib import import_module as _import_module
 
-from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
+from .assembly import AssembledSystem, DirichletBC, assemble, assemble_system
 from .action import apply
 from .cell_data import CellData, GridRefinement
 from .data_out import DataOut, write_vtu
@@ -22,6 +22,7 @@ from .model import (
     VectorFunctionSpace,
 )
 from .vector_tools import VectorTools
+from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, QTrapezoid, Quadrature
 from .solution_transfer import SolutionTransfer
 from .spatial_function import SpatialFunction, vectorized
 
@@ -48,6 +49,12 @@ __all__ = [
     "LocalAssembler",
     "MatrixTools",
     "QGauss",
+    "QGaussLobatto",
+    "QIterated",
+    "QMidpoint",
+    "QSimpson",
+    "QTrapezoid",
+    "Quadrature",
     "SolveReport",
     "SystemAssembler",
     "Triangulation",

@@ -122,3 +122,40 @@ the module-level 2D compatibility contract after the
 reference and physical array axes, registration boundaries and acceptance
 tests. The adaptive step-6 path continues independently with the
 `(2, 2)` module API and quadrilateral reference problem.
+
+## Quadrature resolver
+
+The [Python prescriptions](reference/python.md#quadrature-constraints-and-assembly)
+are immutable values. Named rules carry their order or base and repeat
+count. Explicit rules carry the integration dimension and an owned float64
+snapshot in point order. Use the descriptor together with the actual
+integration reference cell in cache keys for reference quadrature data.
+A point count alone cannot identify points or weights. A cache of physical
+samples also needs the geometry and the lifetime or generation of its inputs.
+
+For Python-to-native calls, convert the selected prescription with
+`dealii.quadrature._native_quadrature(rule)` and accept the result as
+`const py_dealii::QuadratureRule &` in the nanobind entry point. The
+conversion creates an owned native value. It needs no mesh and can be
+reused on entities with compatible reference cells. Select any automatic
+rule in the consumer before conversion.
+
+Include [quadrature_rule.h](../runtime/cpp/discretization/quadrature_rule.h)
+for these C++ calls:
+
+```cpp
+auto volume_rule = py_dealii::resolve_quadrature(cell.reference_cell(), rule);
+auto face_rule = py_dealii::resolve_face_quadrature(
+  cell.reference_cell(), face_index, rule);
+```
+
+If the caller already has an entity's own `ReferenceCell<dim>`, pass it
+directly to `resolve_quadrature`. The template dimension belongs to that
+entity. A face or subface on a 2D cell requires `Quadrature<1>`, the same
+native type as a line volume quadrature. The face helper checks the index
+and obtains the face's own reference cell, including the triangle and
+quadrilateral faces of a wedge. Subface placement and Jacobian factors
+are handled by the integration consumer. The result owns its reference
+points and weights. Invalid counts, shapes and entity combinations raise
+`std::invalid_argument`. Native count and order overflow raises
+`std::overflow_error`.

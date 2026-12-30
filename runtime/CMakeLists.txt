@@ -28,6 +28,8 @@ nanobind_add_module(_native
   cpp/discretization/dof_support_points.cc
   cpp/discretization/fe_values_bindings.cc
   cpp/discretization/grid_out.cc
+  cpp/discretization/quadrature_bindings.cc
+  cpp/discretization/quadrature_rule.cc
   cpp/discretization/solution_transfer.cc
   cpp/pairs/module.cc
   cpp/discretization/cell_data.cc
@@ -47,6 +49,12 @@ target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_native_quadrature
+    ../tests/discretization/native_quadrature.cc cpp/discretization/quadrature_rule.cc)
+  target_include_directories(test_native_quadrature PRIVATE cpp)
+  target_link_libraries(test_native_quadrature PRIVATE dealii::dealii)
+  add_test(NAME native_quadrature COMMAND test_native_quadrature)
+
   add_executable(test_reference_manifold ../tests/discretization/reference_manifold.cc)
   target_link_libraries(test_reference_manifold PRIVATE dealii::dealii)
   add_test(
