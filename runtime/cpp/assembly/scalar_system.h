@@ -1,6 +1,7 @@
 #ifndef PY_DEALII_SCALAR_SYSTEM_H
 #define PY_DEALII_SCALAR_SYSTEM_H
 
+#include "assembly/constrained_scatter.h"
 #include "assembly/scalar_assembly.h"
 
 #include <deal.II/dofs/dof_handler.h>
@@ -62,12 +63,8 @@ namespace py_dealii::assembly
         assemble_scalar_cell(values, bilinear, evaluate_matrix, local_matrix);
         assemble_scalar_cell(values, linear, evaluate_rhs, local_rhs);
         cell->get_dof_indices(indices);
-        constraints.distribute_local_to_global(local_matrix.matrix,
-                                               local_rhs.vector,
-                                               indices,
-                                               matrix,
-                                               rhs,
-                                               true);
+        scatter_constrained(constraints, local_matrix.matrix, local_rhs.vector,
+                            indices, matrix, rhs);
       }
   }
 } // namespace py_dealii::assembly

@@ -217,6 +217,9 @@ d.QGauss(n)
 d.DirichletBC(space, value, boundary)
 d.assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 d.assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+d.SystemAssembler(space, bcs=(), *, mapping=None)
+builder.add(cell, matrix, rhs)
+builder.finalize()
 d.AssembledSystem(matrix, rhs, constraints)
 ```
 
@@ -245,6 +248,22 @@ An `AssembledSystem` exposes its sparse `matrix`, NumPy `rhs` and native
 global DoF numbering, with constrained rows handled according to deal.II's
 `AffineConstraints` convention.
 
+Use `SystemAssembler` to assemble cell tensors computed in Python. Its
+constructor prepares the same hanging-node and Dirichlet constraints as
+`assemble_system` and resolves the default mapping once when omitted. Each
+`add` takes an active cell from the space's DoF handler, a finite real
+matrix of shape `(n, n)` and a finite real RHS of shape `(n,)`. Here `n` is
+the cell's DoF count. Supply test rows and trial columns in
+`cell.dof_indices` order. Array-likes, including strided arrays, are
+converted to contiguous doubles when needed. The builder consumes the
+values during the call, so the input buffers may be reused immediately.
+
+Repeated additions accumulate. Invalid inputs leave previous contributions
+intact. If native scatter fails, discard the builder. A successful
+`finalize()` returns an `AssembledSystem` and closes the builder to further
+writes and finalization. A mesh change or DoF redistribution invalidates the
+builder and prevents solving its previously assembled systems.
+
 On a scalar nodal space, `DirichletBC` also accepts expressions such as
 `ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(space.triangulation)`.
 The supported subset is real literals, indexed physical coordinates, sums,
@@ -270,9 +289,9 @@ d.LinearSolveError(message, report)
 
 Pass a bilinear form equal to a linear form for a linear solve, or
 `R == 0` for a nonlinear residual. Both use the selected mapping throughout
-assembly. Pass the result of `assemble_system` as `d.solve(system, u)` to
-reuse its constraints and the same DoF layout. Choose `mapping`, quadrature
-and boundary conditions when assembling the system. The nonlinear path accepts a tangent
+assembly. For a system from `assemble_system` or `builder.finalize()`, pass
+`d.solve(system, u)` with a current solution field on the same DoF layout.
+Choose `mapping`, quadrature and boundary conditions during assembly. The nonlinear path accepts a tangent
 `J` or differentiates the residual with UFL. Newton keywords include
 `atol`, `rtol`, `max_iterations` and `max_backtracks`. The user field
 updates after successful solves and carries the last accepted iterate on

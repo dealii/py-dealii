@@ -7,6 +7,7 @@ from .dof_tools import DoFTools
 from .grid_out import GridOut
 from .linear import LinearSolveError, solve
 from .nonlinear import SolveReport
+from .system_assembler import SystemAssembler
 from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
     VectorFunctionSpace,
@@ -26,6 +27,7 @@ __all__ = [
     "LinearSolveError",
     "QGauss",
     "SolveReport",
+    "SystemAssembler",
     "Triangulation",
     "VectorFunctionSpace",
     "assemble",
