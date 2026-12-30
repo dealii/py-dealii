@@ -73,13 +73,42 @@ def test_preparation_preserves_layout_and_execution_invalidates(tmp_path):
         field.snapshot()
 
 
-def test_local_adaptation_rejects_triangles_without_mutation():
+@pytest.mark.parametrize("strategy", ["fixed_number", "fixed_fraction"])
+def test_triangle_coarsening_rejected_without_invalidating_prepared_refinement(strategy):
     tria = d.Triangulation()
-    d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, [2, 2], (0, 0), (1, 1))
+    d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, [1, 1], (0, 0), (1, 1))
+    tria.refine_global(1)
+    space = d.FunctionSpace(tria, "P", 1)
+    source = d.Function(space).assign([1.] * space.n_dofs)
+    cells = list(space.active_cells())
+    cells[0].set_refine_flag()
+    tria.prepare_coarsening_and_refinement()
+    transfer = d.SolutionTransfer(source)
+    transfer.prepare()
+
+    flags = [(cell.refine_flag, cell.coarsen_flag) for cell in cells]
+    target = next(cell for cell in cells if not cell.refine_flag)
     generation = tria.generation
-    cells = tria.n_active_cells()
-    for operation in (tria.prepare_coarsening_and_refinement, tria.execute_coarsening_and_refinement):
-        with pytest.raises(ValueError, match="quadrilateral cells"):
-            operation()
+    layout_generation = space.dof_handler.layout_generation
+    mark = getattr(d.GridRefinement, f"refine_and_coarsen_{strategy}")
+    indicators = d.CellData(tria, [1.] * len(cells))
+    with pytest.raises(ValueError, match="triangle coarsening"):
+        target.set_coarsen_flag()
+    with pytest.raises(ValueError, match="triangle coarsening"):
+        mark(tria, indicators, refine_fraction=.25, coarsen_fraction=.25)
     assert tria.generation == generation
-    assert tria.n_active_cells() == cells
+    assert space.dof_handler.layout_generation == layout_generation
+    assert [(cell.refine_flag, cell.coarsen_flag) for cell in cells] == flags
+    assert len(indicators) == tria.n_active_cells() == len(cells)
+
+    face = cells[0].face(0)
+    tria.execute_coarsening_and_refinement()
+    assert tria.generation == generation + 1
+    assert tria.n_active_cells() > len(cells)
+    for access in (lambda: cells[0].id, lambda: face.center, lambda: len(indicators), source.snapshot):
+        with pytest.raises(ValueError, match="stale|mesh changed"):
+            access()
+    handler = space.dof_handler
+    handler.distribute_dofs(space.finite_element)
+    result = transfer.interpolate(d.FunctionSpace(tria, space.finite_element, handler))
+    assert result.snapshot()[1] == pytest.approx([1.] * handler.n_dofs(), abs=1e-12)

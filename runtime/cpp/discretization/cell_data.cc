@@ -240,6 +240,8 @@ namespace py_dealii
     if (size() == 0)
       return;
     mesh.validate_local_adaptation();
+    if (coarsen_fraction > 0. && mesh.native_reference_cell().is_simplex())
+      throw std::invalid_argument("triangle coarsening is unavailable in deal.II");
     std::visit([&](const auto &vector) {
       mark_cells(mesh, mesh.triangulation, vector, strategy, refine_fraction, coarsen_fraction);
     }, values);

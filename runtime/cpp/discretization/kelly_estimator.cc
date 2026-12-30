@@ -5,6 +5,7 @@
 
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/numerics/error_estimator.h>
@@ -38,9 +39,11 @@ namespace py_dealii
       if (layout.layout_generation() != layout_generation)
         throw std::invalid_argument("the DoF layout changed after the Kelly field snapshot");
       const auto &element = dofs.get_fe();
-      if (dynamic_cast<const dealii::FE_Q<2> *>(&element) == nullptr ||
+      if ((!dynamic_cast<const dealii::FE_Q<2> *>(&element) &&
+           !dynamic_cast<const dealii::FE_SimplexP<2> *>(&element)) ||
           (element.degree != 1 && element.degree != 2))
-        throw std::invalid_argument("Kelly estimation requires a scalar Q1 or Q2 element");
+        throw std::invalid_argument(
+          "Kelly estimation requires a scalar Q1 or Q2 or a scalar P1 or P2 element");
       if (quadrature_points == 0)
         throw std::invalid_argument("Kelly quadrature needs a positive number of points");
       if (values.size() != dofs.n_dofs())
