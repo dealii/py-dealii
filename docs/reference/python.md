@@ -127,6 +127,47 @@ an element without primitive nodal support points, or an incompatible
 mapping raises `ValueError`. A non-handler or a non-mapping argument
 raises `TypeError`. Incomplete global index coverage raises `RuntimeError`.
 
+## Mesh export
+
+```text wrap
+d.GridOut()
+d.GridOut.write_svg(self, tria, path)
+d.GridOut.write_gnuplot(self, tria, path, *, mapping=None)
+```
+
+Use `d.GridOut()` or `d.Dimensions(2).GridOut()` for serial meshes with
+`dim=spacedim=2`. Both methods accept a string or `pathlib.Path` and
+return `None`. They replace existing files at the given path. Create the
+parent directory before exporting.
+
+`write_svg` draws active triangular or quadrilateral cells using their
+vertices. `write_gnuplot` writes active quadrilateral cell edges as
+coordinate pairs followed by the refinement level and material ID. For
+boundary geometry it uses `tria.get_default_mapping()` by default, or a
+compatible explicit `mapping`. Empty meshes and incompatible mappings
+raise `ValueError`. Gnuplot export of a triangle mesh also raises
+`ValueError`. File open and write failures raise `RuntimeError` with
+the output path.
+
+The same calls work from a Python script or notebook without display or
+plotting packages. In a notebook, the files are saved relative to the kernel's
+working directory. Download them from Jupyter's file browser.
+
+```python
+from pathlib import Path
+
+import dealii as d
+
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(
+    tria, [1, 1], (0., 0.), (1., 1.)
+)
+tria.refine_global(1)
+out = d.GridOut()
+out.write_svg(tria, "grid.svg")
+out.write_gnuplot(tria, Path("grid.gnuplot"))
+```
+
 ## Fields and mutation
 
 ```text wrap

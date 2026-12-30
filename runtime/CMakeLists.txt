@@ -11,6 +11,7 @@ endif()
 
 nanobind_add_module(_native
   cpp/discretization/dof_support_points.cc
+  cpp/discretization/grid_out.cc
   cpp/discretization/native_bindings.cc
   cpp/discretization/native_types.cc
   cpp/discretization/step_one_grids.cc
