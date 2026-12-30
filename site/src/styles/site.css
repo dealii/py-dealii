@@ -1,0 +1,31 @@
+:root {
+  --font-display: 'Space Grotesk Variable', system-ui, sans-serif;
+  --sl-color-accent-low: #421e22;
+  --sl-color-accent: #bb3948;
+  --sl-color-accent-high: #ffb9bd;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #f9e3df;
+  --sl-color-accent: #9c2635;
+  --sl-color-accent-high: #692030;
+  --sl-color-bg: #fffcfa;
+}
+
+.sl-markdown-content :is(h1, h2, h3), h1[data-page-title] {
+  font-family: var(--font-display);
+  letter-spacing: -.035em;
+}
+
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: .2rem;
+}
+
+@media (min-width: 66rem) {
+  .sl-markdown-content .landing-grid .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

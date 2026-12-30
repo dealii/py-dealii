@@ -275,6 +275,8 @@ Automatic-rule results (explicit QGauss(5) gives the same displayed errors):
 | Q2 | 32 | 4225 | 3.8465e-6 | 7.9792e-4 |
 | Q2 | 64 | 16641 | 4.8092e-7 | 1.9948e-4 |
 
+![Measured L² error under mesh refinement for Q1 and Q2](assets/poisson-convergence.png)
+
 The final two L² ratios were 1.99993, 1.99998 for Q1 and 2.99876,
 2.99969 for Q2. The corresponding H¹ seminorm ratios were 0.99966,
 0.99991 and 1.99990, 1.99998. Across both script runs the largest

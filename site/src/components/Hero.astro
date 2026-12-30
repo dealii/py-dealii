@@ -1,0 +1,104 @@
+---
+import { Image } from 'astro:assets'
+import convergence from '../../../docs/tutorials/assets/poisson-convergence.png'
+import DefaultHero from '@astrojs/starlight/components/Hero.astro'
+import { LinkButton } from '@astrojs/starlight/components'
+const { data } = Astro.locals.starlightRoute.entry
+const { title, tagline, actions = [] } = data.hero ?? {}
+const base = import.meta.env.BASE_URL
+---
+
+{Astro.url.pathname !== base ? <DefaultHero /> : (
+<section class="hero" aria-labelledby="_top">
+  <div class="hero-copy">
+    <h1 id="_top" data-page-title>{title ?? data.title}</h1>
+    <p>{tagline}</p>
+    <div class="actions">
+      {actions.map(({ link, text, variant, icon }) => (
+        <LinkButton
+          href={link.startsWith('/') ? base + link.slice(1) : link}
+          variant={variant}
+          icon={icon?.name}
+        >
+          {text}
+        </LinkButton>
+      ))}
+    </div>
+  </div>
+  <figure>
+    <Image
+      src={convergence}
+      widths={[480, 720, 1104]}
+      sizes="(max-width: 51rem) 92vw, 48vw"
+      alt="Log-scale plot of Poisson L² error under mesh refinement. Q2 falls by a factor of eight per doubling, while Q1 falls by a factor of four."
+      fetchpriority="high"
+    />
+    <figcaption>
+      Measured Q1 and Q2 errors for the{' '}
+      <a href={base + 'tutorials/poisson/#verification-record'}>unit-square Poisson problem</a>.
+    </figcaption>
+  </figure>
+</section>
+)}
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, .98fr) minmax(0, 1fr);
+    gap: clamp(2.5rem, 7vw, 6.5rem);
+    align-items: center;
+    padding-block: clamp(2.5rem, 8vw, 7.5rem) clamp(2rem, 5vw, 5.25rem);
+  }
+
+  h1 {
+    font: 690 clamp(2.8rem, 4.55vw, 4.55rem) / .99 var(--font-display);
+    letter-spacing: -.06em;
+    text-wrap: balance;
+  }
+
+  .hero-copy > p {
+    margin-block: 1.3rem 1.6rem;
+    max-width: 38ch;
+    color: var(--sl-color-gray-2);
+    font-size: clamp(1rem, 1.45vw, 1.25rem);
+    text-wrap: pretty;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem;
+  }
+
+  figure {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: .85rem;
+    background: var(--sl-color-bg-sidebar);
+    overflow: hidden;
+  }
+
+  figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  figcaption {
+    padding: .7rem 1rem;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+
+  figcaption a {
+    color: var(--sl-color-text-accent);
+    text-underline-offset: .15em;
+  }
+
+  @media (max-width: 51rem) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.8rem;
+    }
+  }
+</style>

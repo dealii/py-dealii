@@ -96,3 +96,5 @@ See the [verification record](docs/development-status.md) for the tested configu
 | Check the mathematics and decide when a milestone is complete | [Verification plan](docs/verification.md) |
 
 The [project plan](docs/plan.md) records the first-release scope and future milestones.
+
+See the [documentation site guide](site/README.md) to build the manual locally.
