@@ -10,6 +10,7 @@ from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
+from .grid_in import GridIn
 from .grid_out import GridOut
 from .kelly_estimator import KellyErrorEstimator
 from .linear import LinearSolveError, solve
@@ -42,6 +43,7 @@ __all__ = [
     "Function",
     "FunctionSpace",
     "GridGenerator",
+    "GridIn",
     "GridOut",
     "GridRefinement",
     "KellyErrorEstimator",

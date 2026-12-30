@@ -43,6 +43,7 @@ target_sources(_native PRIVATE cpp/discretization/kelly_estimator.cc)
 target_include_directories(_native PRIVATE cpp "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
 set_target_properties(_native PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+target_sources(_native PRIVATE cpp/discretization/grid_in.cc)
 install(TARGETS _native LIBRARY DESTINATION dealii)
 
 target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
@@ -63,6 +64,17 @@ if(BUILD_TESTING)
             "${Python_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/manifold_check.py"
             "$<TARGET_FILE:test_reference_manifold>"
+  )
+
+  add_executable(test_ucd_reference ../tests/discretization/ucd_reference.cc)
+  target_link_libraries(test_ucd_reference PRIVATE dealii::dealii)
+  add_test(
+    NAME native_grid_in
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/ucd_reference_check.py"
+            "$<TARGET_FILE:test_ucd_reference>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../examples/step5/circle-grid.inp"
   )
 
   add_executable(test_native_cells

@@ -2,6 +2,7 @@
 #include "discretization/dof_support_points.h"
 #include "discretization/cell_data_bindings.h"
 #include "discretization/fe_values_bindings.h"
+#include "discretization/grid_in.h"
 #include "discretization/grid_out.h"
 #include "discretization/kelly_estimator.h"
 #include "discretization/native_bindings.templates.h"
@@ -32,6 +33,7 @@ namespace py_dealii
     register_fe_values(module);
     register_dof_support_points(module);
     register_assembly_2_2(module);
+    register_grid_in(module);
     register_grid_out(module);
     register_solution_transfer(module);
   }

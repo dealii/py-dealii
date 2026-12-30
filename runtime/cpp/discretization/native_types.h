@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <iosfwd>
 #include <memory>
 #include <optional>
 #include <string>
@@ -62,6 +63,9 @@ namespace py_dealii
 
     bool
     has_affine_cells() const;
+
+    void
+    read_ucd(std::istream &input);
 
     void
     refine_global(unsigned int steps);
@@ -167,6 +171,9 @@ namespace py_dealii
   };
 
   // These existing grid operations are supplied by the (2, 2) pair.
+  template <>
+  void TriangulationHandle<2, 2>::read_ucd(std::istream &);
+
   template <>
   void TriangulationHandle<2, 2>::generate_unit_square(unsigned int, unsigned int, bool);
 

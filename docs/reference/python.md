@@ -48,8 +48,8 @@ d.FunctionSpace.active_cells(self)
 d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
 ```
 
-Create a `Triangulation` and populate it with `GridGenerator`. For a
-rectangular domain, `repetitions` gives the cell counts along each axis and
+Create a `Triangulation` and populate it with `GridGenerator` or `GridIn`.
+For a rectangular domain, `repetitions` gives the cell counts along each axis and
 `p1` and `p2` give the lower and upper corners. Set `colorize=True` to
 assign different boundary IDs by side. The simplex variant splits each
 rectangle into two triangles. The [Poisson example](../tutorials/poisson.md)
@@ -409,6 +409,47 @@ execution invalidate any earlier transfer preparation.
 Run the [affine field tutorial](../../examples/solution-transfer/solution_transfer.py)
 from the repository root with
 `python examples/solution-transfer/solution_transfer.py`.
+
+## UCD mesh input
+
+```text wrap
+d.GridIn()
+d.GridIn.attach_triangulation(self, triangulation)
+d.GridIn.read_ucd(self, path)
+```
+
+Use `d.GridIn()` or `d.Dimensions(2).GridIn()` to populate an empty serial
+`Triangulation` from an AVS UCD file. The reader keeps the attached
+triangulation alive until the reader is discarded or attached to another
+empty triangulation. Pass a string or a text path-like object such as
+`pathlib.Path`.
+
+```python
+from pathlib import Path
+
+import dealii as d
+
+tria = d.Triangulation()
+reader = d.GridIn()
+reader.attach_triangulation(tria)
+reader.read_ucd(Path("examples/step5/circle-grid.inp"))
+space = d.FunctionSpace(tria, "Q", 1)
+```
+
+The supported files contain quadrilaterals in the xy plane, with optional
+`line` records for mesh boundary edges. Cell tags become material IDs and
+line tags become boundary IDs. The imported cells use the default linear
+quadrilateral mapping and a quadrilateral UFL domain. The read advances
+`tria.generation` once. To curve the boundary during later refinement,
+assign a manifold separately. See [spherical boundary refinement](#spherical-boundary-refinement).
+
+Reading before attachment, reading into a populated triangulation, or
+reading malformed or unsupported UCD raises `ValueError`. Unsupported
+records include other element types, out-of-plane coordinates and UCD
+node, cell or model data. Unreadable paths raise `OSError` or one of its
+subclasses. These failures preserve the destination mesh and its generation.
+After a successful read, attach a new empty triangulation to reuse the
+reader.
 
 ## Mesh export
 
