@@ -1,4 +1,5 @@
 #include "assembly/evaluation_error.h"
+#include "discretization/data_out.h"
 #include "discretization/sparsity_patterns.h"
 
 #include <nanobind/nanobind.h>
@@ -34,7 +35,11 @@ NB_MODULE(_native, module)
     register_types(backend);
     modules.emplace(std::pair(dim, spacedim), nb::cast<std::string>(backend.attr("__name__")));
   };
-#define PY_DEALII_PAIR(dim, spacedim) add_pair(dim, spacedim, py_dealii::register_pair_##dim##_##spacedim);
+#define PY_DEALII_PAIR(dim, spacedim) \
+  add_pair(dim, spacedim, [](nb::module_ &backend) { \
+    py_dealii::register_pair_##dim##_##spacedim(backend); \
+    py_dealii::register_data_out<dim, spacedim>(backend); \
+  });
 #include "native_pairs.inc"
 #undef PY_DEALII_PAIR
 

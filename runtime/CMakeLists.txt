@@ -22,6 +22,7 @@ endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native_pairs.inc" CONTENT "${pair_declarations}")
 
 nanobind_add_module(_native
+  cpp/discretization/data_out.cc
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
   cpp/discretization/dof_support_points.cc

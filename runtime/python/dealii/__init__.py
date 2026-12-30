@@ -5,6 +5,7 @@ from importlib import import_module as _import_module
 from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
 from .action import apply
 from .cell_data import CellData, GridRefinement
+from .data_out import DataOut, write_vtu
 from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
@@ -28,6 +29,7 @@ __all__ = [
     "AssembledSystem",
     "CellData",
     "Constant",
+    "DataOut",
     "Dimensions",
     "DirichletBC",
     "DoFHandler",
@@ -58,6 +60,7 @@ __all__ = [
     "solve",
     "SpatialFunction",
     "vectorized",
+    "write_vtu",
 ]
 
 

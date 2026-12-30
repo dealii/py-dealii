@@ -451,6 +451,75 @@ out.write_svg(tria, "grid.svg")
 out.write_gnuplot(tria, Path("grid.gnuplot"))
 ```
 
+## Function output
+
+```text wrap
+d.DataOut(**fields)
+d.DataOut.attach_dof_handler(self, dh)
+d.DataOut.add_data_vector(self, field, name)
+d.DataOut.build_patches(self, n_subdivisions=None, *, mapping=None)
+d.DataOut.write_vtu(self, path)
+d.write_vtu(path, **fields)
+```
+
+Attach a distributed DoF handler and register the Functions to write. Each
+Function must use that handler and its current layout. The named-field forms
+infer the handler from the first Function. Use `d.Dimensions(1)` for intervals
+and `d.Dimensions(3)` for hexahedra. Names must be unique and contain only
+ASCII letters, digits and underscores.
+
+```python
+import dealii as d
+from dealii import write_vtu
+
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(
+    tria, [2, 1], (0., 0.), (1., 1.)
+)
+space = d.FunctionSpace(tria, "Q", 2)
+dh = space.dof_handler
+x, y = d.DoFTools.map_dofs_to_support_points(dh).T
+u = d.Function(space).assign(x * (1 - x))
+
+out = d.DataOut()
+out.attach_dof_handler(dh)
+out.add_data_vector(u, "solution")
+out.build_patches()
+out.write_vtu("solution.vtu")
+
+compact = d.DataOut(solution=u)
+compact.write_vtu("solution.vtu")
+write_vtu("solution.vtu", solution=u)
+```
+
+`build_patches()` captures the current field values and mapped points.
+After `u.assign(...)` or an edit, call `build_patches()` again to update an
+explicitly built output. An output that has no explicit build samples current
+values on each write. Adding a field invalidates the previous build. Active
+field edits, incompatible handlers, and layouts invalidated by refinement,
+redistribution or renumbering raise an error. Create a fresh output with the
+current fields after a layout change.
+
+The default geometry is `tria.get_default_mapping()`. Pass a compatible
+degree-one `mapping=` to `build_patches()` to override it, for example
+`d.MappingQ1()` on quadrilaterals. The field degree sets the sampling
+order independently of this geometry. Degree-one fields use standard linear
+VTK cells. Q2 quadrilaterals and P2 triangles use one VTK Lagrange cell per
+active cell with nine and six points, respectively. If supplied,
+`n_subdivisions` must equal the field degree.
+
+VTU coordinates and point data use Float32. Each scalar Function produces
+one array under its registered name. A two-component vector uses one
+three-component VTK array with a zero third component. Each active cell
+owns its output points, including samples that coincide with points on
+other cells.
+
+`write_vtu` accepts strings and `pathlib.Path` objects and returns `None`.
+Create the parent directory before writing. The destination is replaced
+after a successful write and close. File failures raise `OSError`. The
+writer works without PyVista or Python VTK. Open the file in ParaView or use
+`pyvista.read("solution.vtu")` with PyVista installed separately.
+
 ## Boundary interpolation
 
 ```text wrap

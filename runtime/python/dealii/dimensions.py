@@ -58,10 +58,11 @@ _LINEAR_OPERATIONS = {
     "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace", "Function",
     "Constant", "DirichletBC", "bind_form", "assemble", "assemble_system",
     "prepare_constraints", "apply_constraints", "update_constraints", "solve",
+    "DataOut", "write_vtu",
 }
 
 _PLANNED_OPERATIONS = {
-    "SystemAssembler", "LocalAssembler", "CellData", "write_vtu",
+    "SystemAssembler", "LocalAssembler", "CellData",
 }
 
 _NAMESPACES = {
