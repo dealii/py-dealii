@@ -1,0 +1,397 @@
+"""Check the VTU wire format independently of the deal.II patch implementation."""
+
+import base64
+import xml.etree.ElementTree as ET
+import zlib
+
+import numpy as np
+import pytest
+
+import dealii as d
+
+
+# Native VTU coordinates and point data use Float32.
+ATOL = 3e-7
+VTK_LINE, VTK_TRIANGLE, VTK_QUAD, VTK_HEXAHEDRON = 3, 5, 9, 12
+VTK_LAGRANGE_TRIANGLE, VTK_LAGRANGE_QUADRILATERAL = 69, 70
+VTK_QUAD_NODES = np.array([
+    (0, 0), (1, 0), (1, 1), (0, 1), (.5, 0), (1, .5), (.5, 1), (0, .5), (.5, .5),
+])
+
+
+def read_vtu(path):
+    """Read the XML arrays using the VTU inline ASCII or zlib binary format."""
+    root = ET.parse(path).getroot()
+    assert root.attrib["type"] == "UnstructuredGrid"
+    piece = root.find("./UnstructuredGrid/Piece")
+    endian = {"LittleEndian": "<", "BigEndian": ">"}[root.attrib["byte_order"]]
+
+    def array(node):
+        kind = {"Float32": "f4", "Int32": "i4", "UInt8": "u1"}[node.attrib["type"]]
+        dtype = np.dtype(endian + kind)
+        if node.attrib["format"] == "ascii":
+            values = np.fromstring(node.text, sep=" ", dtype=dtype)
+        else:
+            assert node.attrib["format"] == "binary"
+            assert root.attrib["compressor"] == "vtkZLibDataCompressor"
+            header_dtype = np.dtype(endian + {"UInt32": "u4", "UInt64": "u8"}[
+                root.get("header_type", "UInt32")
+            ])
+            text = "".join(node.text.split())
+            # VTK encodes the compression header and compressed bytes separately.
+            header_chars = 4 * ((4 * header_dtype.itemsize + 2) // 3)
+            blocks, size, last_size, compressed_size = np.frombuffer(
+                base64.b64decode(text[:header_chars]), dtype=header_dtype
+            )
+            payload = base64.b64decode(text[header_chars:])
+            assert blocks == 1 and len(payload) == compressed_size
+            unpacked = zlib.decompress(payload)
+            assert len(unpacked) == last_size <= size
+            values = np.frombuffer(unpacked, dtype=dtype)
+        components = int(node.get("NumberOfComponents", "1"))
+        return values.reshape(-1, components) if components > 1 else values
+
+    cells = {node.attrib["Name"]: array(node) for node in piece.findall("Cells/DataArray")}
+    fields = {node.attrib["Name"]: array(node) for node in piece.findall("PointData/DataArray")}
+    points = array(piece.find("Points/DataArray"))
+    assert not piece.findall("CellData/DataArray")
+    assert len(points) == int(piece.attrib["NumberOfPoints"])
+    assert len(cells["types"]) == int(piece.attrib["NumberOfCells"])
+    assert all(len(values) == len(points) for values in fields.values())
+    assert points.dtype.kind == "f" and points.dtype.itemsize == 4
+    return points, cells, fields
+
+
+def make_mesh(triangle, nx):
+    tria = d.Triangulation()
+    generate = (
+        d.GridGenerator.subdivided_hyper_rectangle_with_simplices if triangle
+        else d.GridGenerator.subdivided_hyper_rectangle
+    )
+    generate(tria, [nx, 1], (0., 0.), (1., 1.))
+    return tria
+
+
+def lagrange_weights(triangle, degree, x, y):
+    """Evaluate the VTK basis independently at a non-nodal reference point."""
+    if triangle:
+        v = np.array([1 - x - y, x, y])
+        if degree == 1:
+            return v
+        return np.concatenate((v * (2 * v - 1), 4 * v * np.roll(v, -1)))
+    if degree == 1:
+        return np.array([(1 - x) * (1 - y), x * (1 - y), x * y, (1 - x) * y])
+
+    def quadratic(t):
+        return np.array([(1 - t) * (1 - 2 * t), 4 * t * (1 - t), t * (2 * t - 1)])
+
+    ix, iy = (2 * VTK_QUAD_NODES).astype(int).T
+    return quadratic(x)[ix] * quadratic(y)[iy]
+
+
+def check_topology(tria, triangle, degree, points, cells):
+    kind, count = {
+        (True, 1): (VTK_TRIANGLE, 3),
+        (True, 2): (VTK_LAGRANGE_TRIANGLE, 6),
+        (False, 1): (VTK_QUAD, 4),
+        (False, 2): (VTK_LAGRANGE_QUADRILATERAL, 9),
+    }[triangle, degree]
+    n_cells = tria.n_active_cells()
+    np.testing.assert_array_equal(cells["types"], np.full(n_cells, kind))
+    np.testing.assert_array_equal(cells["offsets"], count * np.arange(1, n_cells + 1))
+    # Every active-cell patch owns its nodes, even on adjacent cells.
+    np.testing.assert_array_equal(np.sort(cells["connectivity"]), np.arange(count * n_cells))
+    np.testing.assert_array_equal(points[:, 2], 0)
+    connectivity = cells["connectivity"].reshape(n_cells, count)
+    for cell, indices in zip(tria.active_cells(), connectivity):
+        vertices = np.asarray(cell.vertices)
+        if not triangle:
+            vertices = vertices[[0, 1, 3, 2]]
+        expected = vertices
+        if degree == 2:
+            expected = np.concatenate((expected, (vertices + np.roll(vertices, -1, axis=0)) / 2))
+            if not triangle:
+                expected = np.vstack((expected, vertices.mean(axis=0)))
+        np.testing.assert_allclose(points[indices, :2], expected, atol=ATOL, rtol=0)
+        yield indices, vertices
+
+
+def check_fields(path, space, triangle, degree, formulas):
+    points, cells, fields = read_vtu(path)
+    assert set(fields) == set(formulas)
+    for name, formula in formulas.items():
+        np.testing.assert_allclose(fields[name], formula(*points[:, :2].T), atol=ATOL, rtol=0)
+    for indices, vertices in check_topology(space.triangulation, triangle, degree, points, cells):
+        for x, y in ((.23, .31), (.37, .12)):
+            weights = lagrange_weights(triangle, degree, x, y)
+            xy = lagrange_weights(triangle, 1, x, y) @ vertices
+            np.testing.assert_allclose(weights @ points[indices, :2], xy, atol=ATOL, rtol=0)
+            for name, formula in formulas.items():
+                np.testing.assert_allclose(
+                    weights @ fields[name][indices], formula(*xy), atol=ATOL, rtol=0
+                )
+    return points, cells, fields
+
+
+def check_entry_points(tmp_path, space, fields, **build_options):
+    pair = space.triangulation.dim, space.triangulation.spacedim
+    ctx = d.Dimensions(*pair)
+    explicit = ctx.DataOut()
+    explicit.attach_dof_handler(space.dof_handler)
+    for name, u in fields.items():
+        explicit.add_data_vector(u, name)
+    explicit.build_patches(**build_options)
+    paths = [tmp_path / f"field-{i}.vtu" for i in range(3)]
+    assert explicit.write_vtu(str(paths[0])) is None
+    assert ctx.DataOut(**fields).write_vtu(paths[1]) is None
+    assert ctx.write_vtu(paths[2], **fields) is None
+    points, cells, values = read_vtu(paths[0])
+    for path in paths[1:]:
+        other_points, other_cells, other_values = read_vtu(path)
+        np.testing.assert_array_equal(points, other_points)
+        assert cells.keys() == other_cells.keys()
+        assert values.keys() == other_values.keys()
+        for name in cells:
+            np.testing.assert_array_equal(cells[name], other_cells[name])
+        for name in values:
+            np.testing.assert_array_equal(values[name], other_values[name])
+    return paths[0]
+
+
+@pytest.mark.parametrize("triangle,degree,nx", [
+    (False, 1, 2), (True, 1, 2), (False, 2, 1), (False, 2, 2), (True, 2, 1), (True, 2, 2),
+])
+def test_vtu_connectivity_and_polynomial_interpolation(tmp_path, triangle, degree, nx):
+    tria = make_mesh(triangle, nx)
+    space = d.FunctionSpace(tria, "Lagrange", degree)
+    if nx > 1:
+        # Attach all Functions after permuting the DoFs to ensure the output
+        # cell traversal and local sample ordering are independent of numbering.
+        dh = space.dof_handler
+        d.DoFRenumbering.Cuthill_McKee(dh)
+        space = d.FunctionSpace(tria, dh.finite_element, dh)
+    support = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    formulas = {"linear": lambda x, y: 1.5 + x - 2 * y}
+    if degree == 2:
+        formulas["edge"] = lambda x, y: x * (1 - x)
+        if not triangle:
+            formulas["center_mode"] = lambda x, y: 16 * x * (1 - x) * y * (1 - y)
+    fields = {name: d.Function(space).assign(formula(*support.T))
+              for name, formula in formulas.items()}
+    options = {"n_subdivisions": degree}
+    if not triangle:
+        options["mapping"] = d.MappingQ1()
+    path = check_entry_points(tmp_path, space, fields, **options)
+    _, cells, values = check_fields(path, space, triangle, degree, formulas)
+
+    if degree == 2 and nx == 1:
+        n_nodes = 6 if triangle else 9
+        ordered = values["edge"][cells["connectivity"]].reshape(-1, n_nodes)
+        # Each fixture lies on a unit reference cell or its affine image.
+        # Vertices alone would erase this quadratic completely.
+        n_vertices = 3 if triangle else 4
+        np.testing.assert_array_equal(ordered[:, :n_vertices], 0)
+        assert np.all(ordered[:, n_vertices:].max(axis=1) == .25)
+        if not triangle:
+            center_mode = values["center_mode"][cells["connectivity"]]
+            np.testing.assert_array_equal(center_mode, [0] * 8 + [1])
+
+
+def test_vector_fields_have_one_named_array_each(tmp_path):
+    tria = make_mesh(False, 2)
+    space = d.VectorFunctionSpace(tria, "Q", 2)
+    support = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    components = np.empty(space.n_dofs, dtype=int)
+    for cell in space.active_cells():
+        # FESystem interleaves the two identical scalar bases locally.
+        components[cell.dof_indices[::2]] = 0
+        components[cell.dof_indices[1::2]] = 1
+
+    def velocity(x, y):
+        return np.stack((x * (1 - x), 1 + x - y, np.zeros_like(x)), axis=-1)
+
+    def displacement(x, y):
+        return np.stack((2 * y, -1 - x * y, np.zeros_like(x)), axis=-1)
+
+    formulas = {"velocity": velocity, "displacement": displacement}
+    fields = {name: d.Function(space).assign(formula(*support.T)[np.arange(space.n_dofs), components])
+              for name, formula in formulas.items()}
+    path = check_entry_points(tmp_path, space, fields)
+    check_fields(path, space, False, 2, formulas)
+
+
+def test_build_captures_values_and_unbuilt_output_resamples(tmp_path):
+    space = d.FunctionSpace(make_mesh(False, 1), "Q", 2)
+    field = d.Function(space).assign(np.ones(space.n_dofs))
+    explicit = d.DataOut(solution=field)
+    explicit.build_patches()
+    compact = d.DataOut(solution=field)
+    field.assign(np.full(space.n_dofs, 2.0))
+    path = tmp_path / "snapshot.vtu"
+
+    explicit.write_vtu(path)
+    np.testing.assert_array_equal(read_vtu(path)[2]["solution"], 1)
+    compact.write_vtu(path)
+    np.testing.assert_array_equal(read_vtu(path)[2]["solution"], 2)
+
+    field.assign(np.full(space.n_dofs, 3.0))
+    explicit.build_patches(n_subdivisions=2, mapping=d.MappingQ1())
+    compact.write_vtu(path)
+    np.testing.assert_array_equal(read_vtu(path)[2]["solution"], 3)
+    del compact, field, space
+    explicit.write_vtu(path)
+    np.testing.assert_array_equal(read_vtu(path)[2]["solution"], 3)
+
+
+@pytest.mark.parametrize("change", ["refine", "redistribute", "renumber"])
+def test_stale_output_is_rejected(tmp_path, change):
+    tria = make_mesh(False, 2)
+    space = d.FunctionSpace(tria, "Q", 2)
+    field = d.Function(space)
+    out = d.DataOut(solution=field)
+    out.build_patches()
+    if change == "refine":
+        tria.refine_global(1)
+    elif change == "redistribute":
+        space.dof_handler.distribute_dofs(space.finite_element)
+    else:
+        d.DoFRenumbering.Cuthill_McKee(space.dof_handler)
+    with pytest.raises(ValueError, match="stale"):
+        out.build_patches()
+    with pytest.raises(ValueError, match="stale"):
+        out.write_vtu(tmp_path / "stale.vtu")
+    with pytest.raises(ValueError, match="stale"):
+        d.DataOut(solution=field)
+
+
+def test_validation_and_atomic_replace(tmp_path, monkeypatch):
+    assert d.Dimensions(2).DataOut is d.DataOut
+    assert d.Dimensions(2).write_vtu is d.write_vtu
+    tria = make_mesh(False, 1)
+    space = d.FunctionSpace(tria, "Q", 2)
+    field = d.Function(space)
+    out = d.DataOut()
+    with pytest.raises(ValueError, match="distribute"):
+        out.attach_dof_handler(d.DoFHandler(tria))
+    with pytest.raises(ValueError, match="at least one Function"):
+        out.build_patches()
+    for name in ("", "with spaces", 'bad"name', "bad&name", "a.b", "a-b"):
+        with pytest.raises(ValueError, match="field names"):
+            out.add_data_vector(field, name)
+    with pytest.raises(TypeError, match="Function"):
+        out.add_data_vector(field.snapshot()[1], "raw_vector")
+
+    out.attach_dof_handler(space.dof_handler)
+    out.add_data_vector(field, "solution")
+    for other in (tria, make_mesh(False, 1)):
+        foreign = d.Function(d.FunctionSpace(other, "Q", 2))
+        with pytest.raises(ValueError, match="different DoF handler"):
+            out.add_data_vector(foreign, "other")
+    with pytest.raises(ValueError, match="already registered"):
+        out.add_data_vector(field, "solution")
+    with pytest.raises(ValueError, match="n_subdivisions=2"):
+        out.build_patches(n_subdivisions=1)
+    with pytest.raises(ValueError, match="preserve the field order"):
+        out.build_patches(n_subdivisions=3)
+    with pytest.raises(TypeError, match="integer"):
+        out.build_patches(n_subdivisions=True)
+    with pytest.raises(TypeError, match="Mapping"):
+        out.build_patches(mapping=object())
+    triangle = d.DataOut(p=d.Function(d.FunctionSpace(make_mesh(True, 1), "P", 2)))
+    with pytest.raises(ValueError, match="mapping.*reference cell"):
+        triangle.build_patches(mapping=d.MappingQ1())
+
+    path = tmp_path / "solution.vtu"
+    out.build_patches()
+    out.write_vtu(path)
+    original = path.read_bytes()
+    with field.edit():
+        with pytest.raises(RuntimeError, match="being edited"):
+            out.build_patches()
+        with pytest.raises(RuntimeError, match="being edited"):
+            out.write_vtu(path)
+    with pytest.raises(FileNotFoundError):
+        out.write_vtu(tmp_path / "missing" / "solution.vtu")
+    with pytest.raises(IsADirectoryError):
+        out.write_vtu(tmp_path)
+
+    class FailedWrite:
+        def write_vtu(self, temporary):
+            temporary.write_bytes(b"partial output")
+            raise RuntimeError("simulated write failure")
+
+    monkeypatch.setattr(out, "_patches_for_output", FailedWrite)
+    with pytest.raises(OSError, match=r"Could not write VTU.*solution.vtu"):
+        out.write_vtu(path)
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("triangle", [False, True])
+def test_pyvista_reads_native_high_order_vtu(tmp_path, triangle):
+    pv = pytest.importorskip("pyvista")
+    tria = make_mesh(triangle, 2)
+    space = d.FunctionSpace(tria, "Lagrange", 2)
+    support = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    path = tmp_path / "quadratic.vtu"
+    d.write_vtu(path, field=d.Function(space).assign(support[:, 0] ** 2))
+    points, cells, fields = read_vtu(path)
+    grid = pv.read(path)
+    np.testing.assert_array_equal(grid.celltypes, cells["types"])
+    np.testing.assert_array_equal(grid.cell_connectivity, cells["connectivity"])
+    np.testing.assert_array_equal(grid.offset, np.r_[0, cells["offsets"]])
+    np.testing.assert_array_equal(grid.points, points)
+    np.testing.assert_array_equal(grid.point_data["field"], fields["field"])
+
+
+def test_hexahedral_q1_uses_linear_cells(tmp_path):
+    from dealii import _native
+
+    if _native._for_dimensions(3, 3) is None:
+        pytest.skip("requires the hexahedral runtime from #41")
+    ctx = d.Dimensions(3)
+    tria = ctx.Triangulation()
+    ctx.GridGenerator.subdivided_hyper_rectangle(tria, [2, 1, 1], (0.,) * 3, (1.,) * 3)
+    space = ctx.FunctionSpace(tria, "Q", 1)
+    support = ctx.DoFTools.map_dofs_to_support_points(space.dof_handler)
+
+    def affine(x, y, z):
+        return 1 + x - y + 2 * z
+
+    field = ctx.Function(space).assign(affine(*support.T))
+    with pytest.raises(ValueError, match=r"expects dimensions \(2, 2\), got \(3, 3\)"):
+        d.DataOut(solution=field)
+    path = check_entry_points(tmp_path, space, {"solution": field})
+    points, cells, fields = read_vtu(path)
+    np.testing.assert_array_equal(cells["types"], [VTK_HEXAHEDRON] * 2)
+    np.testing.assert_array_equal(cells["offsets"], [8, 16])
+    np.testing.assert_array_equal(np.sort(cells["connectivity"]), np.arange(16))
+    corners = np.array([
+        (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+        (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1),
+    ])
+    for ix, indices in enumerate(cells["connectivity"].reshape(2, 8)):
+        expected = (corners + [ix, 0, 0]) / [2, 1, 1]
+        np.testing.assert_allclose(points[indices], expected, atol=ATOL, rtol=0)
+    np.testing.assert_allclose(fields["solution"], affine(*points.T), atol=ATOL, rtol=0)
+
+
+def test_interval_q1_uses_linear_cells(tmp_path):
+    from dealii import _native
+
+    if _native._for_dimensions(1, 1) is None:
+        pytest.skip("requires the interval runtime from #40")
+    ctx = d.Dimensions(1)
+    tria = ctx.Triangulation()
+    ctx.GridGenerator.subdivided_hyper_rectangle(tria, [2], (0.,), (1.,))
+    space = ctx.FunctionSpace(tria, "Q", 1)
+    support = ctx.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    field = ctx.Function(space).assign(1 + 2 * support[:, 0])
+    path = check_entry_points(tmp_path, space, {"solution": field})
+    points, cells, fields = read_vtu(path)
+    np.testing.assert_array_equal(cells["types"], [VTK_LINE] * 2)
+    np.testing.assert_array_equal(cells["offsets"], [2, 4])
+    np.testing.assert_array_equal(np.sort(cells["connectivity"]), np.arange(4))
+    np.testing.assert_array_equal(points[cells["connectivity"], 0], [0, .5, .5, 1])
+    np.testing.assert_array_equal(points[:, 1:], 0)
+    np.testing.assert_allclose(fields["solution"], 1 + 2 * points[:, 0], atol=ATOL, rtol=0)

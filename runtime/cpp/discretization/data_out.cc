@@ -1,0 +1,145 @@
+#include "data_out.h"
+#include "native_types.h"
+
+#include <deal.II/lac/vector.h>
+#include <deal.II/numerics/data_out.h>
+
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/filesystem.h>
+#include <nanobind/stl/pair.h>
+#include <nanobind/stl/shared_ptr.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/unique_ptr.h>
+#include <nanobind/stl/vector.h>
+
+#include <algorithm>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <locale>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace nb = nanobind;
+
+namespace py_dealii
+{
+  namespace
+  {
+    using Values = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
+    using FunctionFields = std::vector<std::pair<std::string, Values>>;
+
+    template <int dim, int spacedim>
+    class DataOutPatches
+    {
+    public:
+      using Layout = DofLayoutHandle<dim, spacedim>;
+      using Mapping = dealii::Mapping<dim, spacedim>;
+
+      DataOutPatches(std::shared_ptr<Layout> layout,
+                     std::shared_ptr<const Mapping> mapping,
+                     const FunctionFields &fields,
+                     const unsigned int subdivisions)
+        : layout(std::move(layout))
+        , mapping(std::move(mapping))
+      {
+        const auto &handler = this->layout->native();
+        const auto &mesh = *this->layout->triangulation();
+        const auto cell = mesh.native_reference_cell();
+        if (!(cell.is_hyper_cube() || (dim == 2 && cell.is_simplex())))
+          throw std::invalid_argument("DataOut needs a tensor-product cell or a triangle");
+        mesh.validate_mapping(*this->mapping);
+
+        const auto &element = handler.get_fe();
+        if (element.degree != 1 && element.degree != 2)
+          throw std::invalid_argument("DataOut supports degree-one and degree-two Lagrange fields");
+        if (subdivisions != element.degree)
+          throw std::invalid_argument(
+            "DataOut needs n_subdivisions=" + std::to_string(element.degree) +
+            " to preserve the field order with one VTU cell per active cell");
+        if (fields.empty())
+          throw std::invalid_argument("DataOut needs at least one Function");
+
+        output.attach_dof_handler(handler);
+        for (const auto &[name, values] : fields)
+          add_function(name, values, handler.n_dofs(), element.n_components());
+
+        // Keep the native patches and their active-cell traversal order for
+        // consumers that also need the mapped points and field associations.
+        dealii::DataOutBase::VtkFlags flags;
+        flags.write_higher_order_cells = subdivisions > 1;
+        flags.print_date_and_time = false;
+        output.set_flags(flags);
+        output.build_patches(*this->mapping, subdivisions, output.curved_inner_cells);
+      }
+
+      void
+      write_vtu(const std::filesystem::path &path) const
+      {
+        std::ofstream stream;
+        stream.exceptions(std::ios::badbit | std::ios::failbit);
+        stream.imbue(std::locale::classic());
+        stream.precision(std::numeric_limits<float>::max_digits10);
+        stream.open(path, std::ios::binary);
+        output.write_vtu(stream);
+        stream.close();
+      }
+
+    private:
+      void
+      add_function(const std::string &name,
+                   const Values &values,
+                   const dealii::types::global_dof_index n_dofs,
+                   const unsigned int components)
+      {
+        namespace interpretation = dealii::DataComponentInterpretation;
+        if (values.shape(0) != n_dofs)
+          throw std::invalid_argument("DataOut Function values do not match the DoF layout");
+        if (components != 1 && components != spacedim)
+          throw std::invalid_argument("DataOut needs a scalar or a vector with spacedim components");
+
+        auto &snapshot = function_values.emplace_back(n_dofs);
+        std::copy_n(values.data(), n_dofs, snapshot.begin());
+        const auto kind = components == 1 ? interpretation::component_is_scalar :
+                                           interpretation::component_is_part_of_vector;
+        output.add_data_vector(snapshot,
+                               std::vector<std::string>(components, name),
+                               output.type_dof_data,
+                               std::vector(components, kind));
+      }
+
+      // The writer holds references into these members until it is destroyed.
+      std::shared_ptr<Layout> layout;
+      std::shared_ptr<const Mapping> mapping;
+      std::deque<dealii::Vector<double>> function_values;
+      dealii::DataOut<dim, spacedim> output;
+    };
+  }
+
+  template <int dim, int spacedim>
+  void
+  register_data_out(nb::module_ &module)
+  {
+    using Patches = DataOutPatches<dim, spacedim>;
+    nb::class_<Patches>(module, "_DataOutPatches")
+      .def("write_vtu", &Patches::write_vtu, nb::arg("path"));
+    module.def("_build_data_out_patches",
+               [](std::shared_ptr<typename Patches::Layout> layout,
+                  std::shared_ptr<const typename Patches::Mapping> mapping,
+                  const FunctionFields &fields,
+                  const unsigned int subdivisions) {
+                 return std::make_unique<Patches>(
+                   std::move(layout), std::move(mapping), fields, subdivisions);
+               },
+               nb::arg("handler"), nb::arg("mapping"), nb::arg("fields"), nb::arg("subdivisions"));
+  }
+
+#define PY_DEALII_PAIR(dim, spacedim) \
+  template void register_data_out<dim, spacedim>(nb::module_ &);
+#include "native_pairs.inc"
+#undef PY_DEALII_PAIR
+}
