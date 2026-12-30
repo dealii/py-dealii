@@ -2,6 +2,8 @@
 
 The serial `(2, 2)` runtime supports the following operations on homogeneous
 triangular meshes with scalar Lagrange P1 or P2 fields.
+The native oracle was verified on deal.II 9.8.0 and 9.9.0-pre
+(development revision `5d7a2dad39c1a3b6afcf1d02d95af1e15dc9d657`).
 
 | Operation | Scope |
 | --- | --- |
@@ -10,7 +12,7 @@ triangular meshes with scalar Lagrange P1 or P2 fields.
 | Constrain and solve | Build hanging-node constraints and impose Dirichlet values on the current layout. |
 | Estimate | Run `KellyErrorEstimator.estimate` on a constraint-distributed field. It computes the normal-derivative jump with the default cell-diameter weighting and an empty Neumann boundary map. |
 | Transfer | Prepare one transfer across one local refinement, then redistribute the original DoF handler once with the same element. Interpolation rebuilds hanging constraints and applies any supplied Dirichlet values on the new space. |
-| Coarsen | deal.II 9.8.0 rejects coarsening in its non-hypercube triangulation implementation. Setting a coarsening flag or passing a positive coarsening fraction raises `ValueError` before editing the mesh or flags. [Follow-up #230](https://github.com/dealii/py-dealii/issues/230) tracks coarsening and transfer across coarsening. |
+| Coarsen | Both tested deal.II builds reject coarsening in their non-hypercube triangulation implementation. Setting a coarsening flag or passing a positive coarsening fraction raises `ValueError` before editing the mesh or flags. [Follow-up #230](https://github.com/dealii/py-dealii/issues/230) tracks coarsening and transfer across coarsening. |
 
 ## Verification
 
@@ -27,6 +29,7 @@ The Poisson problem uses the exact solution
 Independent integration of the L² error uses order-four simplex quadrature.
 On deal.II 9.8.0, the P1 error was about `0.615`, `0.597` and `0.536`
 over the three meshes. The P2 error stayed below `2e-15` in the native run.
+The development oracle matched the 9.8.0 results.
 The Kelly fixture adds `|x − 1|` to a representable polynomial, producing a
 known jump of magnitude two across `x = 1`. The comparisons allow relative
 error `2e-7` for the native float indicators and absolute error `1e-12` for
