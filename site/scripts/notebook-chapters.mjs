@@ -254,7 +254,7 @@ export async function renderNotebookChapter(entry, bundle, repository, slug, not
   const url = sitePath(`downloads/${prefix}/`)
   const downloads = [
     '<div class="notebook-downloads">',
-    `[Python source](${url}${sourcePath}) · [Executed notebook](${url}${notebookPath}) · [Complete bundle (ZIP)](${url}bundle.zip) · [Execution manifest](${url}manifest.json)`,
+    `[Python source](${url}${sourcePath}) · [View rendered notebook](#rendered-notebook) · [Download executed notebook (.ipynb)](${url}${notebookPath}) · [Complete bundle (ZIP)](${url}bundle.zip) · [Execution manifest](${url}manifest.json)`,
     `Recorded profile: **${manifest.execution.profile}**. Run from the extracted bundle directory.`,
     codeBlock(entry.run_profile.command, 'sh'),
     '</div>',
@@ -277,7 +277,8 @@ export async function renderNotebookChapter(entry, bundle, repository, slug, not
         }
       }
       if (kinds.size) outputs.push({ cell: cell.id, kinds: [...kinds].sort() })
-      sections.push([`<div class="notebook-cell" data-notebook-cell="${cell.id}">`,
+      const anchor = index === 1 ? ' id="rendered-notebook"' : ''
+      sections.push([`<div${anchor} class="notebook-cell" data-notebook-cell="${cell.id}">`,
         ...parts, '</div>'].join('\n\n'))
     } catch (error) {
       throw new Error(`${entry.id} cell ${cell.id}: ${error.message}`, { cause: error })

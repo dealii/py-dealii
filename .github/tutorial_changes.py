@@ -97,7 +97,8 @@ def snapshot(revision):
         "navigation": {"groups": groups, "tutorials_landing": guide_links},
         "unassigned": {
             path: info for path, info in files.items()
-            if path.startswith(CONTENT_ROOTS) and path not in assigned
+            if (path.startswith(CONTENT_ROOTS) or path == "site/scripts/notebook-chapters.mjs")
+            and path not in assigned
         },
     }
 
