@@ -1,6 +1,8 @@
 #include "native_types.h"
 
 #include <deal.II/base/point.h>
+#include <deal.II/fe/mapping_fe.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/grid/grid_generator.h>
 
@@ -93,6 +95,28 @@ namespace py_dealii
   {
     if (!mapping.is_compatible_with(native_reference_cell()))
       throw std::invalid_argument("the mapping does not match the triangulation reference cell");
+    if (!mapping.preserves_vertex_locations())
+      throw std::invalid_argument("the mapping must preserve the triangulation vertices");
+    const auto *tensor = dynamic_cast<const dealii::MappingQ<2> *>(&mapping);
+    const auto *finite_element = dynamic_cast<const dealii::MappingFE<2> *>(&mapping);
+    if ((tensor != nullptr && tensor->get_degree() == 1) ||
+        (finite_element != nullptr && finite_element->get_degree() == 1))
+      return;
+    // The concrete class of the deal.II default varies with cell and version.
+    if (&mapping != &dealii::get_default_linear_mapping(triangulation))
+      throw std::invalid_argument("the UFL coordinate element requires a degree-one mapping");
+  }
+
+  bool
+  Mesh::has_affine_cells() const
+  {
+    if (native_reference_cell().is_simplex())
+      return true;
+
+    for (const auto &cell : triangulation.active_cell_iterators())
+      if (cell->vertex(1) - cell->vertex(0) != cell->vertex(3) - cell->vertex(2))
+        return false;
+    return true;
   }
 
   void

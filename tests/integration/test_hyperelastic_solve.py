@@ -127,6 +127,15 @@ def test_bound_kernels_and_common_default_rule(native_runtime, tmp_path, monkeyp
     u, _, R, J, bcs = _problem()
     compiled = []
     executions = []
+    mappings = []
+    default_mapping = d.Triangulation.get_default_mapping
+
+    def choose_mapping(tria):
+        mapping = default_mapping(tria)
+        mappings.append(mapping)
+        return mapping
+
+    monkeypatch.setattr(d.Triangulation, "get_default_mapping", choose_mapping)
     compile_kernel = forms.compile_kernel
 
     def compile_once(pointwise, **kwargs):
@@ -140,18 +149,20 @@ def test_bound_kernels_and_common_default_rule(native_runtime, tmp_path, monkeyp
 
         def assemble(form, constraints, *, _original=original, **kwargs):
             assert isinstance(form, BoundForm)
-            executions.append((form.kernel, kwargs["quadrature"]))
+            executions.append((form.kernel, kwargs["quadrature"], kwargs["mapping"]))
             return _original(form, constraints, **kwargs)
 
         monkeypatch.setattr(assembly, name, assemble)
     report = d.solve(R == 0, u, bcs, J=J, cache_dir=tmp_path)
     assert report.converged and report.iterations > 1
     assert len(compiled) == 2
-    assert {id(kernel) for kernel, _ in executions} == {id(kernel) for kernel in compiled}
-    assert len({id(rule) for _, rule in executions}) == 1
+    assert {id(kernel) for kernel, _, _ in executions} == {id(kernel) for kernel in compiled}
+    assert len({id(rule) for _, rule, _ in executions}) == 1
+    assert len(mappings) == 1
+    assert all(mapping is mappings[0] for _, _, mapping in executions)
 
 
-def test_public_domain_backtracking(native_runtime, tmp_path):
+def test_public_domain_backtracking(native_runtime, tmp_path, monkeypatch):
     mesh = d.Triangulation()
     d.GridGenerator.subdivided_hyper_rectangle(mesh, [1, 1], (0., 0.), (1., 1.))
     V = d.FunctionSpace(mesh, "Q", 1)
@@ -159,13 +170,24 @@ def test_public_domain_backtracking(native_runtime, tmp_path):
     u.assign(np.full(V.n_dofs, 4.0))
     v = ufl.TestFunction(V)
     R = ufl.ln(u) * v * ufl.dx
+    mapping = mesh.get_default_mapping()
+    original = assembly.assemble_residual
+    calls = []
+
+    def record_residual(form, constraints, **kwargs):
+        calls.append(kwargs["mapping"])
+        return original(form, constraints, **kwargs)
+
+    monkeypatch.setattr(assembly, "assemble_residual", record_residual)
     # Full Newton step from the constant 4 is negative everywhere. Checked
     # kernels reject it before log; the half step is admissible.
-    report = d.solve(R == 0, u, cache_dir=tmp_path, atol=1e-12)
+    report = d.solve(R == 0, u, mapping=mapping, cache_dir=tmp_path, atol=1e-12)
     assert report.converged
     assert report.step_lengths[0] == 0.5
     assert report.inadmissible_trials >= 1
     np.testing.assert_allclose(u.snapshot()[1], 1, atol=1e-10)
+    assert len(calls) > report.iterations
+    assert all(selected is mapping for selected in calls)
 
 
 def test_inverted_hyperelastic_initial_state_preserved(native_runtime, tmp_path):

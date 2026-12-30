@@ -1,8 +1,9 @@
 # Python API
 
 Import the runtime as `import dealii as d`. This reference covers the
-implemented real-double serial 2D APIs for scalar Q1/Q2 and repeated scalar
-elements for one- and two-component vector fields. See the [installation guide](../installation.md)
+implemented real-double serial 2D APIs for scalar P1/P2 on triangles and
+scalar Q1/Q2 or repeated Q elements for one- and two-component vector fields
+on quadrilaterals. See the [installation guide](../installation.md)
 for dependency requirements and the [Poisson](../tutorials/poisson.md) and
 [hyperelastic](../tutorials/hyperelastic.md) tutorials for complete programs.
 
@@ -35,6 +36,7 @@ d.Triangulation.active_cells(self)
 d.Triangulation.cells(self)
 d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)
 d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False)
+d.GridGenerator.hyper_ball(tria, center=(0.0, 0.0), radius=1.0)
 d.DoFHandler(triangulation)
 d.FunctionSpace(triangulation, element, degree_or_handler)
 d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
@@ -49,12 +51,13 @@ builds a unit square this way. For UFL coordinates, pass
 `tria.ufl_domain()` to `ufl.SpatialCoordinate`. The triangulation chooses the
 default linear geometry mapping, available through `tria.get_default_mapping()`.
 
-`FunctionSpace(tria, "Q", degree)` creates a scalar space. The explicit form
+`FunctionSpace(tria, "Lagrange", degree)` selects P on triangles and Q on
+quadrilaterals. Use `"P"` or `"Q"` to require one family. The explicit form
 `FunctionSpace(tria, fe, dh)` retains an already distributed handler and the
-element it was distributed with. `VectorFunctionSpace(tria, "Q", degree)`
-uses the physical dimension for the component count. Set `components=1`
-for a singleton vector with UFL shape `(1,)`. Both convenience
-constructors also accept `"Lagrange"`. Use the actual space in UFL arguments
+element it was distributed with. On quadrilaterals,
+`VectorFunctionSpace(tria, "Q", degree)` or `"Lagrange"` uses the physical
+dimension for the component count. Set `components=1` for a singleton vector
+with UFL shape `(1,)`. Use the actual space in UFL arguments
 and fields. `V.triangulation`, `V.n_dofs`, `V.dof_handler` and
 `V.finite_element` expose the runtime layout.
 
@@ -74,9 +77,7 @@ d.FESystem(base_element, multiplicity)
 
 `Mapping` is the native mapping base type, and `MappingQ1` supplies its
 concrete quadrilateral Q1 implementation. `FE_SimplexP` creates a scalar P1
-or P2 triangle element handle. The variational runtime currently uses
-quadrilateral spaces. With the explicit space construction
-path, distribute the selected element with `dh.distribute_dofs(fe)` and
+or P2 triangle element handle. With the explicit space construction path, distribute the selected element with `dh.distribute_dofs(fe)` and
 inspect the layout with `dh.n_dofs()`. The handler and space retain the same
 triangulation. The space checks the identity of the triangulation and the
 element the handler was distributed with.
@@ -119,15 +120,22 @@ its fields against the current DoF layout.
 ```text wrap
 d.QGauss(n)
 d.DirichletBC(space, value, boundary)
-d.assemble(form, *, quadrature=None, cache_dir=None, compiler="c++")
-d.assemble_system(a, L, bcs=(), *, quadrature=None, cache_dir=None, compiler="c++")
+d.assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+d.assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 d.AssembledSystem(matrix, rhs, constraints)
 ```
 
-`QGauss(n)` specifies the number of Gauss points per coordinate direction.
-The automatic rule uses polynomial degrees when the runtime can establish
-them and otherwise uses the largest element degree plus two points.
-For comparisons of nonpolynomial forms, use one explicit rule throughout.
+`QGauss(n)` requests a Gauss-type reference-cell rule. Quadrilaterals
+use `n` points per axis and triangles use the native simplex rule of order
+`n`. The automatic rule uses a polynomial degree bound on affine cells.
+For a nonpolynomial form it uses the largest element degree plus two.
+Nonaffine polynomial forms use at least that order and one above their
+affine rule. Use one explicit rule throughout numerical comparisons.
+
+Pass `mapping=` to choose a degree-one map compatible with the
+triangulation's reference cell. The defaults are Q1 on quadrilaterals and
+linear simplex geometry on triangles. Assembly uses the same mapping for
+integration and for prescribed boundary values.
 
 `DirichletBC` accepts a numeric boundary ID or `"on_boundary"`. Pass a real
 scalar value for a scalar space or a value per component for a vector space.
@@ -145,13 +153,16 @@ global DoF numbering, with constrained rows handled according to deal.II's
 ## Solves and reports
 
 ```text wrap
-d.solve(equation, u, bcs=(), *, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, **newton_options)
+d.solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, **newton_options)
 d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials)
 d.LinearSolveError(message, report)
 ```
 
 Pass a bilinear form equal to a linear form for a linear solve, or
-`R == 0` for a nonlinear residual. The nonlinear path accepts a tangent
+`R == 0` for a nonlinear residual. Both use the selected mapping throughout
+assembly. Pass the result of `assemble_system` as `d.solve(system, u)` to
+reuse its constraints and the same DoF layout. Choose `mapping`, quadrature
+and boundary conditions when assembling the system. The nonlinear path accepts a tangent
 `J` or differentiates the residual with UFL. Newton keywords include
 `atol`, `rtol`, `max_iterations` and `max_backtracks`. The user field
 updates after successful solves and carries the last accepted iterate on
@@ -177,11 +188,12 @@ and equilibrium.
 ## MatrixFree and FEValues operator actions
 
 ```text wrap
-d.apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None, cache_dir=None)
+d.apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadrature=None, cache_dir=None)
 ```
 
 `apply` evaluates the action of a bilinear form on a compatible
-`Function` increment without constructing a global matrix. Use the default
+`Function` increment on quadrilaterals without constructing a global matrix.
+Both paths use the selected map. Use the default
 `method="matrix_free"` for deal.II MatrixFree evaluation or
 `method="fe_values"` for a directly integrated directional residual. Both
 use homogeneous constraints for the increment, including when the supplied

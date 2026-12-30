@@ -1,6 +1,6 @@
-"""Public serial assembly on two-dimensional Q spaces."""
+"""Public serial assembly on two-dimensional Lagrange spaces."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 import math
 from numbers import Integral, Real
@@ -8,16 +8,19 @@ import os
 from pathlib import Path
 
 import numpy as np
+import ufl
+
+from dealii_ufl.forms import FormLoweringError
 
 from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
 from .model import FunctionSpace
-from .model.objects import _native
+from .model.objects import _Domain, _native
 
 
 @dataclass(frozen=True)
 class QGauss:
-    """A tensor-product Gaussian rule with n points in each direction."""
+    """A reference-cell Gauss rule with order n, per axis on tensor cells."""
 
     n: int
 
@@ -71,6 +74,13 @@ class AssembledSystem:
     matrix: object
     rhs: np.ndarray
     constraints: object
+    _space: FunctionSpace | None = field(init=False, default=None, repr=False, compare=False)
+
+    @classmethod
+    def _from_space(cls, matrix, rhs, constraints, space):
+        system = cls(matrix, rhs, constraints)
+        object.__setattr__(system, "_space", space)
+        return system
 
     def __iter__(self):
         """Unpack the system as A, b while retaining access to its constraints."""
@@ -90,6 +100,8 @@ def _quadrature_size(forms, reference_space, quadrature):
         if not isinstance(quadrature, QGauss):
             raise TypeError("Expected a QGauss rule")
         return quadrature.n
+
+    affine = reference_space.triangulation._handle.has_affine_cells()
 
     def required_points(form):
         explicit_degree = form.lowered.quadrature_degree
@@ -132,12 +144,15 @@ def _quadrature_size(forms, reference_space, quadrature):
             return None
 
         degrees = [degree(expr) for expr in pointwise.outputs]
+        fallback = max([element_degree, *field_degrees]) + 2
         if None in degrees:
-            return max([element_degree, *field_degrees]) + 2
+            return fallback
         # A physical derivative on an affine cell cannot increase the
         # degree in any reference direction. Keep the full basis degree.
         polynomial_degree = max(degrees) + pointwise.rank * element_degree
-        return (polynomial_degree + 2) // 2
+        polynomial_rule = (polynomial_degree + 2) // 2
+        # A nonaffine Q1 map can make mapped physical gradients rational.
+        return polynomial_rule if affine else max(polynomial_rule + 1, fallback)
 
     return max(required_points(form) for form in forms)
 
@@ -162,7 +177,33 @@ def _check_spaces(prepared, reference_space, *, allow_vector=False):
 
 
 def _resolve_mapping(triangulation, mapping=None):
-    return triangulation.get_default_mapping() if mapping is None else mapping
+    if mapping is None:
+        mapping = triangulation.get_default_mapping()
+    if not isinstance(mapping, _native().Mapping):
+        raise TypeError("Expected a dealii Mapping")
+    triangulation._handle.validate_mapping(mapping)
+    return mapping
+
+
+def _form_triangulation(form):
+    if isinstance(form, BoundForm):
+        return form.triangulation
+    if not isinstance(form, ufl.Form):
+        raise FormLoweringError("Expected a UFL Form")
+    domains = form.ufl_domains()
+    if len(domains) != 1:
+        raise FormLoweringError("Expected exactly one UFL mesh domain")
+    domain = domains[0]
+    if not isinstance(domain, _Domain):
+        raise ValueError("The form must be defined on a dealii Triangulation")
+    return domain._triangulation
+
+
+def _mapping_for_forms(*forms, mapping):
+    triangulation = _form_triangulation(forms[0])
+    if any(_form_triangulation(form) is not triangulation for form in forms[1:]):
+        raise ValueError("All forms must be defined on the same triangulation")
+    return _resolve_mapping(triangulation, mapping)
 
 
 def _native_kernel(prepared, *, component_aware=False):
@@ -203,14 +244,16 @@ def _native_kernel(prepared, *, component_aware=False):
     )
 
 
-def assemble(form, *, quadrature=None, cache_dir=None, compiler="c++"):
-    """Assemble a raw functional, vector or matrix.
+def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
+    """Assemble a raw functional, vector or matrix with the selected mapping.
 
-    Default rules use a conservative polynomial degree bound for affine
-    cells. Other integrands use two extra points per direction beyond the
-    largest element degree. Pass QGauss(n) for explicit integration control.
+    Automatic rules use polynomial degree bounds on affine cells. For
+    nonpolynomial forms the fallback is the highest element degree plus two.
+    Nonaffine polynomial forms use at least that many points and one order
+    beyond the affine rule. Pass QGauss(n) for explicit integration control.
     """
-    _check_dimensions("assemble", form)
+    _check_dimensions("assemble", form, mapping)
+    mapping = _mapping_for_forms(form, mapping=mapping)
     bound = _bind(form, cache_dir, compiler)
     prepared = bound.prepare()
     space = _reference_space(bound)
@@ -218,16 +261,16 @@ def assemble(form, *, quadrature=None, cache_dir=None, compiler="c++"):
     n = _quadrature_size((bound,), space, quadrature)
     vector_space = bool(space.ufl_element().reference_value_shape)
     kernel = _native_kernel(prepared, component_aware=vector_space)
-    mapping = _resolve_mapping(space.triangulation)
     prepared.validate_layout()
     result = _native().assemble_form(space.dof_handler._handle, mapping, n, kernel)
     return np.asarray(result) if prepared.pointwise.rank == 1 else result
 
 
-def assemble_system(a, L, bcs=(), *, quadrature=None, cache_dir=None, compiler="c++"):
-    """Jointly assemble a bilinear form and the lifted linear right-hand side."""
+def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
+    """Jointly assemble the bilinear form and lifted right-hand side on one geometry."""
     bcs = tuple(bcs)
-    _check_dimensions("assemble_system", a, L, bcs)
+    _check_dimensions("assemble_system", a, L, bcs, mapping)
+    mapping = _mapping_for_forms(a, L, mapping=mapping)
     bilinear, linear = (_bind(form, cache_dir, compiler) for form in (a, L))
     if (bilinear.lowered.pointwise.rank, linear.lowered.pointwise.rank) != (2, 1):
         raise ValueError("assemble_system expects a bilinear form and a linear form")
@@ -241,13 +284,12 @@ def assemble_system(a, L, bcs=(), *, quadrature=None, cache_dir=None, compiler="
         _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
         for form in prepared
     )
-    mapping = _resolve_mapping(space.triangulation)
     for form in prepared:
         form.validate_layout()
     matrix, rhs, affine_constraints = _native().assemble_system(
         space.dof_handler._handle, mapping, n, a_kernel, L_kernel, constraints
     )
-    return AssembledSystem(matrix, np.asarray(rhs), affine_constraints)
+    return AssembledSystem._from_space(matrix, np.asarray(rhs), affine_constraints, space)
 
 
 def _boundary_values(space, bcs):
@@ -261,12 +303,12 @@ def _boundary_values(space, bcs):
     return conditions
 
 
-def prepare_constraints(space, bcs=(), *, _mapping=None):
-    """Prepare native state constraints u=C y+g for repeated assembly and updates."""
+def prepare_constraints(space, bcs=(), *, mapping=None):
+    """Prepare state constraints and keep the selected mapping for subsequent assembly."""
     bcs = tuple(bcs)
-    _check_dimensions("prepare_constraints", space, bcs, _mapping)
+    _check_dimensions("prepare_constraints", space, bcs, mapping)
     conditions = _boundary_values(space, bcs)
-    mapping = _resolve_mapping(space.triangulation, _mapping)
+    mapping = _resolve_mapping(space.triangulation, mapping)
     return _native().prepare_constraints(space.dof_handler._handle, mapping, conditions)
 
 
@@ -287,6 +329,7 @@ def update_constraints(constraints, state, increment, step=1.0):
 def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compiler, mapping):
     operation = "assemble_residual" if rank == 1 else "assemble_tangent"
     _check_dimensions(operation, form, constraints, mapping)
+    mapping = _mapping_for_forms(form, mapping=constraints._mapping if mapping is None else mapping)
     bound = _bind(form, cache_dir, compiler)
     if bound.lowered.pointwise.rank != rank:
         raise ValueError(f"Expected a rank-{rank} form")
@@ -297,39 +340,41 @@ def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compil
         prepared, component_aware=bool(space.ufl_element().reference_value_shape)
     )
     n = _quadrature_size((bound,), space, quadrature)
-    mapping = _resolve_mapping(space.triangulation, mapping)
     prepared.validate_layout()
     assemble_native = _native().assemble_residual if rank == 1 else _native().assemble_tangent
     result = assemble_native(space.dof_handler._handle, mapping, n, kernel, constraints)
     return np.asarray(result) if rank == 1 else result
 
 
-def assemble_residual(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++",
-                      _mapping=None):
+def assemble_residual(form, constraints, *, mapping=None, quadrature=None, cache_dir=None,
+                      compiler="c++"):
     """Assemble C^T R at the caller's lifted state, with constrained rows zero."""
-    return _assemble_constrained(form, constraints, 1, quadrature, cache_dir, compiler, _mapping)
+    return _assemble_constrained(form, constraints, 1, quadrature, cache_dir, compiler, mapping)
 
 
-def assemble_tangent(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++",
-                      _mapping=None):
+def assemble_tangent(form, constraints, *, mapping=None, quadrature=None, cache_dir=None,
+                     compiler="c++"):
     """Assemble C^T K C with full-size homogeneous increment constraint rows."""
-    return _assemble_constrained(form, constraints, 2, quadrature, cache_dir, compiler, _mapping)
+    return _assemble_constrained(form, constraints, 2, quadrature, cache_dir, compiler, mapping)
 
 
-def assemble_nonlinear_system(tangent, residual, constraints, *, quadrature=None,
+def assemble_nonlinear_system(tangent, residual, constraints, *, mapping=None, quadrature=None,
                               cache_dir=None, compiler="c++"):
     """Return a Newton system with rhs=-C^T R and homogeneous constraints.
 
     State coefficients must already satisfy the prescribed constraints. A common
     quadrature rule is used for both forms, including when selected automatically.
     """
-    _check_dimensions("assemble_nonlinear_system", tangent, residual, constraints)
+    _check_dimensions("assemble_nonlinear_system", tangent, residual, constraints, mapping)
+    mapping = _mapping_for_forms(
+        tangent, residual, mapping=constraints._mapping if mapping is None else mapping
+    )
     tangent, residual = (_bind(form, cache_dir, compiler) for form in (tangent, residual))
     space = _reference_space(tangent)
     for bound in (tangent, residual):
         _check_spaces(bound.prepare(), space, allow_vector=True)
     rule = QGauss(_quadrature_size((tangent, residual), space, quadrature))
-    options = dict(quadrature=rule, cache_dir=cache_dir, compiler=compiler)
+    options = dict(mapping=mapping, quadrature=rule, cache_dir=cache_dir, compiler=compiler)
     matrix = assemble_tangent(tangent, constraints, **options)
     rhs = -assemble_residual(residual, constraints, **options)
-    return AssembledSystem(matrix, rhs, constraints.homogeneous())
+    return AssembledSystem._from_space(matrix, rhs, constraints.homogeneous(), space)

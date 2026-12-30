@@ -13,15 +13,18 @@ from ..dimensions import _check_dimensions
 
 
 @dataclass(frozen=True)
-class _QElement(ufl.AbstractFiniteElement):
+class _LagrangeElement(ufl.AbstractFiniteElement):
     """Describe the symbolic element while deal.II owns the basis and DoF ordering."""
 
     degree: int
+    _cell: ufl.Cell
     shape: tuple[int, ...] = ()
-
-    cell = ufl.quadrilateral
     sobolev_space = ufl.H1
     pullback = ufl.identity_pullback
+
+    @property
+    def cell(self):
+        return self._cell
 
     @property
     def embedded_subdegree(self):
@@ -37,7 +40,7 @@ class _QElement(ufl.AbstractFiniteElement):
 
     @property
     def sub_elements(self):
-        return (_QElement(self.degree),) * self.shape[0] if self.shape else ()
+        return (_LagrangeElement(self.degree, self.cell),) * self.shape[0] if self.shape else ()
 
     def __str__(self):
         return repr(self)
@@ -80,10 +83,8 @@ class Triangulation:
         """Return the symbolic domain of this populated triangulation."""
         with self._domain_lock:
             if self._domain is None:
-                cell = self._handle.reference_cell()
-                if cell != "quadrilateral":
-                    raise ValueError(f"Unsupported triangulation reference cell {cell!r}")
-                self._domain = _Domain(self, _QElement(1, (self.spacedim,)))
+                cell = ufl.Cell(self._handle.reference_cell())
+                self._domain = _Domain(self, _LagrangeElement(1, cell, (self.spacedim,)))
             return self._domain
 
     def get_default_mapping(self):
@@ -185,6 +186,17 @@ class DoFHandler:
         return self._handle.n_dofs()
 
 
+def _scalar_element(cell, family, degree):
+    expected = "P" if cell == ufl.triangle else "Q"
+    if family not in (expected, "Lagrange"):
+        raise ValueError(f"Unsupported {cell} finite element family {family!r} for this reference cell")
+    if isinstance(degree, bool) or not isinstance(degree, Integral) or degree not in (1, 2):
+        raise ValueError("Expected a Lagrange element of degree 1 or 2")
+    native = _native()
+    constructor = native.FE_SimplexP if cell == ufl.triangle else native.FE_Q
+    return constructor(int(degree))
+
+
 class FunctionSpace(ufl.FunctionSpace):
     """Use a native element and distributed DoF handler directly in UFL.
 
@@ -200,10 +212,9 @@ class FunctionSpace(ufl.FunctionSpace):
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         domain = triangulation.ufl_domain()
+        cell = domain.ufl_cell()
         if isinstance(element, str):
-            if element not in ("Q", "Lagrange"):
-                raise ValueError(f"Unsupported quadrilateral finite element family {element!r}")
-            element = _native().FE_Q(degree_or_handler)
+            element = _scalar_element(cell, element, degree_or_handler)
             handler = DoFHandler(triangulation)
             handler.distribute_dofs(element)
         else:
@@ -216,7 +227,9 @@ class FunctionSpace(ufl.FunctionSpace):
         if handler.finite_element is not element:
             raise ValueError("The DoF handler was not distributed with the supplied finite element")
         if element.degree not in (1, 2) or element.n_components not in (1, 2):
-            raise ValueError("Expected a Q1 or Q2 element with one or two components")
+            raise ValueError("Expected a degree 1 or 2 element with one or two components")
+        if cell == ufl.triangle and element.n_components != 1:
+            raise NotImplementedError("Triangle spaces currently support scalar elements")
 
         self._triangulation = triangulation
         self._finite_element = element
@@ -225,7 +238,7 @@ class FunctionSpace(ufl.FunctionSpace):
         self._layout_generation = handler.layout_generation
         self._n_dofs = handler.n_dofs()
         shape = (element.n_components,) if vector or element.n_components > 1 else ()
-        super().__init__(domain, _QElement(element.degree, shape))
+        super().__init__(domain, _LagrangeElement(element.degree, cell, shape))
 
     @property
     def triangulation(self):
@@ -269,11 +282,10 @@ def VectorFunctionSpace(triangulation, family, degree, *, components=None):
         raise NotImplementedError(
             f"VectorFunctionSpace with {components} components is unavailable for dimensions {pair}"
         )
-    triangulation.ufl_domain()
-    if family not in ("Q", "Lagrange"):
-        raise ValueError(f"Unsupported quadrilateral finite element family {family!r}")
-    native = _native()
-    element = native.FESystem(native.FE_Q(degree), components)
+    cell = triangulation.ufl_domain().ufl_cell()
+    if cell == ufl.triangle:
+        raise NotImplementedError("Triangle spaces currently support scalar elements")
+    element = _native().FESystem(_scalar_element(cell, family, degree), components)
     handler = DoFHandler(triangulation)
     handler.distribute_dofs(element)
     space = FunctionSpace.__new__(FunctionSpace)

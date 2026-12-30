@@ -53,6 +53,7 @@ NB_MODULE(_native, module)
       return dealii::get_default_linear_mapping(mesh.native());
     }, nb::rv_policy::reference)
     .def("validate_mapping", &Mesh::validate_mapping, nb::arg("mapping"))
+    .def("has_affine_cells", &Mesh::has_affine_cells)
     .def("refine_global", &Mesh::refine_global)
     .def("hyper_ball", &Mesh::hyper_ball, nb::arg("center"), nb::arg("radius"))
     .def("prepare_coarsening_and_refinement", &Mesh::prepare_coarsening_and_refinement)
