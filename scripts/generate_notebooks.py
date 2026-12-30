@@ -89,9 +89,16 @@ def convert(entry, source):
                     if not re.fullmatch(r"https://[^\s<>]+", program):
                         raise ValueError(f"{entry['id']}: expected an HTTPS link to the original program")
                     links.append(f"[Original C++ source](<{program}>)")
-                markdown[1:1] = ["", " · ".join(links)]
-                if len(markdown) > 3 and markdown[3]:
-                    markdown.insert(3, "")
+                first_text = next((i for i in range(1, len(markdown)) if markdown[i].strip()), None)
+                authored_links = re.findall(r"\[[^\]]+\]\(<?(https://[^>\s)]+)>?\)",
+                                            markdown[first_text]) if first_text is not None else []
+                if chapter in authored_links and pinned_source in authored_links:
+                    if program and program not in authored_links:
+                        markdown[first_text] += f" · {links[-1]}"
+                else:
+                    markdown[1:1] = ["", " · ".join(links)]
+                    if len(markdown) > 3 and markdown[3]:
+                        markdown.insert(3, "")
             cells.append(nbformat.v4.new_markdown_cell("\n".join(markdown), id=cell_id))
         else:
             if index == 0:

@@ -46,13 +46,12 @@ function verifyCells(notebook, entry) {
   const first = notebook.cells[0]
   requireArtifact(first?.cell_type === 'markdown' && /^# +\S.*\n/.test(first.source),
     'expected the original links under the title in the first Markdown cell')
-  const original = entry.collection === 'tutorial' ? 'Original C++ tutorial' : 'Original Code Gallery entry'
-  const originalLinks = [
-    `[${original}](<${entry.upstream.documentation}>)`,
-    `[Pinned source](<${entry.upstream.source}>)`,
-    ...(entry.upstream.program ? [`[Original C++ source](<${entry.upstream.program}>)`] : []),
-  ].join(' · ')
-  requireArtifact(first.source.split('\n')[2] === originalLinks,
+  const linkLine = first.source.split('\n')[2] ?? ''
+  const links = [...linkLine.matchAll(/\[[^\]]+\]\((?:<(https:\/\/[^>\s]+)>|(https:\/\/[^)<>\s]+))\)/g)]
+  const pinnedTargets = [entry.upstream.documentation, entry.upstream.source,
+    ...(entry.upstream.program ? [entry.upstream.program] : [])]
+  requireArtifact(links.map(([markup]) => markup).join(' · ') === linkLine
+    && isDeepStrictEqual(links.map(([, bracketed, plain]) => bracketed ?? plain), pinnedTargets),
     'first Markdown cell has incorrect original documentation or pinned source links')
 }
 

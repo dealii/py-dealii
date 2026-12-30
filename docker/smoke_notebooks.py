@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from time import monotonic
 
 import nbformat
 
@@ -19,27 +20,32 @@ def rerun(entry, bundle, name):
     files = {file["path"]: (bundle / file["path"]).read_bytes()
              for file in [manifest["source"], *manifest["inputs"]]}
     settings = manifest["execution"]["settings"]
+    started = monotonic()
     private_paths = run_kernel(notebook, files, manifest["source"]["path"], settings)
+    elapsed = monotonic() - started
     clean_outputs(notebook, settings, private_paths)
     outputs, _ = inspect_outputs(notebook, entry, settings)
     assert outputs == manifest["outputs"], f"Output kinds changed during rerun of {name}"
-    print(f"Reran {entry['id']} as UID {os.geteuid()} and verified saved output kinds.")
+    print(f"Reran {entry['id']} as UID {os.geteuid()} in {elapsed:.1f} s and verified saved output kinds.")
 
 
 def main(repository, destination, selected):
     notebooks = verify_downloads(repository, destination)
     print(f"Verified Start links and all stored files and outputs for {len(notebooks)} bundle(s).")
-    chosen = None
+    reruns = []
+    found_selected = False
     for entry, name in notebooks:
         base = bundle_path(entry)
         folder = destination / "downloads" / base
         assert all(os.access(path, os.W_OK) for path in [folder, *folder.rglob("*")]), folder
-        if (base / name).as_posix() == selected:
-            chosen = entry, folder, name
-    if chosen:
-        rerun(*chosen)
-    else:
-        assert not notebooks and not selected, f"Missing representative notebook: {selected}"
+        indexed_path = (base / name).as_posix()
+        if indexed_path == selected:
+            found_selected = True
+        if indexed_path == selected or entry["id"] == "step-6":
+            reruns.append((entry, folder, name))
+    assert found_selected or (not notebooks and not selected), f"Missing representative notebook: {selected}"
+    for candidate in reruns:
+        rerun(*candidate)
 
 
 if __name__ == "__main__":
