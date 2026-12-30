@@ -1,6 +1,7 @@
 """Pointwise analysis for real H¹ forms and expressions in physical coordinates."""
 
 from dataclasses import dataclass
+from itertools import product
 from math import isfinite
 
 import ufl
@@ -10,7 +11,7 @@ from ufl.algorithms.analysis import extract_coefficients, extract_constants
 from ufl.algorithms.check_arities import ArityMismatch
 from ufl.domain import extract_domains
 
-from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot
+from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
 
 
 class FormLoweringError(ValueError):
@@ -380,19 +381,23 @@ def lower_form(form):
 def lower_expression(
     expression: classes.Expr, *, domain: ufl.Mesh | None = None
 ) -> LoweredExpression:
-    """Lower a scalar or vector UFL expression to evaluation at physical points.
+    """Lower a scalar, vector or square matrix UFL expression at physical points.
 
     Supply the mesh explicitly for a domain-free UFL expression, or to check
     that the expression belongs to a particular mesh. Coefficient and constant
     slots refer to the original UFL objects in their respective count order.
+    Square matrix outputs are flattened in row-major order.
     """
     if not isinstance(expression, classes.Expr) or isinstance(expression, classes.BaseForm):
         raise FormLoweringError("Expected a UFL expression without integrals or measures")
     if expression.ufl_free_indices:
         raise FormLoweringError("Free indices are unsupported in a pointwise expression")
     shape = expression.ufl_shape
-    if len(shape) > 1 or (shape and shape[0] <= 0):
-        raise FormLoweringError(f"Expected a scalar or nonempty vector expression, got shape {shape}")
+    if not _is_supported_expression_shape(shape):
+        raise FormLoweringError(
+            f"Expected a scalar, nonempty vector or nonempty square matrix expression, "
+            f"got shape {shape}"
+        )
     if extract_arguments(expression):
         raise FormLoweringError("Pointwise expressions cannot contain trial or test arguments")
     try:
@@ -418,8 +423,11 @@ def lower_expression(
         # Use the same real-mode algebra and derivative preprocessing as
         # compute_form_data, before that routine starts processing integrals.
         normalized = preprocess_form(expression, complex_mode=False)
-        components = (normalized[i] for i in range(shape[0])) if shape else (normalized,)
-        scalar_components = tuple(expand_indices(component) for component in components)
+        # Select every physical component, including those that reduce to zero.
+        scalar_components = tuple(
+            expand_indices(normalized[index] if index else normalized)
+            for index in product(*(range(extent) for extent in shape))
+        )
     except (ValueError, NotImplementedError) as error:
         raise FormLoweringError(f"Could not normalize UFL expression. {error}") from error
 

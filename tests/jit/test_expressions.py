@@ -96,27 +96,31 @@ def test_expression_shape_and_integral_cache_layouts(tmp_path):
     u = ufl.Coefficient(space)
     scalar = lower_expression(u).pointwise
     vector = lower_expression(ufl.as_vector((u,))).pointwise
+    matrix = lower_expression(ufl.as_matrix(((u,),))).pointwise
     integral = lower_form(u * ufl.dx).pointwise
-    assert generate_header(scalar) == generate_header(vector) == generate_header(integral)
+    assert len({generate_header(p) for p in (scalar, vector, matrix, integral)}) == 1
 
     manifests = {}
     paths = {}
-    for name, pointwise in (("scalar", scalar), ("vector", vector), ("integral", integral)):
+    for name, pointwise in (
+        ("scalar", scalar), ("vector", vector), ("matrix", matrix), ("integral", integral),
+    ):
         kernel = _compile(pointwise, tmp_path)
         assert kernel([4.0]) == (4.0,)
         paths[name] = kernel.path
         manifests[name] = json.loads(kernel.manifest_path.read_text())
-    assert len(set(paths.values())) == 3
+    assert len(set(paths.values())) == 4
     for manifest in manifests.values():
         assert manifest["reference_cell"] == "triangle"
         assert manifest["topological_dimension"] == 2
         assert manifest["geometric_dimension"] == 3
         assert manifest["output_count"] == 1
         assert manifest["batch_layout"] == "sample-major"
-    assert manifests["scalar"]["kind"] == manifests["vector"]["kind"] == "expression"
-    assert manifests["scalar"]["version"] == manifests["vector"]["version"] == 4
-    assert manifests["scalar"]["output_shape"] == []
-    assert manifests["vector"]["output_shape"] == [1]
+    for name, shape in (("scalar", []), ("vector", [1]), ("matrix", [1, 1])):
+        assert manifests[name]["kind"] == "expression"
+        assert manifests[name]["version"] == 4
+        assert manifests[name]["output_shape"] == shape
+        assert {"test_slots", "trial_slots", "rank", "integral"}.isdisjoint(manifests[name])
     form_manifest = manifests["integral"]
     assert form_manifest["version"] == 3
     assert form_manifest["integral"] == "cell"
@@ -132,6 +136,160 @@ def test_expression_shape_and_integral_cache_layouts(tmp_path):
     equivalent = lower_expression(ufl.Coefficient(equivalent_space)).pointwise
     assert equivalent == scalar
     assert _compile(equivalent, tmp_path).path == paths["scalar"]
+
+
+def test_matrix_cache_separates_flat_vector_and_preserves_zeros(tmp_path):
+    mesh, _ = _space()
+    matrix = lower_expression(ufl.Identity(2), domain=mesh).pointwise
+    vector = lower_expression(ufl.as_vector((1, 0, 0, 1)), domain=mesh).pointwise
+    assert generate_header(matrix) == generate_header(vector)
+    matrix_kernel, vector_kernel = (_compile(expr, tmp_path) for expr in (matrix, vector))
+    assert matrix_kernel.path != vector_kernel.path
+    assert json.loads(matrix_kernel.manifest_path.read_text())["output_shape"] == [2, 2]
+    assert matrix_kernel([]) == vector_kernel([]) == (1, 0, 0, 1)
+
+    zero = lower_expression(ufl.zero((2, 2)), domain=mesh).pointwise
+    assert zero.output_shape == (2, 2)
+    assert _compile(zero, tmp_path).evaluate_batch([[], []]) == ((0.0,) * 4,) * 2
+
+
+@pytest.mark.parametrize(("cell", "dim"), [("quadrilateral", 2), ("hexahedron", 3)])
+def test_matrix_expression_uses_vector_values_and_physical_gradients(cell, dim, tmp_path):
+    _, space = _space(cell, spacedim=dim, shape=(dim,))
+    u = ufl.Coefficient(space)
+    lowered = lower_expression(ufl.outer(u, u) + ufl.grad(u).T)
+    assert lowered.coefficients == (u,)
+    assert lowered.pointwise.output_shape == (dim, dim)
+    assert set(lowered.pointwise.inputs) == {
+        *(Input("coefficient", 0, Slot("value", (i,))) for i in range(dim)),
+        *(Input("coefficient", 0, Slot("gradient", (i,), j))
+          for i in range(dim) for j in range(dim)),
+    }
+
+    values = np.arange(1, dim + 1, dtype=float)
+    gradient = np.arange(dim**2, dtype=float).reshape(dim, dim)
+    samples = [
+        values[slot.component[0]] if slot.quantity == "value"
+        else gradient[slot.component[0], slot.axis]
+        for slot in (field.slot for field in lowered.pointwise.inputs)
+    ]
+    expected = np.outer(values, values) + gradient.T
+    assert _compile(lowered.pointwise, tmp_path)(samples) == tuple(expected.ravel())
+
+
+def test_finite_strain_matrix_and_scalar_outputs(tmp_path):
+    mesh, space = _space("quadrilateral", shape=(2,))
+    u = ufl.Coefficient(space)
+    mu, lam = ufl.Constant(mesh), ufl.Constant(mesh)
+    F = ufl.Identity(2) + ufl.grad(u)
+    J = ufl.det(F)
+    log_j = ufl.ln(J)
+    P = mu * F + (lam * log_j - mu) * ufl.inv(F).T
+    sigma = ufl.dot(P, F.T) / J
+    energy = mu / 2 * (ufl.inner(F, F) - 2) - mu * log_j + lam / 2 * log_j**2
+    expressions = (F, J, P, sigma, energy)
+    lowered = [lower_expression(expression) for expression in expressions]
+    assert [expr.pointwise.output_shape for expr in lowered] == [(2, 2), (), (2, 2), (2, 2), ()]
+    for expr in lowered:
+        assert expr.coefficients == (u,)
+        assert all(field.slot.quantity == "gradient"
+                   for field in expr.pointwise.inputs if field.source == "coefficient")
+    assert lowered[2].constants == lowered[3].constants == lowered[4].constants == (mu, lam)
+    kernels = [_compile(expr.pointwise, tmp_path) for expr in lowered]
+    mtimes = [kernel.path.stat().st_mtime_ns for kernel in kernels]
+
+    deformations = (
+        np.eye(2),
+        np.array([[1.0, 0.25], [0.0, 1.0]]),
+        np.array([[1.2, 0.25], [0.0, 0.9]]),
+    )
+    unit_perturbations = np.eye(4).reshape(4, 2, 2)
+    step = 1e-6
+
+    for parameters in ((1.7, 2.4), (0.9, 3.2)):
+        shear_modulus, lame_parameter = parameters
+
+        def reference_energy(deformation):
+            log_j = np.log(np.linalg.det(deformation))
+            return (shear_modulus / 2 * (np.sum(deformation**2) - 2)
+                    - shear_modulus * log_j + lame_parameter / 2 * log_j**2)
+
+        expected = []
+        for deformation in deformations:
+            determinant = np.linalg.det(deformation)
+            stress = np.array([
+                (reference_energy(deformation + step * perturbation)
+                 - reference_energy(deformation - step * perturbation)) / (2 * step)
+                for perturbation in unit_perturbations
+            ]).reshape(2, 2)
+            expected.append((
+                deformation.ravel(), [determinant], stress.ravel(),
+                (stress @ deformation.T / determinant).ravel(), [reference_energy(deformation)],
+            ))
+
+        def samples(expr, deformation):
+            gradient = deformation - np.eye(2)
+            return [
+                parameters[field.number] if field.source == "constant"
+                else gradient[field.slot.component[0], field.slot.axis]
+                for field in expr.pointwise.inputs
+            ]
+
+        batches = []
+        for expr, kernel, reference, tolerance in zip(
+            lowered, kernels, zip(*expected), (2e-13, 2e-13, 2e-9, 2e-9, 2e-13),
+        ):
+            rows = [samples(expr, deformation) for deformation in deformations]
+            batch = kernel.evaluate_batch(rows)
+            np.testing.assert_allclose(batch, reference, rtol=tolerance, atol=tolerance)
+            assert batch == tuple(kernel(row) for row in rows)
+            batches.append(batch)
+
+        assert batches[1][-1] == pytest.approx((1.08,), abs=2e-13, rel=2e-13)
+        assert batches[2][0] == batches[3][0] == (0.0,) * 4
+        assert batches[4][0] == (0.0,)
+        assert batches[0][-1][1] == 0.25 and batches[0][-1][2] == 0.0
+        assert batches[2][-1][1] != pytest.approx(batches[2][-1][2])
+        for _, xy, yx, _ in batches[3]:
+            assert xy == pytest.approx(yx, abs=2e-13, rel=2e-13)
+
+    for expr, kernel, mtime in zip(lowered, kernels, mtimes):
+        cached = _compile(expr.pointwise, tmp_path)
+        assert cached.path == kernel.path
+        assert cached.path.stat().st_mtime_ns == mtime
+
+
+def test_checked_matrix_arithmetic_only_in_active_branches_and_lanes(tmp_path):
+    mesh, _ = _space()
+    x = ufl.SpatialCoordinate(mesh)
+    F = ufl.as_matrix(((x[0], 0), (0, 1)))
+    J = ufl.det(F)
+    inverse = ufl.inv(F)
+    determinant_kernel = _compile(lower_expression(J).pointwise, tmp_path)
+    inverse_kernel = _compile(lower_expression(inverse).pointwise, tmp_path)
+    log_kernel = _compile(lower_expression(ufl.ln(J) * ufl.Identity(2)).pointwise, tmp_path)
+    guarded = lower_expression(ufl.conditional(
+        ufl.gt(J, 0), ufl.ln(J) * inverse, ufl.zero((2, 2)),
+    )).pointwise
+    guarded_kernel = _compile(guarded, tmp_path)
+
+    assert determinant_kernel([0.0]) == (0.0,)
+    assert determinant_kernel([-2.0]) == (-2.0,)
+    assert inverse_kernel([-2.0]) == (-0.5, 0.0, 0.0, 1.0)
+    with pytest.raises(FloatingPointError, match="invalid domain"):
+        inverse_kernel([0.0])
+    for nonpositive in (0.0, -2.0):
+        with pytest.raises(FloatingPointError, match="invalid domain"):
+            log_kernel([nonpositive])
+        assert guarded_kernel([nonpositive]) == (0.0,) * 4
+
+    for kernel, invalid in ((inverse_kernel, 0.0), (log_kernel, -2.0)):
+        rows = [[float("nan")], [2.0], [invalid]]
+        assert kernel.evaluate_batch(rows, active=[False, True, False]) == (
+            (0.0,) * 4, kernel([2.0]), (0.0,) * 4,
+        )
+        with pytest.raises(FloatingPointError, match="lane 2"):
+            kernel.evaluate_batch(rows, active=[False, True, True])
 
 
 def test_checked_expression_branches_and_zero_outputs(tmp_path):
@@ -173,6 +331,8 @@ def test_lowering_rejects_unsupported_expressions():
     other, other_space = _space()
     u = ufl.Coefficient(space)
     x = ufl.SpatialCoordinate(mesh)
+    matrix_element = basix.ufl.element("Lagrange", "triangle", 2, shape=(2, 2))
+    matrix_coefficient = ufl.Coefficient(ufl.FunctionSpace(mesh, matrix_element))
     for expression, message in (
         (u * ufl.dx, "without integrals"),
         ((u * ufl.dx).integrals()[0], "without integrals"),
@@ -180,7 +340,10 @@ def test_lowering_rejects_unsupported_expressions():
         (ufl.grad(ufl.TestFunction(space)), "trial or test arguments"),
         (u + ufl.TrialFunction(space), "trial or test arguments"),
         (u + ufl.Coefficient(other_space), "foreign UFL mesh domain"),
-        (ufl.Identity(2), "scalar or nonempty vector"),
+        (ufl.zero((2, 3)), "square matrix expression"),
+        (ufl.zero((2, 2, 2)), "square matrix expression"),
+        (ufl.zero((0, 0)), "square matrix expression"),
+        (matrix_coefficient, "scalar or vector H1 field"),
         (ufl.tan(u), "Unsupported scalar UFL operation Tan"),
         (ufl.CellVolume(mesh), "Unsupported scalar UFL operation CellVolume"),
         (1j * u, "complex value"),
@@ -200,8 +363,10 @@ def test_codegen_checks_expression_layout_and_every_branch():
     _, space = _space()
     expression = lower_expression(ufl.Coefficient(space)).pointwise
     for invalid, message in (
-        (replace(expression, output_shape=(1, 1)), "Unsupported .* output shape"),
-        (replace(expression, output_shape=(2,)), "Output count"),
+        (replace(expression, output_shape=(2, 3)), "Unsupported .* output shape"),
+        (replace(expression, output_shape=(2, 2, 2)), "Unsupported .* output shape"),
+        (replace(expression, output_shape=(0, 0)), "Unsupported .* output shape"),
+        (replace(expression, output_shape=(2, 2)), "Output count"),
         (replace(expression, outputs=(Expr("input", value=1),)), "Invalid input index"),
         (replace(expression, outputs=(Expr("conditional", (
             Expr("gt", (Expr("input", value=0), Expr("literal", value=0.0))),
