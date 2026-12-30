@@ -1076,6 +1076,93 @@ execution belong to the [proposed adaptive contract](../adaptive-contract.md)
 and [project plan](../plan.md). The [standalone compiler](ufl.md) has its own,
 separate element and form coverage.
 
+## Convergence tables
+
+A `ConvergenceTable` owns its data and is available on the module and every
+dimension context. The same column selection and order apply to text, TeX,
+notebook display and DataFrame export.
+
+```python
+d.ConvergenceTable()
+d.ConvergenceTable.add_value(self, key, value)
+d.ConvergenceTable.add_row(self, **values)
+d.ConvergenceTable.evaluate_convergence_rates(self, key, mode)
+d.ConvergenceTable.set_column_order(self, keys)
+d.ConvergenceTable.add_column_to_supercolumn(self, key, superkey)
+d.ConvergenceTable.set_precision(self, key, digits)
+d.ConvergenceTable.set_scientific(self, key, enabled=True)
+d.ConvergenceTable.set_tex_caption(self, key, caption)
+d.ConvergenceTable.set_tex_supercaption(self, superkey, caption)
+d.ConvergenceTable.set_tex_table_caption(self, caption)
+d.ConvergenceTable.set_tex_table_label(self, label)
+d.ConvergenceTable.set_tex_format(self, key, format="c")
+d.ConvergenceTable.write_text(self, path=None)
+d.ConvergenceTable.write_tex(self, path, with_header=True)
+d.ConvergenceTable.to_pandas(self)
+```
+
+`add_row` validates every entry before appending. The first call establishes or
+fixes the schema, and later calls provide the same columns in any keyword
+order. Use `add_value` to fill a row one column at a time. With this method
+alone, new columns can be introduced while filling the first row. Finish each
+row before adding another entry to the same column, using `add_row`, evaluating
+rates, or exporting. Invalid or incomplete rows raise a Python exception.
+Values are finite real numbers, strings or integers in the native range
+(`int` for negative integers, `uint64_t` for nonnegative integers).
+Scientific formatting and rate calculation require numeric columns.
+
+`reduction_rate` is the preceding value divided by the current value.
+`reduction_rate_log2` (also `"log2"`) is the base-2 logarithm of the absolute
+ratio. For an error proportional to $h^p$, halving $h$ gives order $p$.
+The first rate and any non-finite result are shown as `nan` and exported as
+floating-point NaN. A zero denominator therefore gives a missing rate, and
+a zero numerator gives a missing log rate. Each mode adds its own column
+alongside its source. Rates include subsequently appended rows, and requesting
+the same rate again reuses its column. Group each rate source under its own
+name, as deal.II does automatically. Other columns can be grouped under custom
+headings. Use a group name in the column order to display all its members.
+
+`write_text()` returns the formatted text. Both writers accept filesystem
+paths and raise `OSError` on file errors. TeX captions are passed to deal.II as
+TeX, and column alignment accepts `"l"`, `"c"`, or `"r"`. `display(table)`
+provides an escaped HTML table with plain text available in Jupyter. Call
+`to_pandas()` after installing the optional dependency with `pip install pandas`.
+The returned DataFrame owns its data. It expands groups to distinct column keys
+such as `L2` and `L2...red.rate.log2`, and uses values before display rounding.
+
+```python
+import dealii as d
+
+table = d.ConvergenceTable()
+for cycle, error in enumerate([1., 0.25, 0.0625]):
+    table.add_row(cycle=cycle, cells=4**cycle, L2=error)
+table.evaluate_convergence_rates("L2", "log2")
+table.set_tex_caption("L2", r"$L^2$")
+table.set_tex_supercaption("L2", r"$L^2$ error and order")
+table.write_tex("convergence.tex", with_header=False)
+print(table.write_text())
+```
+
+The [convergence table example](../../examples/convergence_table/convergence_table.py)
+and its [executed notebook](../../examples/convergence_table/convergence_table.ipynb)
+show the uniform and adaptive cases separately. The uniform result is available
+here as a static table.
+
+| Cycle | Cells | L2 error | L2 log₂ rate | H1 error | H1 log₂ rate |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1 | 1.000e+00 | undefined | 1 | undefined |
+| 1 | 4 | 2.500e-01 | 2.00 | 0.500 | 1.00 |
+| 2 | 16 | 6.250e-02 | 2.00 | 0.250 | 1.00 |
+
+The adaptive example records cell counts and errors. Its mesh sizes do not
+halve uniformly, so it leaves the rate columns out.
+
+| Cells | L2 error | H1 error |
+| ---: | ---: | ---: |
+| 4 | 0.8000 | 0.9000 |
+| 7 | 0.5000 | 0.7000 |
+| 10 | 0.3200 | 0.5800 |
+
 ## Spherical boundary refinement
 
 ```text wrap

@@ -1,6 +1,7 @@
 #include "assembly/evaluation_error.h"
 #include "discretization/data_out.h"
 #include "discretization/sparsity_patterns.h"
+#include "output/convergence_table.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -22,6 +23,8 @@ NB_MODULE(_native, module)
 {
   nb::exception<py_dealii::assembly::PointwiseEvaluationError>(
     module, "KernelDomainError", PyExc_RuntimeError);
+
+  py_dealii::register_convergence_table(module);
 
   std::map<std::pair<int, int>, std::string> modules;
   const auto add_pair = [&](const int dim, const int spacedim, auto register_types) {

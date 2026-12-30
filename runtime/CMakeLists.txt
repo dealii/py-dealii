@@ -29,6 +29,7 @@ nanobind_add_module(_native
   cpp/discretization/fe_values_bindings.cc
   cpp/discretization/grid_out.cc
   cpp/discretization/solution_transfer.cc
+  cpp/output/convergence_table.cc
   cpp/pairs/module.cc
   cpp/discretization/cell_data.cc
   cpp/discretization/cell_data_bindings.cc
