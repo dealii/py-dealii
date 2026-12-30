@@ -28,6 +28,7 @@ namespace py_dealii::assembly
                        const bool geometry_only)
       : layout(std::move(layout))
       , mapping(std::move(mapping))
+      , element(this->layout->finite_element())
       , forms(std::move(forms))
       , generation(this->layout->layout_generation())
       , geometry_only(geometry_only)
@@ -44,8 +45,9 @@ namespace py_dealii::assembly
           flags |= KernelEvaluation<2, 2, KernelForm>::update_flags(*form);
           evaluators.emplace_back(*form, dofs, quadrature.size());
         }
+      // The DoF handler can replace the element in its native FE collection.
       values = std::make_unique<dealii::FEValues<2>>(
-        *this->mapping, dofs.get_fe(), quadrature, flags);
+        *this->mapping, *element, quadrature, flags);
     }
 
     nanobind::list
@@ -111,6 +113,7 @@ namespace py_dealii::assembly
 
     std::shared_ptr<DofLayout> layout;
     std::shared_ptr<const Mapping> mapping;
+    std::shared_ptr<const DofLayout::Element> element;
     Forms forms;
     std::uint64_t generation;
     bool geometry_only;

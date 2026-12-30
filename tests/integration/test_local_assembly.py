@@ -197,7 +197,7 @@ def test_local_input_failures_and_point_context(tmp_path):
     scalar.assign(2.)
     assert np.all(np.isfinite(pair.assemble(cell)[1]))
 
-    V.dof_handler.distribute_dofs(V.finite_element)
+    V.dof_handler.distribute_dofs(d.FE_Q(2))
     with pytest.raises(ValueError, match="stale"):
         pair.assemble(cell)
     with pytest.raises(ValueError, match="stale"):
