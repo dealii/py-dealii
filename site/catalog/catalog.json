@@ -143,7 +143,23 @@
       ],
       "status": "planned",
       "python": null,
-      "inputs": [],
+      "inputs": [
+        {
+          "path": "examples/step5/circle-grid.inp",
+          "target": "circle-grid.inp",
+          "attribution": "The deal.II authors, deal.II v9.8.0 commit 02c5025ef5e042381dbd5772a73691520a4b1aea (LGPL-2.1-or-later)"
+        },
+        {
+          "path": "examples/step5/README.md",
+          "target": "README.circle-grid.md",
+          "attribution": "Mesh provenance and SHA-256"
+        },
+        {
+          "path": "examples/step5/LICENSE.circle-grid.txt",
+          "target": "LICENSE.circle-grid.txt",
+          "attribution": "GNU Lesser General Public License version 2.1"
+        }
+      ],
       "run_profile": null,
       "expected_outputs": [],
       "page": null,
