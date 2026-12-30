@@ -1,0 +1,3924 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "collection": "tutorial",
+      "id": "step-1",
+      "title": "Square and annulus meshes",
+      "slug": "step-1",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_1.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-1",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-2",
+      "title": "DoF numbering and sparsity",
+      "slug": "step-2",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_2.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-2",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-1"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-3",
+      "title": "Poisson from cell integrals",
+      "slug": "step-3",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_3.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-3",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-2"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-4",
+      "title": "Dimension-independent boundary data",
+      "slug": "step-4",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_4.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-4",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-3"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-5",
+      "title": "Imported grids and discontinuous diffusion",
+      "slug": "step-5",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_5.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-5",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-6",
+      "title": "Adaptive Poisson on a disk",
+      "slug": "step-6",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_6.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-5"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-7",
+      "title": "Helmholtz with mixed boundary data",
+      "slug": "step-7",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_7.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-7",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-8",
+      "title": "Vector elasticity",
+      "slug": "step-8",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_8.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-8",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-9",
+      "title": "Threaded advection assembly",
+      "slug": "step-9",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_9.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-9",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-10",
+      "title": "Curved mappings",
+      "slug": "step-10",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_10.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-10",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-7"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-11",
+      "title": "Pure Neumann problems",
+      "slug": "step-11",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_11.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-11",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-10"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-12",
+      "title": "Upwind DG transport",
+      "slug": "step-12",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_12.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-12",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-7"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-13",
+      "title": "Modular finite element programs",
+      "slug": "step-13",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_13.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-13",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-14",
+      "title": "Goal-oriented refinement",
+      "slug": "step-14",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_14.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-14",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-13"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-15",
+      "title": "Newton for a nonlinear elliptic problem",
+      "slug": "step-15",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_15.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-15",
+        "authors": [
+          "Sven Wetterauer"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-16",
+      "title": "Multigrid on locally refined meshes",
+      "slug": "step-16",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_16.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-16",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-17",
+      "title": "MPI elasticity with PETSc",
+      "slug": "step-17",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_17.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-17",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-8"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-18",
+      "title": "Quasistatic elasticity",
+      "slug": "step-18",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_18.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-18",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-17"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-19",
+      "title": "Particle and field coupling",
+      "slug": "step-19",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_19.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-19",
+        "authors": [
+          "Wolfgang Bangerth",
+          "Rene Gassmoeller",
+          "Peter Munch"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-20",
+      "title": "Mixed Laplace formulation",
+      "slug": "step-20",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_20.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-20",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-21",
+      "title": "Two-phase porous flow",
+      "slug": "step-21",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_21.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-21",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-20"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-22",
+      "title": "Adaptive Stokes",
+      "slug": "step-22",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_22.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-22",
+        "authors": [
+          "Martin Kronbichler",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6",
+        "step-21"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-23",
+      "title": "Wave propagation",
+      "slug": "step-23",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_23.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-23",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-24",
+      "title": "Absorbing wave boundaries",
+      "slug": "step-24",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_24.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-24",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-23"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-25",
+      "title": "Sine-Gordon dynamics",
+      "slug": "step-25",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_25.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-25",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-24"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-26",
+      "title": "Heat flow with mesh changes",
+      "slug": "step-26",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_26.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-26",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-27",
+      "title": "hp refinement",
+      "slug": "step-27",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_27.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-27",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-28",
+      "title": "Neutron transport on multiple meshes",
+      "slug": "step-28",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_28.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-28",
+        "authors": [
+          "Yaqi Wang",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-29",
+      "title": "Complex Helmholtz",
+      "slug": "step-29",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_29.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-29",
+        "authors": [
+          "Moritz Allmaras"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-30",
+      "title": "Anisotropic DG refinement",
+      "slug": "step-30",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_30.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-30",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-12"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-31",
+      "title": "Thermal convection",
+      "slug": "step-31",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_31.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-31",
+        "authors": [
+          "Martin Kronbichler",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-22"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-32",
+      "title": "Distributed mantle convection",
+      "slug": "step-32",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_32.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-32",
+        "authors": [
+          "Martin Kronbichler",
+          "Wolfgang Bangerth",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-31",
+        "step-55"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-33",
+      "title": "Compressible Euler flow",
+      "slug": "step-33",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_33.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-33",
+        "authors": [
+          "David Neckels"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-12",
+        "step-71"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-34",
+      "title": "Potential flow by boundary elements",
+      "slug": "step-34",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_34.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-34",
+        "authors": [
+          "Luca Heltai"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.495473"
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-35",
+      "title": "Navier–Stokes projection",
+      "slug": "step-35",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_35.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-35",
+        "authors": [
+          "Abner Salgado"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-22"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-36",
+      "title": "Schrödinger eigenpairs",
+      "slug": "step-36",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_36.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-36",
+        "authors": [
+          "Toby D. Young",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-37",
+      "title": "Matrix-free Laplace with multigrid",
+      "slug": "step-37",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_37.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-37",
+        "authors": [
+          "Katharina Kormann",
+          "Martin Kronbichler"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-16",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-38",
+      "title": "Laplace–Beltrami on a fitted surface",
+      "slug": "step-38",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_38.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-38",
+        "authors": [
+          "Andrea Bonito",
+          "M. Sebastian Pauletti",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-34"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-39",
+      "title": "Interior penalty and multigrid",
+      "slug": "step-39",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_39.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-39",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-12"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-40",
+      "title": "Distributed adaptive Laplace",
+      "slug": "step-40",
+      "topic": "Getting started",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_40.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-40",
+        "authors": [
+          "Timo Heister",
+          "Martin Kronbichler",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-41",
+      "title": "Obstacle constraints",
+      "slug": "step-41",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_41.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-41",
+        "authors": [
+          "Jörg Frohne"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-15"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-42",
+      "title": "Elastoplastic contact",
+      "slug": "step-42",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_42.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-42",
+        "authors": [
+          "Jörg Frohne",
+          "Timo Heister",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-41",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-43",
+      "title": "Adaptive two-phase flow",
+      "slug": "step-43",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_43.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-43",
+        "authors": [
+          "Chih-Che Chueh",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-31"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-44",
+      "title": "Finite-strain elasticity",
+      "slug": "step-44",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_44.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-44",
+        "authors": [
+          "Jean-Paul Pelteret",
+          "Andrew McBride"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.439772"
+      },
+      "prerequisites": [
+        "step-18"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-45",
+      "title": "Periodic faces",
+      "slug": "step-45",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_45.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-45",
+        "authors": [
+          "Daniel Arndt",
+          "Matthias Maier"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-46",
+      "title": "Fluid and solid subdomains",
+      "slug": "step-46",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_46.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-46",
+        "authors": [
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-8",
+        "step-22",
+        "step-27"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-47",
+      "title": "Biharmonic equation",
+      "slug": "step-47",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_47.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-47",
+        "authors": [
+          "Natasha Sharma",
+          "Guido Kanschat",
+          "Timo Heister",
+          "Wolfgang Bangerth",
+          "Zhuoran Wang"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-12"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-48",
+      "title": "Distributed wave operators",
+      "slug": "step-48",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_48.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-48",
+        "authors": [
+          "Katharina Kormann",
+          "Martin Kronbichler"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-25",
+        "step-37"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-49",
+      "title": "Mesh construction and transformations",
+      "slug": "step-49",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_49.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-49",
+        "authors": [
+          "Timo Heister",
+          "Yuhan Zhou",
+          "Wolfgang Bangerth",
+          "David Wells",
+          "Sean Ingimarson"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-1"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-50",
+      "title": "Distributed adaptive multigrid",
+      "slug": "step-50",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_50.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-50",
+        "authors": [
+          "Thomas C. Clevenger",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.4004166"
+      },
+      "prerequisites": [
+        "step-37"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-51",
+      "title": "Hybridizable DG",
+      "slug": "step-51",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_51.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-51",
+        "authors": [
+          "Martin Kronbichler",
+          "Scott Miller"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-7",
+        "step-9"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-53",
+      "title": "Deformed domains and manifolds",
+      "slug": "step-53",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_53.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-53",
+        "authors": [
+          "Wolfgang Bangerth",
+          "Luca Heltai"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "data_credit": "D. Sarah Stamps provided the data for the original tutorial."
+      },
+      "prerequisites": [
+        "step-49"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-54",
+      "title": "CAD boundaries",
+      "slug": "step-54",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_54.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-54",
+        "authors": [
+          "Andrea Mola",
+          "Luca Heltai"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.546220"
+      },
+      "prerequisites": [
+        "step-53"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-55",
+      "title": "Distributed Stokes",
+      "slug": "step-55",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_55.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-55",
+        "authors": [
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-40",
+        "step-22"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-56",
+      "title": "Multigrid for Stokes blocks",
+      "slug": "step-56",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_56.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-56",
+        "authors": [
+          "Ryan Grove",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.400995"
+      },
+      "prerequisites": [
+        "step-16",
+        "step-22"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-57",
+      "title": "Steady Navier–Stokes with Newton",
+      "slug": "step-57",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_57.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-57",
+        "authors": [
+          "Liang Zhao",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.484156"
+      },
+      "prerequisites": [
+        "step-15",
+        "step-22"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-58",
+      "title": "Nonlinear Schrödinger evolution",
+      "slug": "step-58",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_58.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-58",
+        "authors": [
+          "Wolfgang Bangerth",
+          "Yong-Yong Cai"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-26",
+        "step-29"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-59",
+      "title": "Matrix-free DG",
+      "slug": "step-59",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_59.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-59",
+        "authors": [
+          "Katharina Kormann",
+          "Martin Kronbichler"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-37"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-60",
+      "title": "Distributed Lagrange multipliers",
+      "slug": "step-60",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_60.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-60",
+        "authors": [
+          "Luca Heltai",
+          "Giovanni Alzetta"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.1243280"
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-61",
+      "title": "Weak Galerkin discretization",
+      "slug": "step-61",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_61.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-61",
+        "authors": [
+          "Zhuoran Wang"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-51"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-62",
+      "title": "Phononic crystals",
+      "slug": "step-62",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_62.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-62",
+        "authors": [
+          "Daniel Garcia-Sanchez"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-8",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-63",
+      "title": "Block smoothers",
+      "slug": "step-63",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_63.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-63",
+        "authors": [
+          "Thomas C. Clevenger",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.3382899"
+      },
+      "prerequisites": [
+        "step-16"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-64",
+      "title": "Portable matrix-free operators",
+      "slug": "step-64",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_64.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-64",
+        "authors": [
+          "Bruno Turcksin",
+          "Daniel Arndt"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-7",
+        "step-37"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-65",
+      "title": "Expensive manifold evaluation",
+      "slug": "step-65",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_65.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-65",
+        "authors": [
+          "Martin Kronbichler"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-49"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-66",
+      "title": "Nonlinear matrix-free multigrid",
+      "slug": "step-66",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_66.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-66",
+        "authors": [
+          "Fabian Castelli"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-15",
+        "step-37"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-67",
+      "title": "Matrix-free Euler evolution",
+      "slug": "step-67",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_67.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-67",
+        "authors": [
+          "Martin Kronbichler"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-33",
+        "step-48",
+        "step-59"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-68",
+      "title": "Distributed particle tracking",
+      "slug": "step-68",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_68.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-68",
+        "authors": [
+          "Bruno Blais",
+          "Toni El Geitani Nehme",
+          "Rene Gassmöller",
+          "Peter Munch"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-19",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-69",
+      "title": "Invariant-domain Euler discretization",
+      "slug": "step-69",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_69.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-69",
+        "authors": [
+          "Matthias Maier",
+          "Ignacio Tomas"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.3698223"
+      },
+      "prerequisites": [
+        "step-33",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-70",
+      "title": "Penalty fluid–structure coupling",
+      "slug": "step-70",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_70.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-70",
+        "authors": [
+          "Luca Heltai",
+          "Bruno Blais",
+          "Rene Gassmöller"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.3829064"
+      },
+      "prerequisites": [
+        "step-19",
+        "step-60"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-71",
+      "title": "Differentiating constitutive models",
+      "slug": "step-71",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_71.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-71",
+        "authors": [
+          "Jean-Paul Pelteret"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-72",
+      "title": "Automatic linearization",
+      "slug": "step-72",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_72.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-72",
+        "authors": [
+          "Jean-Paul Pelteret",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-71",
+        "step-15"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-74",
+      "title": "Symmetric interior penalty",
+      "slug": "step-74",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_74.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-74",
+        "authors": [
+          "Jiaqi Zhang",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.5812174"
+      },
+      "prerequisites": [
+        "step-12"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-75",
+      "title": "Hybrid hp multigrid",
+      "slug": "step-75",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_75.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-75",
+        "authors": [
+          "Marc Fehling",
+          "Peter Munch",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.6423570"
+      },
+      "prerequisites": [
+        "step-27",
+        "step-37"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-76",
+      "title": "Alternative Euler kernels",
+      "slug": "step-76",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_76.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-76",
+        "authors": [
+          "Martin Kronbichler",
+          "Peter Munch",
+          "David Schneider"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-67"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-77",
+      "title": "KINSOL nonlinear solves",
+      "slug": "step-77",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_77.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-77",
+        "authors": [
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-15"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-78",
+      "title": "Black–Scholes evolution",
+      "slug": "step-78",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_78.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-78",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-26"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-79",
+      "title": "Topology optimization",
+      "slug": "step-79",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_79.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-79",
+        "authors": [
+          "the deal.II authors"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-8",
+        "step-15"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-81",
+      "title": "Time-harmonic Maxwell interfaces",
+      "slug": "step-81",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_81.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-81",
+        "authors": [
+          "Manaswinee Bezbaruah",
+          "Matthias Maier"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-6",
+        "step-8"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-82",
+      "title": "Local DG for the bi-Laplacian",
+      "slug": "step-82",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_82.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-82",
+        "authors": [
+          "Andrea Bonito",
+          "Diane Guignard"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.5598180"
+      },
+      "prerequisites": [
+        "step-47"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-83",
+      "title": "Checkpoint and restart",
+      "slug": "step-83",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_83.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-83",
+        "authors": [
+          "Pasquale Africa",
+          "Wolfgang Bangerth",
+          "Bruno Blais"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-19"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-85",
+      "title": "Unfitted Poisson",
+      "slug": "step-85",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_85.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-85",
+        "authors": [
+          "Simon Sticko"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-12"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-86",
+      "title": "Parallel heat integrators",
+      "slug": "step-86",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_86.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-86",
+        "authors": [
+          "Wolfgang Bangerth",
+          "Stefano Zampini",
+          "Luca Heltai"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-26",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-87",
+      "title": "Distributed point evaluation",
+      "slug": "step-87",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_87.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-87",
+        "authors": [
+          "Magdalena Schreter-Fleischhacker",
+          "Peter Munch"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.8411345"
+      },
+      "prerequisites": [
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-89",
+      "title": "Acoustics on nonmatching meshes",
+      "slug": "step-89",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_89.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-89",
+        "authors": [
+          "Johannes Heinz",
+          "Maximilian Bergbauer",
+          "Marco Feder",
+          "Peter Munch"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [],
+        "requirements": [],
+        "citation": "https://doi.org/10.5281/zenodo.10033975"
+      },
+      "prerequisites": [
+        "step-67",
+        "step-87"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-90",
+      "title": "Trace FEM on implicit surfaces",
+      "slug": "step-90",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_90.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-90",
+        "authors": [
+          "Vladimir Yushutin",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-85"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-93",
+      "title": "Optimal control with nonlocal DoFs",
+      "slug": "step-93",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_93.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-93",
+        "authors": [
+          "Sam Scheuerman",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-4",
+        "step-8"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-95",
+      "title": "Matrix-free cut cells",
+      "slug": "step-95",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_95.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-95",
+        "authors": [
+          "Maximilian Bergbauer"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-37",
+        "step-85"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-97",
+      "title": "Magnetic vector potentials",
+      "slug": "step-97",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_97.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-97",
+        "authors": [
+          "Siarhei Uzunbajakau"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-9"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-98",
+      "title": "Two-dimensional magnetostatics",
+      "slug": "step-98",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_98.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-98",
+        "authors": [
+          "Siarhei Uzunbajakau"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-97"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-100",
+      "title": "Discontinuous Petrov–Galerkin",
+      "slug": "step-100",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_100.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-100",
+        "authors": [
+          "Oreste Marquis",
+          "Bruno Blais",
+          "Matthias Maier"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-7",
+        "step-51"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "tutorial",
+      "id": "step-104",
+      "title": "GPU Stokes operators",
+      "slug": "step-104",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "v9.8.0",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_104.html",
+        "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-104",
+        "authors": [
+          "Quang Hoang",
+          "Timo Heister"
+        ],
+        "license": "https://github.com/dealii/dealii/blob/v9.8.0/LICENSE.md",
+        "licenses": [
+          "Apache-2.0 WITH LLVM-exception OR LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-22",
+        "step-64"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "advection_reaction_estimator",
+      "title": "Adaptive advection-reaction",
+      "slug": "advection-reaction-estimator",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_advection_reaction_estimator.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/advection_reaction_estimator",
+        "authors": [
+          "Marco Feder"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-12",
+        "step-74"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "agglomeration_poisson",
+      "title": "An agglomeration-based solver for the Poisson problem",
+      "slug": "agglomeration-poisson",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_agglomeration_poisson.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/agglomeration_poisson",
+        "authors": [
+          "Marco Feder",
+          "Pasquale Claudio Africa",
+          "Xinping Gui",
+          "Andrea Cangiani"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-12",
+        "step-74"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "ALE_Finite_Strain_Plasticity",
+      "title": "An ALE approach for large-deformation thermoplasticity",
+      "slug": "ale-finite-strain-plasticity",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_ALE_Finite_Strain_Plasticity.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/ALE_Finite_Strain_Plasticity",
+        "authors": [
+          "Maien Hamed"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [],
+        "requirements": [
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_P4EST",
+          "DEAL_II_WITH_TRILINOS"
+        ]
+      },
+      "prerequisites": [
+        "step-42"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "cdr",
+      "title": "Convection Diffusion Reaction",
+      "slug": "cdr",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_cdr.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/cdr",
+        "authors": [
+          "David R. Wells"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_CXX11",
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_TRILINOS",
+          "DEAL_II_WITH_ZLIB"
+        ]
+      },
+      "prerequisites": [
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "CeresFE",
+      "title": "Viscoelastoplastic topography evolution",
+      "slug": "ceresfe",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_CeresFE.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/CeresFE",
+        "authors": [
+          "Roger Fu",
+          "Anton Ermakov"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "Apache-2.0 WITH LLVM-exception OR LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_UMFPACK"
+        ]
+      },
+      "prerequisites": [
+        "step-22"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "coupled_laplace_problem",
+      "title": "Laplace equation coupled to an external simulation program",
+      "slug": "coupled-laplace-problem",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_coupled_laplace_problem.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/coupled_laplace_problem",
+        "authors": [
+          "David Schneider",
+          "Benjamin Uekermann"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "preCICE"
+        ]
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Crystal_Growth_Phase_Field_Model",
+      "title": "Crystal growth problem using phase field modeling",
+      "slug": "crystal-growth-phase-field-model",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Crystal_Growth_Phase_Field_Model.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Crystal_Growth_Phase_Field_Model",
+        "authors": [
+          "Umair Hussain"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "Apache-2.0 WITH LLVM-exception OR LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_CXX11",
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_PETSC",
+          "DEAL_II_WITH_UMFPACK",
+          "DEAL_II_WITH_ZLIB",
+          "DEAL_II_WITH_OPENCASCADE",
+          "DEAL_II_WITH_MUPARSER",
+          "DEAL_II_WITH_METIS",
+          "DEAL_II_WITH_LAPACK",
+          "DEAL_II_WITH_KOKKOS",
+          "DEAL_II_WITH_HDF5",
+          "DEAL_II_WITH_BOOST"
+        ]
+      },
+      "prerequisites": [
+        "step-15",
+        "step-17",
+        "step-23"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Distributed_LDG_Method",
+      "title": "Distributed LDG Method",
+      "slug": "distributed-ldg-method",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Distributed_LDG_Method.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Distributed_LDG_Method",
+        "authors": [
+          "Michael Harmon"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_TRILINOS"
+        ]
+      },
+      "prerequisites": [
+        "step-12",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Distributed_Moving_Laser_Heating",
+      "title": "Distributed moving laser heating",
+      "slug": "distributed-moving-laser-heating",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Distributed_Moving_Laser_Heating.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Distributed_Moving_Laser_Heating",
+        "authors": [
+          "Hongfeng Ma",
+          "Tatiana E. Itina"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_TRILINOS"
+        ]
+      },
+      "prerequisites": [
+        "step-26",
+        "step-31",
+        "step-32",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "ElastoplasticTorsion",
+      "title": "Elastoplastic Torsion",
+      "slug": "elastoplastictorsion",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_ElastoplasticTorsion.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/ElastoplasticTorsion",
+        "authors": [
+          "Salvador Flores"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-15",
+        "step-29"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "goal_oriented_elastoplasticity",
+      "title": "Goal-oriented mesh adaptivity in elastoplasticity problems",
+      "slug": "goal-oriented-elastoplasticity",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_goal_oriented_elastoplasticity.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/goal_oriented_elastoplasticity",
+        "authors": [
+          "Seyed Shahram Ghorashi"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-14",
+        "step-42"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Heat_Eqn_Parallel",
+      "title": "Parallel implementation of heat equation",
+      "slug": "heat-eqn-parallel",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Heat_Eqn_Parallel.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Heat_Eqn_Parallel",
+        "authors": [
+          "Wasim Niyaz Munshi",
+          "Chandrasekhar Annavarapu",
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_TRILINOS",
+          "DEAL_II_WITH_PETSC",
+          "DEAL_II_WITH_P4EST",
+          "DEAL_II_WITH_MPI"
+        ]
+      },
+      "prerequisites": [
+        "step-26",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "information_based_mesh_refinement",
+      "title": "Information density-based mesh refinement",
+      "slug": "information-based-mesh-refinement",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_information_based_mesh_refinement.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/information_based_mesh_refinement",
+        "authors": [
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "UMFPACK"
+        ]
+      },
+      "prerequisites": [
+        "step-6"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "L-BFGS-phasefield-solver",
+      "title": "L-BFGS phasefield solver",
+      "slug": "l-bfgs-phasefield-solver",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_L_BFGS_phasefield_solver.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/L-BFGS-phasefield-solver",
+        "authors": [
+          "Tao Jin"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [],
+        "requirements": [
+          "DEAL_II_WITH_PETSC",
+          "DEAL_II_WITH_MPI"
+        ]
+      },
+      "prerequisites": [
+        "step-8",
+        "step-9",
+        "step-20",
+        "step-44"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Linear_Elastic_Active_Skeletal_Muscle_Model",
+      "title": "Linear Elastic Active Skeletal Muscle Model",
+      "slug": "linear-elastic-active-skeletal-muscle-model",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Linear_Elastic_Active_Skeletal_Muscle_Model.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Linear_Elastic_Active_Skeletal_Muscle_Model",
+        "authors": [
+          "Jean-Paul Pelteret",
+          "Tim Hamann"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-8"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Maxwell-Eigenvalue-hp-Refinement",
+      "title": "Goal-Oriented hp-Adaptivity for the Maxwell Eigenvalue Problem",
+      "slug": "maxwell-eigenvalue-hp-refinement",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Maxwell_Eigenvalue_hp_Refinement.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Maxwell-Eigenvalue-hp-Refinement",
+        "authors": [
+          "Jake J. Harmon"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_PETSC",
+          "DEAL_II_WITH_SLEPC"
+        ]
+      },
+      "prerequisites": [
+        "step-14",
+        "step-27",
+        "step-36"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "MCMC-Laplace",
+      "title": "MCMC for the Laplace equation",
+      "slug": "mcmc-laplace",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_MCMC_Laplace.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/MCMC-Laplace",
+        "authors": [
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "UMFPACK"
+        ]
+      },
+      "prerequisites": [
+        "step-4"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "MLMC_random_darcy_flow",
+      "title": "multilevel monte carlo for random darcy flow",
+      "slug": "mlmc-random-darcy-flow",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_MLMC_random_darcy_flow.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/MLMC_random_darcy_flow",
+        "authors": [
+          "Jonas Plank"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-5"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "MultipointFluxMixedFiniteElementMethods",
+      "title": "Higher Order Multipoint Flux Mixed Finite Element (MFMFE) methods",
+      "slug": "multipointfluxmixedfiniteelementmethods",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_MultipointFluxMixedFiniteElementMethods.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/MultipointFluxMixedFiniteElementMethods",
+        "authors": [
+          "Eldar Khattatov",
+          "Ilona Ambartsumyan"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-20"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "NavierStokes_TRBDF2_DG",
+      "title": "TRBDF2-DG projection solver for the incompressible Navier-Stokes equations",
+      "slug": "navierstokes-trbdf2-dg",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_NavierStokes_TRBDF2_DG.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/NavierStokes_TRBDF2_DG",
+        "authors": [
+          "Giuseppe Orlando"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_P4EST"
+        ]
+      },
+      "prerequisites": [
+        "step-35",
+        "step-37",
+        "step-50"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "nonlinear-heat_transfer_with_AD_NOX",
+      "title": "Nonlinear heat transfer problem",
+      "slug": "nonlinear-heat-transfer-with-ad-nox",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_nonlinear_heat_transfer_with_AD_NOX.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/nonlinear-heat_transfer_with_AD_NOX",
+        "authors": [
+          "Narasimhan Swaminathan"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "Apache-2.0 WITH LLVM-exception OR LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_TRILINOS"
+        ]
+      },
+      "prerequisites": [
+        "step-71",
+        "step-72",
+        "step-77"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Nonlinear_PoroViscoelasticity",
+      "title": "Nonlinear poro-viscoelasticity",
+      "slug": "nonlinear-poroviscoelasticity",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Nonlinear_PoroViscoelasticity.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Nonlinear_PoroViscoelasticity",
+        "authors": [
+          "Ester Comellas",
+          "Jean-Paul Pelteret"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_CXX11",
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_METIS",
+          "DEAL_II_WITH_TRILINOS",
+          "DEAL_II_TRILINOS_WITH_SACADO"
+        ]
+      },
+      "prerequisites": [
+        "Quasi_static_Finite_strain_Compressible_Elasticity",
+        "Quasi_static_Finite_strain_Quasi_incompressible_ViscoElasticity"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "parallel_flow_routing",
+      "title": "Parallel flow routing",
+      "slug": "parallel-flow-routing",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_parallel_flow_routing.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/parallel_flow_routing",
+        "authors": [
+          "Wolfgang Bangerth"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "Apache-2.0 WITH LLVM-exception"
+        ],
+        "requirements": [
+          "TRILINOS"
+        ]
+      },
+      "prerequisites": [
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "parallel_in_time",
+      "title": "Parallel in Time Heat Equation",
+      "slug": "parallel-in-time",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_parallel_in_time.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/parallel_in_time",
+        "authors": [
+          "Joshua Christopher"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_MPI"
+        ]
+      },
+      "prerequisites": [
+        "step-26"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Parallel_Vibro-Acoustic_Solver",
+      "title": "Parallel Vibroacoustic Solver",
+      "slug": "parallel-vibro-acoustic-solver",
+      "topic": "Numerical techniques",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Parallel_Vibro_Acoustic_Solver.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Parallel_Vibro-Acoustic_Solver",
+        "authors": [
+          "Andreas Hegendörfer"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "Apache-2.0 WITH LLVM-exception OR LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_PETSC",
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_P4EST",
+          "DEAL_II_WITH_COMPLEX_VALUES",
+          "DEAL_II_PETSC_WITH_COMPLEX"
+        ]
+      },
+      "prerequisites": [
+        "step-62",
+        "step-46",
+        "step-27"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Phase_field_fracture_model_in_3D",
+      "title": "Phase-field fracture model in 3D",
+      "slug": "phase-field-fracture-model-in-3d",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Phase_field_fracture_model_in_3D.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Phase_field_fracture_model_in_3D",
+        "authors": [
+          "Wasim Niyaz Munshi",
+          "Chandrasekhar Annavarapu",
+          "Wolfgang Bangerth",
+          "Marc Fehling"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_TRILINOS",
+          "DEAL_II_WITH_MPI"
+        ]
+      },
+      "prerequisites": [
+        "step-8",
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Quasi_static_Finite_strain_Compressible_Elasticity",
+      "title": "Quasi-Static Finite-Strain Compressible Elasticity",
+      "slug": "quasi-static-finite-strain-compressible-elasticity",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Quasi_static_Finite_strain_Compressible_Elasticity.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Quasi_static_Finite_strain_Compressible_Elasticity",
+        "authors": [
+          "Jean-Paul Pelteret",
+          "Andrew McBride"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-33",
+        "step-44"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Quasi_static_Finite_strain_Quasi_incompressible_ViscoElasticity",
+      "title": "Quasi-Static Finite-Strain Quasi-incompressible Visco-elasticity",
+      "slug": "quasi-static-finite-strain-quasi-incompressible-viscoelasticity",
+      "topic": "Solid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Quasi_static_Finite_strain_Quasi_incompressible_ViscoElasticity.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Quasi_static_Finite_strain_Quasi_incompressible_ViscoElasticity",
+        "authors": [
+          "Jean-Paul Pelteret"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_CXX11",
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_METIS",
+          "DEAL_II_WITH_TRILINOS"
+        ]
+      },
+      "prerequisites": [
+        "step-44"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "Swift-Hohenberg-Solver",
+      "title": "Generalized Swift-Hohenberg Equation Solver",
+      "slug": "swift-hohenberg-solver",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_Swift_Hohenberg_Solver.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/Swift-Hohenberg-Solver",
+        "authors": [
+          "Samuel Scheuerman"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": []
+      },
+      "prerequisites": [
+        "step-26"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "time_dependent_navier_stokes",
+      "title": "Time-dependent Navier-Stokes",
+      "slug": "time-dependent-navier-stokes",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_time_dependent_navier_stokes.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/time_dependent_navier_stokes",
+        "authors": [
+          "Jie Cheng"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_CXX11",
+          "DEAL_II_WITH_PETSC"
+        ]
+      },
+      "prerequisites": [
+        "step-40",
+        "step-57"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "TravelingWaves",
+      "title": "Traveling-wave solutions of a qualitative model for combustion waves.",
+      "slug": "travelingwaves",
+      "topic": "Time-dependent problems",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_TravelingWaves.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/TravelingWaves",
+        "authors": [
+          "Shamil Magomedov"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "Apache-2.0 WITH LLVM-exception OR LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_SUNDIALS",
+          "DEAL_II_WITH_UMFPACK"
+        ]
+      },
+      "prerequisites": [
+        "step-15",
+        "step-77"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    },
+    {
+      "collection": "gallery",
+      "id": "two_phase_flow",
+      "title": "Two phase flow interaction",
+      "slug": "two-phase-flow",
+      "topic": "Fluid mechanics",
+      "upstream": {
+        "revision": "23740c7288d076a46f6e9566cc914dd6a36f37cb",
+        "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_two_phase_flow.html",
+        "source": "https://github.com/dealii/code-gallery/tree/23740c7288d076a46f6e9566cc914dd6a36f37cb/two_phase_flow",
+        "authors": [
+          "Manuel Quezada de Luna"
+        ],
+        "license": "https://github.com/dealii/code-gallery/blob/23740c7288d076a46f6e9566cc914dd6a36f37cb/LICENSE.md",
+        "licenses": [
+          "LGPL-2.1-or-later"
+        ],
+        "requirements": [
+          "DEAL_II_WITH_MPI",
+          "DEAL_II_WITH_P4EST",
+          "DEAL_II_WITH_PETSC"
+        ]
+      },
+      "prerequisites": [
+        "step-40"
+      ],
+      "status": "planned",
+      "python": null,
+      "inputs": [],
+      "run_profile": null,
+      "expected_outputs": [],
+      "page": null,
+      "assets": []
+    }
+  ]
+}

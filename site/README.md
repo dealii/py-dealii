@@ -54,6 +54,10 @@ runner or deployment failure, rerun the current `main` revision.
 
 ## Add a chapter
 
+Register numbered tutorials and Code Gallery ports in the
+[shared catalog](catalog/README.md), which documents the schema and refresh checks.
+
+
 Write the Markdown under [`docs/`](../docs/) with a top-level heading, then
 register its path, slug and description in
 [`scripts/manual.mjs`](scripts/manual.mjs) in the appropriate sidebar group.

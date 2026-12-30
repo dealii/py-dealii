@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { visit } from 'unist-util-visit'
+import { catalogPages } from '../catalog/pages.mjs'
+import { catalogFile, readCatalog } from '../catalog/validate.mjs'
 import { guides } from './manual.mjs'
 import { github, sitePath } from './site-base.mjs'
 
@@ -108,18 +110,25 @@ export function withGuides(local) {
     async load(context) {
       await local.load(context)
 
-      async function loadGuide(guide) {
-        const { slug, source, description } = guide
-        const filename = path.resolve(repository, source)
-        const { title, body } = await readGuide(guide)
-        const filePath = path.relative(fileURLToPath(context.config.root), filename)
+      async function loadPage(page) {
+        const { slug, source, description, tableOfContents } = page
+        let { title, body } = page
+        let filename
+        let filePath
+        if (source) {
+          filename = path.resolve(repository, source)
+          filePath = path.relative(fileURLToPath(context.config.root), filename)
+          const guide = await readGuide(page)
+          title ??= guide.title
+          body = [page.before, guide.body, page.after].filter(Boolean).join('\n\n')
+        }
         const data = await context.parseData({
           id: slug,
-          data: { title, description },
+          data: { title, description, tableOfContents },
           filePath,
         })
         const rendered = await context.renderMarkdown(displayMath(body), {
-          fileURL: pathToFileURL(filename),
+          fileURL: filename ? pathToFileURL(filename) : undefined,
         })
         context.store.set({
           id: slug, body, data, filePath, rendered,
@@ -127,15 +136,60 @@ export function withGuides(local) {
         })
       }
 
-      await Promise.all(guides.map(loadGuide))
+      const guideSlugs = new Set(guides.map(({ slug }) => slug))
+      let previousCatalogPages = new Map()
+      async function loadCatalog() {
+        const pages = catalogPages(readCatalog())
+        const previousSources = new Set([...previousCatalogPages.values()].map(({ source }) => source))
+        const sources = new Set()
+        for (const { slug, source } of pages) {
+          if (guideSlugs.has(slug) || (context.store.has(slug) && !previousCatalogPages.has(slug))) {
+            throw new Error(`Catalog route "${slug}" conflicts with a manual page`)
+          }
+          if (source) {
+            if (sources.has(source) || (routes.has(source) && !previousSources.has(source))) {
+              throw new Error(`Catalog source "${source}" conflicts with a manual page`)
+            }
+            sources.add(source)
+          }
+        }
+        for (const { source } of previousCatalogPages.values()) {
+          if (source) routes.delete(source)
+        }
+        for (const page of pages) {
+          if (page.source) routes.set(page.source, page)
+        }
+        await Promise.all(pages.map(loadPage))
+        const newCatalogPages = new Map(pages.map((page) => [page.slug, page]))
+        for (const slug of previousCatalogPages.keys()) {
+          if (!newCatalogPages.has(slug)) context.store.delete(slug)
+        }
+        previousCatalogPages = newCatalogPages
+        if (context.watcher) {
+          for (const source of sources) context.watcher.add(path.resolve(repository, source))
+        }
+      }
+
+      await loadCatalog()
+      await Promise.all(guides.map(loadPage))
       if (context.watcher) {
+        context.watcher.add(catalogFile)
+        context.watcher.on('change', async (changed) => {
+          if (changed !== catalogFile && ![...previousCatalogPages.values()].some(({ source }) =>
+            source && changed === path.resolve(repository, source))) return
+          try {
+            await loadCatalog()
+          } catch (error) {
+            context.logger.error(error.message)
+          }
+        })
         for (const guide of guides) {
           const filename = path.resolve(repository, guide.source)
           context.watcher.add(filename)
           context.watcher.on('change', async (changed) => {
             if (changed !== filename) return
             try {
-              await loadGuide(guide)
+              await loadPage(guide)
             } catch (error) {
               context.logger.error(error.message)
             }

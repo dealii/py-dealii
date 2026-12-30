@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { parse } from 'parse5'
+import { sitePath } from '../scripts/site-base.mjs'
+import { catalogPages } from './pages.mjs'
+import { readCatalog, validateCatalog } from './validate.mjs'
+import minimal from './fixtures/minimal.json' with { type: 'json' }
+
+test('pins the complete tutorial and Gallery inventories and reading links', () => {
+  const { entries } = readCatalog()
+  const prerequisites = (collection) => entries.filter((entry) => entry.collection === collection)
+    .reduce((total, entry) => total + entry.prerequisites.length, 0)
+  assert.equal(entries.filter((entry) => entry.collection === 'tutorial').length, 91)
+  assert.equal(entries.filter((entry) => entry.collection === 'gallery').length, 32)
+  assert.equal(prerequisites('tutorial'), 120)
+  assert.equal(prerequisites('gallery'), 59)
+  assert.ok(entries.some(({ id }) => id === 'step-104'))
+  assert.ok(!entries.some(({ id }) => id === 'step-52' || id === 'Magneto_Active_Polymers_Book'))
+  const find = (id) => entries.find((entry) => entry.id === id)
+  assert.deepEqual(find('Nonlinear_PoroViscoelasticity').prerequisites, [
+    'Quasi_static_Finite_strain_Compressible_Elasticity',
+    'Quasi_static_Finite_strain_Quasi_incompressible_ViscoElasticity',
+  ])
+  assert.match(find('MCMC-Laplace').upstream.documentation, /code_gallery_MCMC_Laplace\.html$/)
+  assert.deepEqual(find('MCMC-Laplace').upstream.authors, ['Wolfgang Bangerth'])
+  assert.deepEqual(find('step-36').upstream.authors, ['Toby D. Young', 'Wolfgang Bangerth'])
+  assert.equal(find('Swift-Hohenberg-Solver').title, 'Generalized Swift-Hohenberg Equation Solver')
+})
+
+test('accepts a source-free planned entry and rejects incorrect identity and graph metadata', () => {
+  assert.deepEqual(validateCatalog(minimal), minimal)
+  const { entries } = minimal
+  const [entry] = entries
+  const upstream = (overrides) => ({ ...entry.upstream, ...overrides })
+  const invalid = (entries, pattern) => {
+    assert.throws(() => validateCatalog({ schema_version: 1, entries }), pattern)
+  }
+  assert.throws(() => validateCatalog({ ...minimal, schema_version: 2 }), /schema_version/)
+  invalid([entry, entry], /Duplicate catalog ID/)
+  invalid([entry, { ...entry, id: 'step-2' }], /Duplicate catalog slug/)
+  invalid([{ ...entry, prerequisites: ['step-999'] }], /missing prerequisite step-999/)
+  invalid([{ ...entry, prerequisites: ['step-1'] }], /Prerequisite cycle: step-1 -> step-1/)
+  invalid([{ ...entry, upstream: upstream({ documentation: entry.upstream.documentation.replace('step_1', 'step_2') }) }],
+    /upstream.documentation/)
+  invalid([{ ...entry, upstream: upstream({ documentation: entry.upstream.documentation.replace('9.8.0', 'current') }) }],
+    /upstream.documentation/)
+  invalid([{ ...entry, upstream: upstream({ source: entry.upstream.source.replace('v9.8.0', 'master') }) }],
+    /upstream.source/)
+  const gallery = readCatalog().entries.find(({ id }) => id === 'MCMC-Laplace')
+  invalid([{ ...gallery, upstream: { ...gallery.upstream, documentation: gallery.upstream.documentation.toLowerCase() } }],
+    /upstream.documentation/)
+})
+
+test('checks canonical Python, shared inputs, published assets and real path boundaries', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'catalog-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const [file, contents] of [
+    ['examples/step1/step1.py', '# %%\nprint(1)\n'],
+    ['examples/data/tiny.inp', 'input'],
+    ['docs/tutorials/step-1.md', '# Step 1\n\nExample output.\n'],
+    ['docs/tutorials/assets/step-1.txt', '1\n'],
+    ['outside.txt', 'outside the example source root'],
+  ]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), contents)
+  }
+  symlinkSync(path.join(root, 'outside.txt'), path.join(root, 'examples/data/escape.txt'))
+
+  const port = {
+    ...minimal.entries[0],
+    status: 'published',
+    python: 'examples/step1/step1.py',
+    inputs: [{ path: 'examples/data/tiny.inp', target: 'data/tiny.inp', attribution: 'Test fixture' }],
+    run_profile: { command: 'python step1.py' },
+    expected_outputs: [{ cell: 'print-example', kind: 'text' }],
+    page: 'docs/tutorials/step-1.md',
+    assets: ['docs/tutorials/assets/step-1.txt'],
+  }
+  const check = (overrides) => validateCatalog({ schema_version: 1, entries: [{ ...port, ...overrides }] }, root)
+  const landing = catalogPages(check({})).find((page) => page.collection === 'tutorial')
+  assert.ok(landing.body.includes(sitePath('tutorials/step-1/')))
+  const chapter = catalogPages(check({})).find(({ source }) => source)
+  assert.equal(chapter.source, port.page)
+  assert.ok(chapter.before.startsWith('[Original C++ tutorial]'))
+  assert.match(catalogPages(check({ status: 'implemented', page: null }))[0].body,
+    /Runnable Python source/)
+
+  assert.throws(() => check({ python: null }), /python/)
+  assert.throws(() => check({ python: 'examples/other.py' }), /invalid canonical Python/)
+  assert.throws(() => check({ page: null }), /page/)
+  assert.throws(() => check({ assets: ['docs/tutorials/assets/missing.txt'] }), /missing file/)
+  assert.throws(() => check({ assets: ['docs/tutorials/../outside.txt'] }), /outside docs\/tutorials/)
+  assert.throws(() => check({ inputs: [{ ...port.inputs[0], path: 'examples/data/escape.txt' }] }), /resolves outside examples/)
+  assert.throws(() => check({ inputs: [{ ...port.inputs[0], target: '../escape.txt' }] }), /outside the staged bundle/)
+  assert.throws(() => check({ inputs: [...port.inputs, { ...port.inputs[0], target: 'data' }] }), /conflicting input target/)
+})
+
+function* elements(node) {
+  if (node.tagName) yield node
+  for (const child of node.childNodes ?? []) yield* elements(child)
+}
+
+test('build emits both browsable catalogs, valid reading links and existing guides', () => {
+  const dist = new URL('../dist/', import.meta.url)
+  function page(slug) {
+    return [...elements(parse(readFileSync(new URL(slug + '/index.html', dist), 'utf8')))]
+  }
+  function attributes(elements, tag, field) {
+    return elements.filter(({ tagName }) => tagName === tag)
+      .flatMap(({ attrs }) => attrs.filter(({ name }) => name === field).map(({ value }) => value))
+  }
+
+  const tutorials = page('tutorials')
+  const gallery = page('code-gallery')
+  const tutorialNodes = attributes(tutorials, 'a', 'id').filter((id) => /^reading-step-/.test(id))
+  const galleryNodes = attributes(gallery, 'a', 'id').filter((id) => /^reading-/.test(id))
+  assert.equal(tutorialNodes.length, 91)
+  assert.equal(galleryNodes.length, 32)
+  assert.deepEqual(tutorialNodes.slice(0, 3), ['reading-step-1', 'reading-step-2', 'reading-step-3'])
+  for (const elements of [tutorials, gallery]) {
+    const headings = attributes(elements, 'h2', 'id')
+    assert.ok(headings.includes('browse-by-topic'))
+    assert.ok(headings.includes('reading-dependency-graph'))
+  }
+  const galleryLinks = attributes(gallery, 'a', 'href')
+  assert.ok(galleryLinks.includes(sitePath('tutorials/#reading-step-4')))
+  assert.ok(galleryLinks.includes(sitePath('code-gallery/#reading-quasi-static-finite-strain-compressible-elasticity')))
+  assert.ok(attributes(tutorials, 'a', 'href').includes(sitePath('code-gallery/#reading-mcmc-laplace')))
+  assert.ok(galleryLinks.includes('https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_MCMC_Laplace.html'))
+  for (const { collection, slug, status } of readCatalog().entries) {
+    if (status !== 'planned') continue
+    const root = collection === 'tutorial' ? 'tutorials' : 'code-gallery'
+    assert.ok(!existsSync(new URL(`${root}/${slug}/index.html`, dist)), `planned chapter ${slug}`)
+  }
+  for (const slug of ['poisson', 'compiler', 'hyperelastic']) assert.ok(page('tutorials/' + slug).length)
+})

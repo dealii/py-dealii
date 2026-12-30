@@ -1,3 +1,5 @@
+import { catalogLandings } from '../catalog/pages.mjs'
+
 export const sections = [
   {
     label: 'Start here',
@@ -23,6 +25,7 @@ export const sections = [
   {
     label: 'Tutorials',
     guides: [
+      ...catalogLandings,
       {
         slug: 'tutorials/poisson',
         source: 'docs/tutorials/poisson.md',
@@ -103,4 +106,4 @@ export const sections = [
   },
 ]
 
-export const guides = sections.flatMap(({ guides }) => guides)
+export const guides = sections.flatMap(({ guides }) => guides).filter(({ source }) => source)
