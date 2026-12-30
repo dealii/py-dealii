@@ -10,15 +10,17 @@ from time import monotonic
 import nbformat
 
 if __package__:
+    from .tutorial_catalog import read_catalog
     from .generate_notebooks import (
-        CATALOG, REPOSITORY, build_bundle, bundle_path, file_record, json_bytes, output_file, write_file,
+        REPOSITORY, build_bundle, bundle_path, file_record, json_bytes, output_file, write_file,
     )
     from .notebook_execution import (
         effective_profile, environment_record, execute_bundle, tool_versions, verify_bundle,
     )
 else:
+    from tutorial_catalog import read_catalog
     from generate_notebooks import (
-        CATALOG, REPOSITORY, build_bundle, bundle_path, file_record, json_bytes, output_file, write_file,
+        REPOSITORY, build_bundle, bundle_path, file_record, json_bytes, output_file, write_file,
     )
     from notebook_execution import (
         effective_profile, environment_record, execute_bundle, tool_versions, verify_bundle,
@@ -33,7 +35,7 @@ def digest(data):
 
 
 def catalog_entries(repository, statuses):
-    catalog = json.loads((repository / CATALOG).read_bytes())
+    catalog = read_catalog(repository)
     if catalog["schema_version"] != 1:
         raise ValueError("unsupported tutorial catalog version")
     entries = [entry for entry in catalog["entries"] if entry["status"] in statuses]

@@ -69,6 +69,12 @@ gh api --method POST "$issue_api/comments" \
   Prefer rebase. Rebase stacked work onto the updated predecessor. For rewritten
   history use a branch-specific lease with the explicit expected remote SHA.
 
+For a standard numbered chapter, add the English percent script at
+`examples/stepN/stepN.py`. Follow the [catalog authoring contract](site/catalog/README.md)
+for Gallery paths, optional data attribution and scientific checks. The site,
+downloads and notebook image derive their entries from the script and the
+pinned upstream inventory.
+
 ## Link the PR or hand off the issue
 
 - Keep the claim while working. Open a PR within your publication permissions.

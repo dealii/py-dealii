@@ -1,4 +1,5 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Ajv from 'ajv'
@@ -6,7 +7,7 @@ import schema from './schema.json' with { type: 'json' }
 import pins from './upstream.json' with { type: 'json' }
 
 export const catalogRepository = fileURLToPath(new URL('../../', import.meta.url))
-export const catalogFile = path.join(catalogRepository, 'site/catalog/catalog.json')
+
 const validateShape = new Ajv().compile(schema)
 
 function checkFile(repository, root, filename, field) {
@@ -43,7 +44,12 @@ function validateEntry(entry, repository) {
   const documentation = `https://dealii.org/${pins.documentation_version}/doxygen/deal.II/${documentationName}.html`
   const source = `${repositoryURL}/tree/${revision}/${tutorial ? 'examples/' : ''}${id}`
   const license = `${repositoryURL}/blob/${revision}/LICENSE.md`
-  for (const [field, expected] of Object.entries({ revision, documentation, source, license })) {
+  const pinned = { revision, documentation, source, license }
+  if (upstream.commit !== undefined) pinned.commit = tutorial ? pins.tutorial_commit : revision
+  if (upstream.program !== undefined && tutorial) {
+    pinned.program = `${repositoryURL}/blob/${pins.tutorial_commit}/examples/${id}/${id}.cc`
+  }
+  for (const [field, expected] of Object.entries(pinned)) {
     if (upstream[field] !== expected) throw new Error(`${id}: upstream.${field} must be ${expected}`)
   }
 
@@ -107,10 +113,18 @@ export function validateCatalog(catalog, root = catalogRepository) {
     active.delete(id)
     visited.add(id)
   }
-  for (const id of byId.keys()) visit(id)
+  for (const [id, entry] of byId) {
+    visit(id)
+    if (entry.followups && JSON.stringify(entry.followups) !== JSON.stringify(
+      catalog.entries.filter(({ prerequisites }) => prerequisites.includes(id)).map(({ id }) => id)
+    )) throw new Error(`${id}: inconsistent followups`)
+  }
   return catalog
 }
 
 export function readCatalog(root = catalogRepository) {
-  return validateCatalog(JSON.parse(readFileSync(path.join(root, 'site/catalog/catalog.json'), 'utf8')), root)
+  const catalog = execFileSync('python3', [
+    path.join(catalogRepository, 'scripts/tutorial_catalog.py'), '--repository', root,
+  ], { encoding: 'utf8' })
+  return validateCatalog(JSON.parse(catalog), root)
 }

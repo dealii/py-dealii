@@ -1,18 +1,18 @@
-"""Compare the checked-in catalog with pinned upstream sources and indices."""
+"""Generate the offline inventory from pinned deal.II and Code Gallery revisions."""
 
 import argparse
 import difflib
 from html import unescape
-from html.parser import HTMLParser
 import json
 from pathlib import Path, PurePosixPath
 import re
+import subprocess
 import tarfile
+import tempfile
+from urllib.request import urlretrieve
 
 
 DIRECTORY = Path(__file__).resolve().parent
-PINS = json.loads((DIRECTORY / "upstream.json").read_text())
-DOCS = f"https://dealii.org/{PINS['documentation_version']}/doxygen/deal.II/"
 STEP = re.compile(r"step-([1-9][0-9]*)")
 TOPICS = {
     "basic": "Getting started",
@@ -37,47 +37,6 @@ GALLERY_TOPICS = {
         "Swift-Hohenberg-Solver", "TravelingWaves", "nonlinear-heat_transfer_with_AD_NOX", "parallel_in_time",
     },
 }
-TRACKER_ROW = re.compile(
-    r"^- \[[ xX]\] \[(?P<title>.+?)\]\((?P<docs>https://dealii.org/[^)]+)\)"
-    r" · \[source\]\((?P<source>https://github.com/dealii/[^)]+)\)"
-    r"(?: \*\*(?P<step_title>.+?)\*\*)? \((?P<links>[^)]*)\) —"
-)
-
-
-class Index(HTMLParser):
-    def __init__(self, filename, page_pattern):
-        super().__init__()
-        self.pages = set()
-        self.page_pattern = page_pattern
-        self.feed(filename.read_text(encoding="utf-8"))
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            href = dict(attrs).get("href", "")
-            if href and re.fullmatch(self.page_pattern, href):
-                self.pages.add(href)
-
-
-def require_inventory(label, expected, actual):
-    missing = sorted(expected - actual)
-    unexpected = sorted(actual - expected)
-    if missing or unexpected:
-        raise ValueError(f"{label}. Missing {missing}. Unexpected {unexpected}.")
-
-
-def tracker_rows(filename):
-    rows = {}
-    for line in filename.read_text(encoding="utf-8").splitlines():
-        match = TRACKER_ROW.match(line)
-        if match:
-            row = match.groupdict()
-            identifier = row["source"].rsplit("/", 1)[-1]
-            if identifier in rows:
-                raise ValueError(f"Duplicate tracker entry {identifier}")
-            links = row["links"]
-            row["links"] = [] if links == "independent" else links.split(", ")
-            rows[identifier] = row
-    return rows
 
 
 def inventory(filename, prefix, tutorial):
@@ -99,11 +58,13 @@ def inventory(filename, prefix, tutorial):
                 identifier, *relative = parts[1:]
             relative_path = "/".join(relative)
             record = records.setdefault(identifier, {"licenses": set()})
-            if re.fullmatch(r"doc/(?:entry-name|author|builds-on|kind|dependencies|intro\.dox)", relative_path):
+            if re.fullmatch(r"doc/(?:entry-name|author|builds-on|kind|tooltip|dependencies|intro\.dox)", relative_path):
                 record[relative_path] = archive.extractfile(member).read().decode("utf-8").strip()
             elif relative_path.endswith((".cc", ".cpp", ".cxx", ".h", ".hpp")):
                 if relative_path.endswith((".cc", ".cpp", ".cxx")):
                     record["program"] = True
+                    if relative_path == f"{identifier}.cc":
+                        record["original_program"] = relative_path
                 header = archive.extractfile(member).read(4096).decode("utf-8", errors="replace")
                 record["licenses"].update(re.findall(r"SPDX-License-Identifier: ([^\r\n*]+)", header))
     if not tutorial:
@@ -148,39 +109,44 @@ def tutorial_authors(identifier, intro):
     return [unescape(name.strip()) for name in re.split(r",?\s+and\s+|,", match[1]) if name.strip()]
 
 
-def make_entry(identifier, record, row, existing, gallery_titles, gallery_pages):
+def make_entry(identifier, record, pins, gallery_pages):
+    description = first_line(record["doc/tooltip"])
+    intro = record.get("doc/intro.dox", "")
+    citation = re.search(r"@dealiiTutorialDOI\{([^,}]+),", intro)
     step = STEP.fullmatch(identifier)
     if step:
         collection = "tutorial"
         repo = "dealii"
-        revision = PINS["tutorial_revision"]
+        revision = pins["tutorial_revision"]
         source_path = f"examples/{identifier}"
         documentation = f"step_{step[1]}.html"
-        title = row["step_title"]
+        title = description
         slug = identifier
-        topic = TOPICS[record["doc/kind"]]
-        intro = record.get("doc/intro.dox", "")
+        kind = first_line(record["doc/kind"])
+        topic = TOPICS[kind]
         authors = tutorial_authors(identifier, intro)
-        citation = re.search(r"@dealiiTutorialDOI\{([^,}]+),", intro)
     else:
         collection = "gallery"
         repo = "code-gallery"
-        revision = PINS["gallery_revision"]
+        revision = pins["gallery_revision"]
         source_path = identifier
         documentation = f"code_gallery_{identifier.replace('-', '_')}.html"
-        title = record["doc/entry-name"]
+        title = first_line(record["doc/entry-name"])
+        kind = first_line(record.get("doc/kind", "")) or "code-gallery"
         slug = identifier.lower().replace("_", "-")
-        topic = next((name for name, ids in GALLERY_TOPICS.items() if identifier in ids), "Numerical techniques")
+        topic = TOPICS.get(kind) or next((name for name, ids in GALLERY_TOPICS.items() if identifier in ids),
+                                         "Numerical techniques")
         authors = [name.split("<", 1)[0].strip() for name in record["doc/author"].splitlines() if name.strip()]
-        citation = None
-    if not title or (title != row["title"] and not step):
-        raise ValueError(f"{identifier}: tracker title does not match the pinned project")
+    if not title or not description:
+        raise ValueError(f"{identifier}: missing title or tooltip")
 
+    docs = f"https://dealii.org/{pins['documentation_version']}/doxygen/deal.II/"
     repo_url = f"https://github.com/dealii/{repo}"
     upstream = {
         "revision": revision,
-        "documentation": DOCS + documentation,
+        "documentation": docs + documentation,
         "source": f"{repo_url}/tree/{revision}/{source_path}",
+        "commit": pins["tutorial_commit"] if step else revision,
         "authors": authors,
         "license": f"{repo_url}/blob/{revision}/LICENSE.md",
         "licenses": sorted({license.strip() for license in record["licenses"]}),
@@ -190,74 +156,95 @@ def make_entry(identifier, record, row, existing, gallery_titles, gallery_pages)
         upstream["citation"] = "https://doi.org/" + citation[1]
     if identifier == "step-53":
         upstream["data_credit"] = "D. Sarah Stamps provided the data for the original tutorial."
-    if upstream["documentation"] != row["docs"] or upstream["source"] != row["source"]:
-        raise ValueError(f"{identifier}: original URL differs from the tracker")
-
-    prerequisites = [gallery_pages.get(link, link) for link in record.get("doc/builds-on", "").split()]
-    declared = [gallery_titles.get(link, link) for link in row["links"]]
-    if prerequisites != declared:
-        raise ValueError(f"{identifier}: tracker reading links {declared} differ from pinned {prerequisites}")
+    if step:
+        upstream["program"] = f"{repo_url}/blob/{upstream['commit']}/{source_path}/{record['original_program']}"
+    prerequisites = [gallery_pages.get(link, link) for link in record["doc/builds-on"].split()]
     return {
         "collection": collection,
         "id": identifier,
         "title": title,
-        "slug": existing.get("slug", slug),
-        "topic": existing.get("topic", topic),
+        "slug": slug,
+        "topic": topic,
+        "kind": kind,
+        "description": description,
         "upstream": upstream,
         "prerequisites": prerequisites,
-        "status": existing.get("status", "planned"),
-        "python": existing.get("python"),
-        "inputs": existing.get("inputs", []),
-        "run_profile": existing.get("run_profile"),
-        "expected_outputs": existing.get("expected_outputs", []),
-        "page": existing.get("page"),
-        "assets": existing.get("assets", []),
     }
 
 
-def refresh(args, previous):
-    tutorials = inventory(args.tutorial_archive, "dealii-" + PINS["tutorial_revision"].removeprefix("v"), True)
-    gallery = inventory(args.gallery_archive, "code-gallery-" + PINS["gallery_revision"], False)
-    gallery_titles = {record["doc/entry-name"]: identifier for identifier, record in gallery.items()}
+def first_line(value):
+    return next(iter(value.splitlines()), "").strip()
+
+
+def refresh(pins, tutorial_archive, gallery_archive):
+    tutorials = inventory(tutorial_archive, "dealii-" + pins["tutorial_commit"], True)
+    gallery = inventory(gallery_archive, "code-gallery-" + pins["gallery_revision"], False)
     gallery_pages = {"code_gallery_" + identifier.replace("-", "_"): identifier for identifier in gallery}
-    tracker = tracker_rows(args.tracker)
-    require_inventory("tracker", set(tutorials) | set(gallery), set(tracker))
-    require_inventory("tutorial index", {identifier.replace("-", "_") + ".html" for identifier in tutorials},
-                      Index(args.tutorial_index, r"step_\d+\.html").pages)
-    require_inventory("Code Gallery index", {page + ".html" for page in gallery_pages},
-                      Index(args.gallery_index, r"code_gallery_\w+\.html").pages)
-    old = {entry["id"]: entry for entry in previous["entries"]}
     entries = [
-        make_entry(identifier, records[identifier], tracker[identifier], old.get(identifier, {}),
-                   gallery_titles, gallery_pages)
+        make_entry(identifier, records[identifier], pins, gallery_pages)
         for records, identifiers in (
             (tutorials, sorted(tutorials, key=lambda identifier: int(STEP.fullmatch(identifier)[1]))),
             (gallery, sorted(gallery, key=str.casefold)),
         )
         for identifier in identifiers
     ]
-    removed = [identifier for identifier, entry in old.items()
-               if identifier not in tracker and (entry["status"] != "planned" or entry["python"] is not None)]
-    if removed and args.write:
-        raise ValueError(f"Review implemented or in-progress sources before removing {removed}")
-    return {"schema_version": 1, "entries": entries}
+    identifiers = {entry["id"] for entry in entries}
+    for entry in entries:
+        unknown = set(entry["prerequisites"]) - identifiers
+        if unknown:
+            raise ValueError(f"{entry['id']}: unknown upstream reading links {sorted(unknown)}")
+    return {"schema_version": 1, "pins": pins, "entries": entries}
+
+
+def download(pins, directory):
+    tutorial_repository = "https://github.com/dealii/dealii.git"
+    revision = pins["tutorial_revision"]
+    if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)+", revision):
+        raise ValueError(f"Expected a pinned deal.II release tag, got {revision!r}")
+    rows = subprocess.check_output(
+        ["git", "ls-remote", "--tags", tutorial_repository, f"refs/tags/{revision}",
+         f"refs/tags/{revision}^{{}}"], text=True
+    )
+    refs = {ref: commit for commit, ref in map(str.split, rows.splitlines())}
+    tag = f"refs/tags/{revision}"
+    if refs.get(tag + "^{}", refs.get(tag)) != pins["tutorial_commit"]:
+        raise ValueError(f"{revision} does not resolve to the pinned tutorial commit")
+    paths = []
+    for project, commit in (("dealii", pins["tutorial_commit"]), ("code-gallery", pins["gallery_revision"])):
+        if not re.fullmatch(r"[a-f0-9]{40}", commit):
+            raise ValueError(f"Expected a full commit SHA for {project}")
+        path = directory / f"{project}.tar.gz"
+        urlretrieve(f"https://codeload.github.com/dealii/{project}/tar.gz/{commit}", path)
+        paths.append(path)
+    return paths
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("tracker", "tutorial-archive", "gallery-archive", "tutorial-index", "gallery-index"):
-        parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--write", action="store_true", help="write the refreshed catalog instead of showing the diff")
+    parser.add_argument("--tutorial-archive", type=Path)
+    parser.add_argument("--gallery-archive", type=Path)
+    parser.add_argument("--write", action="store_true", help="write the generated inventory")
+    parser.add_argument("--verify-upstream", action="store_true", help="regenerate from GitHub by commit")
     args = parser.parse_args()
+    if bool(args.tutorial_archive) != bool(args.gallery_archive):
+        parser.error("provide both archives for offline regeneration")
     file = DIRECTORY / "catalog.json"
     before = file.read_text(encoding="utf-8") if file.exists() else ""
+    pins = json.loads((DIRECTORY / "upstream.json").read_bytes())
+    if (args.write and not args.tutorial_archive and not args.verify_upstream
+            and json.loads(before or "{}").get("pins") == pins):
+        return 0
     try:
-        data = refresh(args, json.loads(before) if before else {"entries": []})
+        with tempfile.TemporaryDirectory() as work:
+            archives = ((args.tutorial_archive, args.gallery_archive) if args.tutorial_archive
+                        else download(pins, Path(work)))
+            data = refresh(pins, *archives)
     except (ValueError, KeyError) as error:
         parser.exit(1, f"{error}\n")
     after = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     if args.write:
-        file.write_text(after, encoding="utf-8")
+        if before != after:
+            file.write_text(after, encoding="utf-8")
     elif before != after:
         print("".join(difflib.unified_diff(before.splitlines(keepends=True), after.splitlines(keepends=True),
                                          fromfile="catalog.json", tofile="refreshed catalog.json")), end="")

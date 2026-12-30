@@ -5,10 +5,13 @@
 !site/
 !site/catalog/
 !site/catalog/catalog.json
+!site/catalog/upstream.json
 !examples/
 !examples/**
 !scripts/
 !scripts/generate_notebooks.py
+!scripts/tutorial_catalog.py
+!scripts/notebook_reuse.py
 !scripts/notebook_execution.py
 !scripts/notebook_kernel.py
 !docker/

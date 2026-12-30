@@ -22,6 +22,8 @@
       "required": ["revision", "documentation", "source", "authors", "license", "licenses", "requirements"],
       "properties": {
         "revision": { "$ref": "#/definitions/text" },
+        "commit": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+        "program": { "type": "string", "pattern": "^https://" },
         "documentation": { "type": "string", "pattern": "^https://" },
         "source": { "type": "string", "pattern": "^https://" },
         "authors": { "allOf": [{ "$ref": "#/definitions/strings" }, { "type": "array", "minItems": 1 }] },
@@ -100,6 +102,9 @@
         "title": { "$ref": "#/definitions/text" },
         "slug": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
         "topic": { "$ref": "#/definitions/text" },
+        "description": { "$ref": "#/definitions/text" },
+        "kind": { "$ref": "#/definitions/text" },
+        "followups": { "$ref": "#/definitions/strings" },
         "upstream": { "$ref": "#/definitions/upstream" },
         "prerequisites": { "$ref": "#/definitions/strings" },
         "status": { "enum": ["planned", "implemented", "published"] },
@@ -116,14 +121,8 @@
           "then": { "properties": { "python": { "type": "string" }, "run_profile": { "type": "object" } } }
         },
         {
-          "if": { "properties": { "status": { "const": "published" } } },
-          "then": {
-            "properties": {
-              "page": { "type": "string" },
-              "expected_outputs": { "type": "array", "minItems": 1 }
-            }
-          },
-          "else": { "properties": { "page": { "type": "null" } } }
+          "if": { "properties": { "status": { "not": { "const": "published" } } } },
+          "then": { "properties": { "page": { "type": "null" } } }
         }
       ]
     }

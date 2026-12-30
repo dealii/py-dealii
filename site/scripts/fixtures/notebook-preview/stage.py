@@ -13,6 +13,7 @@ from nbclient import NotebookClient
 HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[3]
 sys.path.insert(0, str(REPOSITORY))
+from scripts.tutorial_catalog import read_catalog
 from scripts.generate_notebooks import build_bundle, bundle_path, file_record, json_bytes, read_file
 
 
@@ -35,7 +36,7 @@ def execute(filename):
 
 def stage(root, *, published_fixture=False):
     catalog_path = Path("site/catalog/catalog.json")
-    catalog = json.loads((REPOSITORY / catalog_path).read_bytes())
+    catalog = read_catalog(REPOSITORY)
     for entry in catalog["entries"]:
         if entry["id"] == "step-1":
             source, page = "examples/step1/step1.py", "docs/tutorials/step-1.md"

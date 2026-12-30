@@ -147,8 +147,8 @@ export function withGuides(local) {
         let filename
         let filePath
         if (entry) {
-          const notes = await readGuide(page, publicationRepository)
-          const chapter = await notebookChapter(page, displayMath(notes.body))
+          const notes = source ? displayMath((await readGuide(page, publicationRepository)).body) : ""
+          const chapter = await notebookChapter(page, notes)
           body = [chapter.body, page.attribution, page.after].filter(Boolean).join('\n\n')
         } else if (source) {
           filename = path.resolve(repository, source)
@@ -216,10 +216,14 @@ export function withGuides(local) {
       await Promise.all(guides.map(loadPage))
       if (context.watcher) {
         const catalogFile = path.join(publicationRepository, 'site/catalog/catalog.json')
-        context.watcher.add(catalogFile)
-        context.watcher.on('change', async (changed) => {
-          if (changed !== catalogFile && ![...previousCatalogPages.values()].some(({ source }) =>
-            source && changed === path.resolve(publicationRepository, source))) return
+        const pinsFile = path.join(publicationRepository, 'site/catalog/upstream.json')
+        const examples = path.join(publicationRepository, 'examples')
+        context.watcher.add([catalogFile, pinsFile, examples])
+        context.watcher.on('all', async (event, changed) => {
+          if (!['add', 'change', 'unlink'].includes(event)) return
+          if (changed !== catalogFile && changed !== pinsFile && !changed.startsWith(examples + path.sep)
+            && ![...previousCatalogPages.values()].some(({ source }) =>
+              source && changed === path.resolve(publicationRepository, source))) return
           try {
             await loadCatalog()
           } catch (error) {
