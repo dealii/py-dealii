@@ -28,6 +28,7 @@ nanobind_add_module(_native
   cpp/discretization/dof_support_points.cc
   cpp/discretization/fe_values_bindings.cc
   cpp/discretization/grid_out.cc
+  cpp/discretization/solution_transfer.cc
   cpp/pairs/module.cc
   cpp/discretization/step_one_grids.cc
   cpp/discretization/triangulation_cells.cc
@@ -101,6 +102,16 @@ if(BUILD_TESTING)
             "${Python_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_boundary_values_check.py"
             "$<TARGET_FILE:test_reference_boundary_values>"
+  )
+
+  add_executable(test_reference_solution_transfer ../tests/discretization/reference_solution_transfer.cc)
+  target_link_libraries(test_reference_solution_transfer PRIVATE dealii::dealii)
+  add_test(
+    NAME native_solution_transfer
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_solution_transfer_check.py"
+            "$<TARGET_FILE:test_reference_solution_transfer>"
   )
   add_test(
     NAME native_dof_support_points

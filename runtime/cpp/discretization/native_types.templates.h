@@ -123,6 +123,7 @@ namespace py_dealii
       {
         ++mesh_generation;
         note_flags_change();
+        executed_marking.reset();
         triangulation.refine_global(steps);
       }
   }
@@ -147,6 +148,7 @@ namespace py_dealii
         const bool changed = triangulation.prepare_coarsening_and_refinement();
         if (changed)
           note_flags_change();
+        prepared_marking = flags_generation;
         return changed;
       }
     catch (...)
@@ -161,9 +163,12 @@ namespace py_dealii
   TriangulationHandle<dim, spacedim>::execute_coarsening_and_refinement()
   {
     validate_local_adaptation();
+    const auto preparation = prepared_marking;
+    executed_marking.reset();
     ++mesh_generation;
     note_flags_change();
     triangulation.execute_coarsening_and_refinement();
+    executed_marking = preparation;
   }
 
   template <int dim, int spacedim>
@@ -171,6 +176,7 @@ namespace py_dealii
   TriangulationHandle<dim, spacedim>::note_flags_change()
   {
     ++flags_generation;
+    prepared_marking.reset();
   }
 
   template <int dim, int spacedim>
@@ -178,6 +184,20 @@ namespace py_dealii
   TriangulationHandle<dim, spacedim>::marking_generation() const
   {
     return flags_generation;
+  }
+
+  template <int dim, int spacedim>
+  std::optional<std::uint64_t>
+  TriangulationHandle<dim, spacedim>::prepared_marking_generation() const
+  {
+    return prepared_marking;
+  }
+
+  template <int dim, int spacedim>
+  std::optional<std::uint64_t>
+  TriangulationHandle<dim, spacedim>::executed_marking_generation() const
+  {
+    return executed_marking;
   }
 
   template <int dim, int spacedim>

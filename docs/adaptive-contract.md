@@ -311,14 +311,15 @@ u_next = transfer.interpolate(V_next, bcs=[bc_next])
 ```
 
 The transfer goes from created to prepared, then to the matching post-mesh
-layout, and is consumed by successful interpolation. Require the exact source
+layout, and is consumed when native interpolation starts. Require the exact source
 identity and generations, the matching executed preparation and one subsequent
 DoF distribution. A replacement handler, skipped or unrelated generation,
 changed flags after prepare, failed native adaptation or repeat interpolation
-cannot satisfy this sequence. Releasing a prepared transfer or recovering
-from a native exception must disconnect callbacks safely before their storage
-is discarded. Support for simultaneous transfers must follow the underlying
-native lifetime constraints.
+cannot satisfy this sequence. The serial native implementation keeps its
+prepared data without attaching callbacks to the mesh. This permits dropping
+one prepared transfer while continuing with another on the same adaptation.
+See the [Python reference](reference/python.md#solution-transfer) for the
+runnable example and supported elements.
 
 ## Extension registration
 

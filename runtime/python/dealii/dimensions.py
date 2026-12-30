@@ -48,7 +48,7 @@ _SUBMODULE_OPERATIONS = {
 
 _PLANNED_OPERATIONS = {
     "FEFaceValues", "FESubfaceValues",
-    "SystemAssembler", "LocalAssembler", "CellData", "SolutionTransfer", "write_vtu",
+    "SystemAssembler", "LocalAssembler", "CellData", "write_vtu",
 }
 
 _NAMESPACES = {

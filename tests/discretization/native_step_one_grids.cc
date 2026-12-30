@@ -31,6 +31,38 @@ namespace
   }
 
   void
+  check_failed_adaptation()
+  {
+    py_dealii::Mesh mesh;
+    mesh.generate_unit_square(1, 1, false);
+    mesh.prepare_coarsening_and_refinement();
+    const auto preparation = mesh.prepared_marking_generation();
+    check(preparation.has_value(), "a prepared mesh must record its marking generation");
+    const auto generation = mesh.generation();
+
+    struct RefinementFailure {};
+    boost::signals2::scoped_connection failure =
+      mesh.native().signals.pre_refinement.connect([] { throw RefinementFailure{}; });
+    try
+      {
+        mesh.execute_coarsening_and_refinement();
+        check(false, "expected the refinement listener to throw");
+      }
+    catch (const RefinementFailure &)
+      {}
+    check(mesh.generation() == generation + 1, "failed adaptation must invalidate the layout");
+    check(!mesh.prepared_marking_generation(), "failed adaptation must invalidate preparation");
+    check(!mesh.executed_marking_generation(), "failed adaptation cannot match a transfer");
+    failure.disconnect();
+
+    mesh.prepare_coarsening_and_refinement();
+    const auto retry = mesh.prepared_marking_generation();
+    check(retry && retry != preparation, "an adaptation retry needs a new preparation");
+    mesh.execute_coarsening_and_refinement();
+    check(mesh.executed_marking_generation() == retry, "record only the successful preparation");
+  }
+
+  void
   check_square(const double left, const double right)
   {
     py_dealii::Mesh result;
@@ -133,6 +165,7 @@ main()
       check_shell(10, 0.5, 1., false);
       check_shell(5, 0.5, 1., true);
       check_shell(0, 0.2, 0.5, false);
+      check_failed_adaptation();
       return 0;
     }
   catch (const std::exception &error)
