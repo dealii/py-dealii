@@ -12,7 +12,7 @@ from .model import Function
 from .model.objects import _native
 
 
-def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
+def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadrature=None,
           cache_dir=None):
     """Return C^T A C direction, with zero constrained entries.
 
@@ -25,7 +25,7 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     state coefficients must already carry their prescribed boundary values.
     """
     bcs = tuple(bcs)
-    _check_dimensions("apply", form, direction, bcs)
+    _check_dimensions("apply", form, direction, bcs, mapping)
     if method not in ("matrix_free", "fe_values"):
         raise ValueError("Expected method='matrix_free' or method='fe_values'")
     if not isinstance(direction, Function):
@@ -34,15 +34,18 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     if len(arguments) != 2:
         raise ValueError("apply expects a bilinear UFL form")
     space = arguments[0].ufl_function_space()
-    shape = space.ufl_element().reference_value_shape
+    element = space.ufl_element()
+    if element.cell == ufl.triangle:
+        raise NotImplementedError("Operator actions are currently supported on quadrilaterals")
+    shape = element.reference_value_shape
     if shape not in ((), (1,), (2,)):
         raise NotImplementedError("apply supports scalar and one- or two-component Q1/Q2 spaces")
     if (arguments[1].ufl_function_space().dof_handler is not space.dof_handler or
             direction.function_space.dof_handler is not space.dof_handler):
         raise ValueError("form and direction must use the same DoF handler")
     space.validate_layout()
-    mapping = _resolve_mapping(space.triangulation)
-    constraints = prepare_constraints(space, bcs, _mapping=mapping)
+    mapping = _resolve_mapping(space.triangulation, mapping)
+    constraints = prepare_constraints(space, bcs, mapping=mapping)
     # Use a distinct coefficient: the original direction may also be a physical
     # coefficient of the operator and must retain that independent role.
     increment = Function(direction.function_space)
@@ -52,7 +55,7 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     _check_spaces(prepared, space, allow_vector=True)
     n = _quadrature_size((bound,), space, quadrature)
     if method == "fe_values":
-        return assemble_residual(bound, constraints, quadrature=QGauss(n), _mapping=mapping)
+        return assemble_residual(bound, constraints, quadrature=QGauss(n), mapping=mapping)
     direction_index = next(i for i, c in enumerate(bound.lowered.coefficients)
                            if c is increment)
     kernel = _native_kernel(prepared, component_aware=bool(shape))

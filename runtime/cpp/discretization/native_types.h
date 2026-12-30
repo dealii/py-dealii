@@ -48,6 +48,9 @@ namespace py_dealii
     void
     validate_mapping(const dealii::Mapping<2> &mapping) const;
 
+    bool
+    has_affine_cells() const;
+
     void
     refine_global(unsigned int steps);
 

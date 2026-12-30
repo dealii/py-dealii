@@ -10,7 +10,7 @@ from ..model.objects import _native
 from .newton import InadmissibleStateError, NewtonSolveError, newton_solve
 
 
-def solve_nonlinear(residual, u, bcs=(), *, J=None, quadrature=None,
+def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=None,
                     backend="umfpack", cache_dir=None, compiler="c++",
                     **newton_options):
     """Solve a rank-one residual using private trial coefficient storage.
@@ -21,7 +21,7 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, quadrature=None,
     exception, native errors propagate unchanged.
     """
     bcs = tuple(bcs)
-    _check_dimensions("solve_nonlinear", residual, u, bcs, J)
+    _check_dimensions("solve_nonlinear", residual, u, bcs, J, mapping)
     space = u.function_space
     if not isinstance(residual, ufl.Form) or len(residual.arguments()) != 1:
         raise ValueError("R == 0 requires a residual with one test argument")
@@ -33,6 +33,8 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, quadrature=None,
            for form in (residual, J) for arg in form.arguments()):
         raise ValueError("All form arguments must use the solution function's space")
 
+    mapping = assembly._mapping_for_forms(residual, J, mapping=mapping)
+
     # Keep the original coefficient identity in user forms. Only these bound
     # replacements observe proposed states, including rejected line-search trials.
     working = Function(space)
@@ -41,9 +43,8 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, quadrature=None,
         for form in (residual, J)
     )
     rule = assembly.QGauss(assembly._quadrature_size((bound_r, bound_j), space, quadrature))
-    mapping = assembly._resolve_mapping(space.triangulation)
-    options = dict(quadrature=rule, _mapping=mapping)
-    constraints = assembly.prepare_constraints(space, bcs, _mapping=mapping)
+    options = dict(quadrature=rule, mapping=mapping)
+    constraints = assembly.prepare_constraints(space, bcs, mapping=mapping)
     homogeneous = constraints.homogeneous()
     native = _native()
     domain_type = getattr(native, "KernelDomainError", None)

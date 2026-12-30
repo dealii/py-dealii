@@ -19,7 +19,7 @@ the space before delegating to `V.dof_handler`.
 | Grid generation and adaptation | `d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)` for quadrilaterals, `d.GridGenerator.hyper_ball(tria, center=(0., 0.), radius=1.)`, `tria.prepare_coarsening_and_refinement()` and `tria.execute_coarsening_and_refinement()`. |
 | Triangulation cell | Properties `id`, `level`, `active_cell_index`, `center`, `vertices`, `diameter`, `measure`, `material_id`, `has_children`, `refine_flag`, `coarsen_flag`; methods `children()`, `faces()`, `face(f)`, `neighbor(f)`, `neighbor_is_coarser(f)`, `neighbor_child_on_subface(f, s)`, `set_refine_flag()`, `clear_refine_flag()`, `set_coarsen_flag()`, `clear_coarsen_flag()`. |
 | Triangulation face | Properties `center`, `at_boundary` and `boundary_id` on boundary faces. |
-| Space and DoF handler | `d.FunctionSpace(tria, "Lagrange", degree)` with explicit `"Q"` for quadrilaterals and planned `"P"` for triangles. `d.FunctionSpace(tria, fe, dh)` uses a handler already distributed with `fe`. `d.VectorFunctionSpace(tria, "Q", degree)` constructs a repeated scalar Q space. `V.triangulation is dh.triangulation is tria`. Use `V.active_cells()`, `dh.active_cells()`, `dh.cells()`, existing `dh.n_dofs()` and `dh.distribute_dofs(fe)`. |
+| Space and DoF handler | `d.FunctionSpace(tria, "Lagrange", degree)` with explicit `"Q"` for quadrilaterals and `"P"` for triangles. `d.FunctionSpace(tria, fe, dh)` uses a handler already distributed with `fe`. `d.VectorFunctionSpace(tria, "Q", degree, *, components=None)` constructs a repeated scalar Q space. `V.triangulation is dh.triangulation is tria`. Use `V.active_cells()`, `dh.active_cells()`, `dh.cells()`, existing `dh.n_dofs()` and `dh.distribute_dofs(fe)`. |
 | DoF cell | The geometric cell interface and, on active cells, property `dof_indices` and method `get_dof_values(u)`. |
 | Evaluators | `d.FEValues(V, quadrature, *, flags=...)` or `d.FEValues(mapping, element, quadrature, *, flags=...)`. The same constructors apply to `d.FEFaceValues` and `d.FESubfaceValues`. Use `reinit(cell)`, `reinit(cell, face_no)` or `reinit(coarse_cell, face_no, subface_no)`, respectively. |
 | Cell evaluator data | Properties `quadrature_points`, `JxW`, `shape_values`, `shape_gradients` and opt-in `shape_hessians`; methods `quadrature_point_indices()`, `dof_indices()`, `quadrature_point(q)`, `shape_value(i, q)`, `shape_grad(i, q)`, `get_function_values(u)` and `get_function_gradients(u)`. Vector scalar accessors require a component index after `q`. |
@@ -36,8 +36,9 @@ An empty triangulation requires population before UFL domain or default
 mapping lookup. A populated triangulation supplies one stable private UFL
 mesh that retains the triangulation. Use `ufl.SpatialCoordinate(tria)` and
 `ufl.dx(domain=tria)`. The default mapping comes from the actual native
-reference cell and is resolved for each operation. Explicit per-operation
-mapping overrides and simplex quadrature are part of the planned triangular path.
+reference cell. Global variational assembly selects the simplex or tensor-cell
+quadrature and accepts a compatible per-operation mapping. The adaptive
+evaluators and local paths use the same geometry contract.
 
 Traversal is lazy. Each traversal has an independent cursor, and each yielded
 handle keeps its owner alive. `cells()` includes inactive parents.

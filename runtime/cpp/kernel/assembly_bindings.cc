@@ -67,6 +67,7 @@ namespace py_dealii
       DofIndex    size;
       Constraints constraints;
       std::shared_ptr<DofLayout> layout;
+      std::shared_ptr<const Mapping> mapping;
       std::uint64_t generation;
 
       void
@@ -84,6 +85,7 @@ namespace py_dealii
         auto result = std::make_shared<SystemConstraints>();
         result->size = size;
         result->layout = layout;
+        result->mapping = mapping;
         result->generation = generation;
         result->constraints.copy_from(constraints);
         for (const auto &line : constraints.get_lines())
@@ -470,14 +472,17 @@ namespace py_dealii
 
     std::shared_ptr<SystemConstraints>
     make_constraints(const std::shared_ptr<DofLayout> &layout,
-                     const Mapping &mapping,
+                     const std::shared_ptr<const Mapping> &mapping,
                      const BoundaryValues &conditions)
     {
+      if (!mapping)
+        throw std::invalid_argument("a mapping is required to prepare constraints");
       const auto &dofs = layout->native();
-      layout->triangulation()->validate_mapping(mapping);
+      layout->triangulation()->validate_mapping(*mapping);
       auto result = std::make_shared<SystemConstraints>();
       result->size = dofs.n_dofs();
       result->layout = layout;
+      result->mapping = mapping;
       result->generation = layout->layout_generation();
       auto &constraints = result->constraints;
       dealii::DoFTools::make_hanging_node_constraints(dofs, constraints);
@@ -510,7 +515,7 @@ namespace py_dealii
               {
                 std::map<DofIndex, double> boundary_values;
                 dealii::VectorTools::interpolate_boundary_values(
-                  mapping, dofs, boundary, function, boundary_values);
+                  *mapping, dofs, boundary, function, boundary_values);
                 for (const auto &[dof, prescribed_value] : boundary_values)
                   {
                     const auto [entry, inserted] =
@@ -533,7 +538,7 @@ namespace py_dealii
 
     auto
     assemble_system(const std::shared_ptr<DofLayout> &layout,
-                    const Mapping &mapping,
+                    const std::shared_ptr<const Mapping> &mapping,
                     const unsigned int quadrature_order,
                     const KernelForm &bilinear,
                     const KernelForm &linear,
@@ -554,7 +559,7 @@ namespace py_dealii
       Vector rhs(dofs.n_dofs());
       KernelEvaluation evaluate_matrix(bilinear, dofs, quadrature.size());
       KernelEvaluation evaluate_rhs(linear, dofs, quadrature.size());
-      dealii::FEValues<2> values(mapping, dofs.get_fe(), quadrature,
+      dealii::FEValues<2> values(*mapping, dofs.get_fe(), quadrature,
         basis_update_flags(bilinear.layout) | basis_update_flags(linear.layout) |
         bilinear.flags | linear.flags);
       ScalarCellTensor local_matrix, local_rhs;
@@ -734,6 +739,7 @@ namespace py_dealii
         return to_list(result);
       });
     nb::class_<SystemConstraints>(module, "AffineConstraints")
+      .def_prop_ro("_mapping", [](const SystemConstraints &system) { return system.mapping; })
       .def("is_constrained", [](const SystemConstraints &system, DofIndex i) {
         system.validate();
         check_index(i, system.size);
