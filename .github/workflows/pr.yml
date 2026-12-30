@@ -17,6 +17,7 @@ jobs:
       compiler: ${{ steps.paths.outputs.compiler }}
       runtime: ${{ steps.paths.outputs.runtime }}
       notebook: ${{ steps.paths.outputs.notebook }}
+      notebook_generation: ${{ steps.paths.outputs.notebook_generation }}
       dependencies: ${{ steps.paths.outputs.dependencies }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -50,6 +51,11 @@ jobs:
       packages: write
     uses: ./.github/workflows/notebook.yml
 
+  notebook_generation:
+    needs: changes
+    if: needs.changes.outputs.notebook_generation == 'true'
+    uses: ./.github/workflows/notebook-generation.yml
+
   dependencies:
     needs: changes
     if: needs.changes.outputs.dependencies == 'true'
@@ -63,7 +69,7 @@ jobs:
   required:
     name: Required PR checks
     if: always()
-    needs: [changes, compiler, runtime, notebook, docs, dependencies]
+    needs: [changes, compiler, runtime, notebook, notebook_generation, docs, dependencies]
     runs-on: ubuntu-24.04
     steps:
       - name: Check every selected suite

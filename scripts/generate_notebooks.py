@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Convert cataloged Python percent scripts into clean notebook bundles."""
+
+import argparse
+import hashlib
+import io
+import json
+import re
+import sys
+import tempfile
+import tokenize
+from pathlib import Path, PurePosixPath
+
+import nbformat
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+CATALOG = "site/catalog/catalog.json"
+COLLECTIONS = ("tutorial", "gallery")
+RUNNABLE = {"implemented", "published"}
+SEGMENT = r"[A-Za-z0-9_.-]+"
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+STEP = re.compile(r"step-([1-9][0-9]*)")
+GALLERY = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*")
+MARKER = re.compile(r'# %%(?: +(?P<markdown>\[markdown\]))?(?: +id="(?P<id>[A-Za-z0-9_-]{1,64})")? *')
+
+
+def convert(entry, source):
+    """Return a validated, unexecuted notebook from a catalog entry and UTF-8 text."""
+    name = entry["python"]
+    source = source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    lines = source.split("\n")
+    markers = []
+    try:
+        # Tokenization distinguishes delimiters from text inside multiline strings.
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            line, column = token.start
+            if token.type != tokenize.COMMENT or column or not token.string.startswith("# %%"):
+                continue
+            match = MARKER.fullmatch(token.string)
+            if not match:
+                raise ValueError(f"{name}:{line}: malformed percent cell header")
+            markers.append((line, match))
+        compile(source, name, "exec", dont_inherit=True)
+    except tokenize.TokenError as error:
+        raise ValueError(f"{name}:{error.args[1][0]}: {error.args[0]}") from error
+    except SyntaxError as error:
+        raise ValueError(f"{name}:{error.lineno}: {error.msg}") from error
+
+    if not markers or any(
+        line.strip() and not line.startswith("#") for line in lines[: markers[0][0] - 1]
+    ):
+        raise ValueError(f"{name}: start the script with a percent cell after the optional comment header")
+
+    cells = []
+    ids = set()
+    has_code = False
+    for index, (line, marker) in enumerate(markers):
+        end = markers[index + 1][0] - 1 if index + 1 < len(markers) else len(lines)
+        contents = lines[line:end]
+        cell_id = marker["id"] or f"cell-{index + 1}"
+        if cell_id in ids:
+            raise ValueError(f"{name}:{line}: duplicate cell ID {cell_id}")
+        ids.add(cell_id)
+        if marker["markdown"]:
+            markdown = []
+            for number, content in enumerate(contents, start=line + 1):
+                if content.strip() and not content.startswith(("# ", "#\t")) and content != "#":
+                    raise ValueError(f"{name}:{number}: Markdown cell lines must be Python comments")
+                markdown.append(content[2:] if content.startswith(("# ", "#\t")) else "")
+            while markdown and not markdown[-1]:
+                markdown.pop()
+            if index == 0:
+                if not markdown or not re.fullmatch(r"# +\S.*", markdown[0]):
+                    raise ValueError(f"{name}:{line + 1}: first Markdown line must be a level-one title")
+                upstream = entry["upstream"]
+                chapter, pinned_source = upstream["documentation"], upstream["source"]
+                if any(not re.fullmatch(r"https://[^\s<>]+", url) for url in (chapter, pinned_source)):
+                    raise ValueError(f"{entry['id']}: expected HTTPS upstream links from the catalog")
+                original = ("Original C++ tutorial" if entry["collection"] == "tutorial"
+                            else "Original Code Gallery entry")
+                markdown[1:1] = ["", f"[{original}](<{chapter}>) · [Pinned source](<{pinned_source}>)"]
+                if len(markdown) > 3 and markdown[3]:
+                    markdown.insert(3, "")
+            cells.append(nbformat.v4.new_markdown_cell("\n".join(markdown), id=cell_id))
+        else:
+            if index == 0:
+                raise ValueError(f"{name}:{line}: the first cell must be Markdown with a title")
+            code = "\n".join(contents).rstrip("\n")
+            try:
+                compile(code, name, "exec", dont_inherit=True)
+            except SyntaxError as error:
+                raise ValueError(f"{name}:{line + (error.lineno or 0)}: {error.msg}") from error
+            has_code |= any(line.strip() and not line.lstrip().startswith("#") for line in contents)
+            cells.append(nbformat.v4.new_code_cell(code, id=cell_id))
+
+    if not has_code:
+        raise ValueError(f"{name}: expected at least one nonempty code cell")
+    notebook = nbformat.v4.new_notebook(
+        cells=cells,
+        metadata={
+            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+            "language_info": {"name": "python", "file_extension": ".py", "mimetype": "text/x-python"},
+        },
+    )
+    nbformat.validate(notebook)
+    return notebook
+
+
+def relative_path(value):
+    parts = value.split("/")
+    if any(part in (".", "..") or not re.fullmatch(SEGMENT, part) for part in parts):
+        raise ValueError(f"unsafe relative path {value!r}")
+    return PurePosixPath(value)
+
+
+def read_file(repository, value, allowed):
+    path = relative_path(value)
+    if not path.is_relative_to(allowed):
+        raise ValueError(f"{value}: expected a path under {allowed}")
+    resolved = (repository / path).resolve()
+    if not resolved.is_relative_to(repository / allowed):
+        raise ValueError(f"{value}: resolves outside {allowed}")
+    if not resolved.is_file():
+        raise ValueError(f"missing file {value}")
+    return resolved.read_bytes()
+
+
+def file_record(path, data, **metadata):
+    return {"path": path, "sha256": hashlib.sha256(data).hexdigest(), **metadata}
+
+
+def json_bytes(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def bundle_path(entry):
+    collection, slug, entry_id = (entry[key] for key in ("collection", "slug", "id"))
+    if collection not in COLLECTIONS or not SLUG.fullmatch(slug):
+        raise ValueError(f"{entry_id}: invalid collection or slug")
+    return PurePosixPath(collection, slug)
+
+
+def build_bundle(entry, repository=REPOSITORY):
+    """Return bundle-relative POSIX filenames and exact bytes, without writing or running code."""
+    collection = bundle_path(entry).parts[0]
+    entry_id, source_path = entry["id"], entry["python"]
+    step = STEP.fullmatch(entry_id)
+    if entry["status"] not in RUNNABLE:
+        raise ValueError(f"{entry_id}: entry is planned and has no runnable port")
+    if not isinstance(source_path, str):
+        raise ValueError(f"{entry_id}: expected a runnable Python source")
+    if collection == "tutorial":
+        if not step or entry["slug"] != entry_id:
+            raise ValueError(f"{entry_id}: invalid numbered tutorial ID or slug")
+        stem = f"step{step[1]}"
+        source_dir = f"examples/{stem}"
+        if source_path != f"{source_dir}/{stem}.py":
+            raise ValueError(f"{entry_id}: expected the canonical source {source_dir}/{stem}.py")
+    else:
+        if not GALLERY.fullmatch(entry_id) or not source_path.endswith(".py"):
+            raise ValueError(f"{entry_id}: invalid Gallery ID or Python source")
+        source_dir = f"examples/gallery/{entry_id}"
+
+    repository = Path(repository).resolve()
+    source = read_file(repository, source_path, source_dir)
+    source_name = PurePosixPath(source_path).name
+    notebook_name = PurePosixPath(source_path).with_suffix(".ipynb").name
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
+    except SyntaxError as error:
+        raise ValueError(f"{source_path}: {error.msg}") from error
+    if encoding not in {"utf-8", "utf-8-sig"}:
+        raise ValueError(f"{source_path}: expected a UTF-8 Python script")
+    notebook = convert(entry, source.decode(encoding))
+    notebook_data = json_bytes(notebook)
+    files = {source_name: source, notebook_name: notebook_data}
+    manifest_name = "manifest.json"
+    reserved = {PurePosixPath(name) for name in (*files, manifest_name)}
+    inputs = []
+    for item in sorted(entry["inputs"], key=lambda item: item["target"]):
+        target = relative_path(item["target"])
+        if any(target.is_relative_to(path) or path.is_relative_to(target) for path in reserved):
+            raise ValueError(f"{entry_id}: conflicting input target {target}")
+        reserved.add(target)
+        data = read_file(repository, item["path"], "examples")
+        files[target.as_posix()] = data
+        inputs.append(file_record(target.as_posix(), data, repository_path=item["path"],
+                                  attribution=item["attribution"]))
+
+    files[manifest_name] = json_bytes({
+        "schema_version": 1,
+        "stage": "converted",
+        "entry": {key: entry[key] for key in ("collection", "id", "slug")},
+        "source": file_record(source_name, source, repository_path=source_path),
+        "notebook": file_record(notebook_name, notebook_data),
+        "inputs": inputs,
+        "run_profile": entry["run_profile"],
+    })
+    return files
+
+
+def output_file(root, path):
+    for parent in reversed(path.parents):
+        folder = root / parent
+        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+            raise ValueError(f"{folder}: expected an output directory without a symlink")
+    candidate = root / path
+    if candidate.is_symlink() or (candidate.exists() and not candidate.is_file()):
+        raise ValueError(f"{candidate}: expected an output file without a symlink")
+    return candidate
+
+
+def write_file(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            handle.write(data)
+            handle.close()
+            temp.chmod(0o644)
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def stage(entries, output, repository, *, check, all_entries):
+    if output.is_symlink() or (output.exists() and not output.is_dir()):
+        raise ValueError(f"{output}: expected an output directory without a symlink")
+    output = output.resolve()
+    expected = {}
+    selected = set()
+    for entry in entries:
+        base = bundle_path(entry)
+        if base in selected:
+            raise ValueError(f"duplicate bundle {base}")
+        selected.add(base)
+        for filename, data in build_bundle(entry, repository).items():
+            expected[base / filename] = data
+
+    changed = {}
+    problems = []
+    for relative, data in expected.items():
+        path = output_file(output, relative)
+        if not path.exists():
+            problems.append(f"missing {relative}")
+            changed[path] = data
+        elif path.read_bytes() != data:
+            problems.append(f"changed {relative}")
+            changed[path] = data
+    if check:
+        scopes = map(PurePosixPath, COLLECTIONS) if all_entries else sorted(selected)
+        for scope in scopes:
+            folder = output / scope
+            if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+                problems.append(f"unexpected {scope}")
+                continue
+            for path in sorted(folder.rglob("*")):
+                relative = path.relative_to(output)
+                if (path.is_symlink() or not path.is_dir()) and relative not in expected:
+                    problems.append(f"unexpected {relative}")
+        return problems
+
+    for path, data in changed.items():
+        write_file(path, data)
+    return []
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--step", type=int, metavar="N", help="convert numbered tutorial N")
+    selection.add_argument("--gallery", metavar="ID", help="convert a case-sensitive Gallery project ID")
+    selection.add_argument("--all", action="store_true", help="convert all implemented and published entries")
+    parser.add_argument("--output", type=Path, required=True, help="directory for generated downloads")
+    parser.add_argument("--check", action="store_true", help="report missing, changed or unexpected files without writing")
+    args = parser.parse_args()
+    try:
+        catalog = json.loads((REPOSITORY / CATALOG).read_bytes())
+        if catalog["schema_version"] != 1:
+            raise ValueError("unsupported tutorial catalog version")
+        if args.all:
+            entries = [entry for entry in catalog["entries"] if entry["status"] in RUNNABLE]
+        else:
+            collection, entry_id = (("tutorial", f"step-{args.step}") if args.step is not None
+                                    else ("gallery", args.gallery))
+            entries = [entry for entry in catalog["entries"]
+                       if (entry["collection"], entry["id"]) == (collection, entry_id)]
+            if not entries:
+                raise ValueError(f"unknown {collection} entry {entry_id}")
+        problems = stage(entries, args.output, REPOSITORY, check=args.check, all_entries=args.all)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+        parser.exit(1, f"{parser.prog}: {error}\n")
+    if problems:
+        parser.exit(1, "\n".join(problems) + "\n")
+    print(f"{'Checked' if args.check else 'Generated'} {len(entries)} notebook bundle(s).")
+
+
+if __name__ == "__main__":
+    main()

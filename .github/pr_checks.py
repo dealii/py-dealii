@@ -3,6 +3,7 @@
 import argparse
 import sys
 
+from notebook_generation_changes import affects_notebook_generation
 from tutorial_changes import CONTENT_ROOTS, registered_paths, report, snapshot
 
 
@@ -10,7 +11,7 @@ def select(paths, *, tutorials=None):
     paths = set(paths)
     all_suites = {".github/pr_checks.py", ".github/workflows/pr.yml"}
     if all_suites.intersection(paths):
-        return {"compiler", "runtime", "notebook", "docs", "dependencies"}
+        return {"compiler", "runtime", "notebook", "docs", "dependencies", "notebook_generation"}
 
     if tutorials is None:
         tutorials = bool(registered_paths().intersection(paths)) or any(
@@ -58,6 +59,8 @@ def select(paths, *, tutorials=None):
             ("docs/", "site/")
         ):
             suites.add("docs")
+    if affects_notebook_generation(paths):
+        suites.add("notebook_generation")
     return suites
 
 
@@ -72,5 +75,5 @@ if __name__ == "__main__":
         tutorials = before != after
         print(report(before, after), file=sys.stderr)
     selected = select(paths, tutorials=tutorials)
-    for name in ("compiler", "runtime", "notebook", "docs", "dependencies"):
+    for name in ("compiler", "runtime", "notebook", "docs", "dependencies", "notebook_generation"):
         print(f"{name}={str(name in selected).lower()}")
