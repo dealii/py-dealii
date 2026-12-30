@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("dealii._native")
 import dealii as d
+from dealii import _native
 
 
 def square_layout(degree=1, refinements=1, *, colorize=False):
@@ -104,6 +105,20 @@ def test_mesh_generation_invalidates_handler_and_interpolation():
     with pytest.raises(ValueError, match="triangulation changed"):
         len(values)
     with pytest.raises(ValueError, match="mesh changed after distribution"):
+        d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
+
+
+def test_dof_change_before_result_creation_is_detected(monkeypatch):
+    dh = square_layout()
+    native_interpolate = _native._interpolate_constant_boundary_values
+
+    def interpolate_and_redistribute(*args):
+        values = native_interpolate(*args)
+        dh.distribute_dofs(dh.finite_element)
+        return values
+
+    monkeypatch.setattr(_native, "_interpolate_constant_boundary_values", interpolate_and_redistribute)
+    with pytest.raises(ValueError, match="DoF layout changed"):
         d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
 
 

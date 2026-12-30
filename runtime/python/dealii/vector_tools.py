@@ -12,10 +12,10 @@ from .model.objects import DoFHandler, _native, _real_scalar
 class _BoundaryValues(Mapping):
     """Read-only values indexed by global DoF, bound to their source layout."""
 
-    def __init__(self, dh, values):
+    def __init__(self, dh, values, mesh_generation, layout_generation):
         self._dof_handler = dh
-        self._mesh_generation = dh.triangulation.generation
-        self._layout_generation = dh.layout_generation
+        self._mesh_generation = mesh_generation
+        self._layout_generation = layout_generation
         self._values = values
 
     def _validate_layout(self, dh):
@@ -64,7 +64,11 @@ class VectorTools:
         native = _native()
         if not isinstance(mapping, native.Mapping):
             raise TypeError("Expected a dealii Mapping")
+        mesh_generation = dh.triangulation.generation
+        layout_generation = dh.layout_generation
         values = native._interpolate_constant_boundary_values(
             dh._handle, int(boundary_id), value, mapping,
         )
-        return _BoundaryValues(dh, values)
+        result = _BoundaryValues(dh, values, mesh_generation, layout_generation)
+        result._validate_layout(dh)
+        return result
