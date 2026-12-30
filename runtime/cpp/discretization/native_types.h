@@ -79,6 +79,14 @@ namespace py_dealii
     std::uint64_t
     marking_generation() const;
 
+    // Identify the current preparation and the one used by the last topology
+    // change, if that change successfully executed a prepared local adaptation.
+    std::optional<std::uint64_t>
+    prepared_marking_generation() const;
+
+    std::optional<std::uint64_t>
+    executed_marking_generation() const;
+
     // All topology changes go through this wrapper and advance generation().
     const Native &
     native() const;
@@ -110,6 +118,8 @@ namespace py_dealii
     Native triangulation;
     std::uint64_t mesh_generation = 0;
     std::uint64_t flags_generation = 0;
+    std::optional<std::uint64_t> prepared_marking;
+    std::optional<std::uint64_t> executed_marking;
   };
 
   template <int dim, int spacedim>

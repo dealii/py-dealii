@@ -247,6 +247,44 @@ np.testing.assert_allclose(stiffness, np.einsum("q,qid,qjd->ij", weights, grad, 
 np.testing.assert_allclose(load, phi.T @ weights, atol=1e-12)
 ```
 
+## Solution transfer
+
+```text wrap
+d.SolutionTransfer(source)
+d.SolutionTransfer.prepare(self)
+d.SolutionTransfer.interpolate(self, space, *, bcs=())
+```
+
+`d.SolutionTransfer(u)` transfers a serial scalar Q1 or Q2 field across
+one local adaptation of a quadrilateral mesh. The same constructor is
+available as `d.Dimensions(2).SolutionTransfer(u)`.
+
+Retain the source `DoFHandler` and element. Mark cells, call
+`tria.prepare_coarsening_and_refinement()`, and call `transfer.prepare()`
+to snapshot the field. Edits committed before preparation are included.
+Later edits have no effect on the snapshot. Execute the local change,
+redistribute the retained handler once with the same element, then construct
+`V_new = d.FunctionSpace(tria, fe, dh)`. Creating the destination via
+`d.FunctionSpace(tria, "Q", degree)` allocates a different handler and is
+unsupported for transfer.
+
+`transfer.interpolate(V_new, bcs=())` returns a new `Function` in the
+destination space. The old space and field stay stale. Interpolation rebuilds
+hanging-node constraints and can apply `DirichletBC` values defined on the
+current layout, including scalar coordinate expressions. deal.II uses
+pointwise interpolation for these nodal elements. Coarsening can discard
+fine-scale detail.
+
+Each prepared transfer can be used once or dropped at any point. To transfer
+several fields, prepare one object per field against the same marked mesh
+and interpolate each on the matching redistributed layout. Every object
+stores its own snapshot and native interpolation data. Flag edits before
+execution invalidate any earlier transfer preparation.
+
+Run the [affine field tutorial](../../examples/solution-transfer/solution_transfer.py)
+from the repository root with
+`python examples/solution-transfer/solution_transfer.py`.
+
 ## Mesh export
 
 ```text wrap
@@ -467,7 +505,7 @@ array is in global DoF order with zero entries at constrained indices.
 
 Compare the two actions with the assembled matrix using the
 [same quadrature and constraints](../../tests/integration/test_operator_action.py).
-Adaptive assembly and transfer, the planned CG overload, MPI and 3D runtime
+Adaptive assembly, the planned CG overload, MPI and 3D runtime
 execution belong to the [proposed adaptive contract](../adaptive-contract.md)
 and [project plan](../plan.md). The [standalone compiler](ufl.md) has its own,
 separate element and form coverage.

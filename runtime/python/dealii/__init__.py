@@ -15,6 +15,7 @@ from .model import (
     VectorFunctionSpace,
 )
 from .vector_tools import VectorTools
+from .solution_transfer import SolutionTransfer
 
 __all__ = [
     "AssembledSystem",
@@ -36,6 +37,7 @@ __all__ = [
     "Triangulation",
     "VectorFunctionSpace",
     "VectorTools",
+    "SolutionTransfer",
     "assemble",
     "apply",
     "assemble_system",

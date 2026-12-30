@@ -4,6 +4,7 @@
 #include "discretization/fe_values_bindings.h"
 #include "discretization/grid_out.h"
 #include "discretization/native_bindings.templates.h"
+#include "discretization/solution_transfer.h"
 #include "discretization/triangulation_cell_bindings.h"
 #include "discretization/triangulation_manifold_bindings.h"
 #include "kernel/assembly_bindings.h"
@@ -30,5 +31,6 @@ namespace py_dealii
     register_constant_boundary_values(module);
     register_assembly_2_2(module);
     register_grid_out(module);
+    register_solution_transfer(module);
   }
 } // namespace py_dealii
