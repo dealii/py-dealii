@@ -6,6 +6,7 @@
 #include "local_cell_assembly.h"
 
 #include "action/matrix_free_action.h"
+#include "assembly/matrix_tools_bindings.h"
 #include "assembly/boundary_values_bindings.h"
 #include "assembly/scalar_assembly.h"
 #include "assembly/sparse_matrix_bindings.h"
@@ -289,7 +290,7 @@ namespace py_dealii::detail
         {
           Constraints empty;
           empty.close();
-          matrix = std::make_shared<SparseOperator>(layout, empty);
+          matrix = std::make_shared<SparseOperator>(layout, empty, BoundaryTreatment::raw);
         }
 
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
@@ -555,6 +556,7 @@ namespace py_dealii::detail
                                                   snapshot.generation);
         }), "pattern"_a);
       bind_sparse_matrix_writes(matrix_type);
+      register_matrix_tools<DofLayout>(module);
       matrix_type
         .def_prop_ro("dim", [](const SparseOperator &) { return dim; })
         .def_prop_ro("spacedim", [](const SparseOperator &) { return spacedim; })

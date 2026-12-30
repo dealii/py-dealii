@@ -71,6 +71,7 @@ _NAMESPACES = {
         "map_dofs_to_support_points",
     },
     "VectorTools": {"interpolate_boundary_values"},
+    "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
         "hyper_ball", "hyper_cube", "hyper_shell",
@@ -184,6 +185,9 @@ def _lookup_namespace_member(pair, namespace_name, operation):
         return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "VectorTools" and operation == "interpolate_boundary_values":
         if hasattr(_native_backend(pair), "_interpolate_coordinate_boundary_values"):
+            return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "MatrixTools" and operation == "apply_boundary_values":
+        if hasattr(_native_backend(pair), "_apply_boundary_values"):
             return _in_dimensions(getattr(namespace, operation), pair)
     return None
 
