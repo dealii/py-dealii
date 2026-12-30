@@ -14,6 +14,9 @@ class TestDiscretization(unittest.TestCase):
         triangulation = native.Triangulation
         self.assertIs(importlib.reload(native)._for_dimensions(2, 2).Triangulation,
                       triangulation)
+        interval = native._for_dimensions(1, 1)
+        self.assertIsNot(interval.Triangulation, triangulation)
+        self.assertIs(importlib.reload(native)._for_dimensions(1, 1), interval)
         volume = native._for_dimensions(3, 3)
         self.assertIsNot(volume, native)
         self.assertIsNot(volume.FE_Q, native.FE_Q)

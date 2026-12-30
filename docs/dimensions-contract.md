@@ -2,11 +2,12 @@
 
 [Component contracts](contracts.md) · [Adaptive step-6 contract](adaptive-contract.md) · [Capability matrix](development-status.md#dimension-capabilities) · [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35) · [Triangulation and GridGenerator decision](https://github.com/dealii/py-dealii/issues/48)
 
-`Dimensions` accepts all six pairs. The current numerical runtime is serial
-`(2, 2)` and the module exposes its operations directly as shorthand. Step-6
-uses the `(2, 2)` quadrilateral path. The sections below also describe proposed
-features for later stages. See the [capability matrix](development-status.md#dimension-capabilities)
-for operation availability.
+`Dimensions` accepts all six pairs. The numerical runtime includes the serial
+`(1, 1)` interval, `(2, 2)` planar and `(3, 3)` hexahedral pairs. The
+module exposes the `(2, 2)` operations directly as shorthand. Step-6 uses the
+`(2, 2)` quadrilateral path. See the
+[capability matrix](development-status.md#dimension-capabilities) for
+operation availability.
 
 ## Context and compatibility
 

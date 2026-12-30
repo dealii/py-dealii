@@ -131,15 +131,15 @@ The example checks equilibrium and finite-difference variations at quadrature po
 
 The [dimension context API](dimensions-contract.md) dispatches installed
 operations by topological and spatial dimension. The module shorthand and
-`Dimensions(2)` use the same `(2, 2)` registrations. `Dimensions(3)` enables
-hexahedral discretization and assembled linear solves. The two `(2, 2)` cell
-families share a context. UFL facet forms are deferred for all rows, and
-unsupported operations report their dimension pair.
-
+`Dimensions(2)` use the same `(2, 2)` registrations. `Dimensions(1)` and
+`Dimensions(3)` enable interval and hexahedral discretization and assembled
+linear solves, respectively. The two `(2, 2)` cell families share a context.
+UFL facet forms are deferred for all rows, and unsupported operations report
+their dimension pair.
 
 | Pair and reference cell | Grid and DoF layout | Field spaces | Public FEValues and facets | Standalone UFL and JIT for H¹ cell forms |
 | --- | --- | --- | --- | --- |
-| `(1, 1)` interval | D4 planned | D4 scalar and singleton vector planned | D4 checks endpoints | Scalar values and physical derivatives tested |
+| `(1, 1)` interval | Interval generation, endpoint IDs, global refinement and DoF support points tested | Scalar Q1/Q2 and singleton vector tested | Endpoint constraints tested. Public FEValues and point-face evaluation unavailable | Scalar values and physical derivatives tested |
 | `(1, 2)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | Scalar values and ambient gradient slots tested |
 | `(1, 3)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | Scalar and singleton-vector values and ambient gradient slots tested |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Scalar and one- or two-component Q1/Q2 tested | Adaptive step-6 and T5 planned | Tested |
@@ -149,7 +149,7 @@ unsupported operations report their dimension pair.
 
 | Pair and reference cell | Global cell assembly and constrained solve | FEValues and MatrixFree action | Nonlinear solve | Adaptive traversal, estimator, transfer and output |
 | --- | --- | --- | --- | --- |
-| `(1, 1)` interval | D4 scalar planned | Deferred | Deferred | Deferred |
+| `(1, 1)` interval | Scalar Q1/Q2 cell assembly and constrained solve tested, including inhomogeneous lifting. Singleton vector Q1 reaction–diffusion tested | Deferred | Deferred | Deferred |
 | `(1, 2)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
 | `(1, 3)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Tested for scalar and one- or two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
