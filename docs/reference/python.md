@@ -789,6 +789,49 @@ Install PyVista separately to use this method. If PyVista cannot be imported,
 layout and raises `ValueError` on a stale layout or `RuntimeError` during an
 active field edit.
 
+### Active-cell indicators
+
+Register a `CellData` field alongside a Function using the same triangulation
+and mesh generation. The Function supplies the DoF layout. A CellData field
+is a scalar in `cell_data` even when its size equals the number of DoFs.
+Cell values use Float64 in both VTU and PyVista. Each value follows its active
+cell into the corresponding output cell, including on locally refined meshes.
+For Q2 with `MappingQ1`, two intervals along each reference axis give nine
+samples in one Lagrange quadrilateral on the original degree-one geometry.
+
+```python
+from pathlib import Path
+
+import numpy as np
+import pyvista as pv
+
+# Use the constraint-distributed solution from the solve. For explicit
+# constraints and a raw Function, distribute on a copy before exporting:
+# u = d.Function(space).assign(raw)
+# constraints.distribute(u)
+eta = d.CellData(tria, np.arange(tria.n_active_cells(), dtype=float))
+path = Path("solution-0.vtu")
+write_vtu(path, solution=u, error=eta)
+
+grid = pv.read(path)
+for row, cell in enumerate(tria.active_cells()):
+    assert grid.cell_data["error"][row] == eta[cell]
+
+grid.plot(scalars="solution", preference="point", show_edges=True)
+grid.plot(scalars="error", preference="cell", show_edges=True)
+```
+
+The named-field form is `d.DataOut(solution=u, error=eta)`. For explicit
+registration, use `out = d.DataOut(solution=u)` followed by
+`out.add_data_vector(eta, "error")`.
+
+Output takes a snapshot of the supplied Function and CellData values. Call
+`build_patches()` again to refresh an explicitly built snapshot. Write each
+cycle before adapting the mesh and construct a new CellData and DataOut
+after adaptation. In ParaView, open the grouped `solution-*.vtu` file series
+and click **Apply**. Use the time controls to select the cycle and the
+coloring menu to choose the point solution or the cell indicator.
+
 ## Boundary interpolation
 
 ```text wrap

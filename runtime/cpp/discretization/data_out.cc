@@ -1,4 +1,6 @@
+#include "cell_data.h"
 #include "data_out.h"
+#include "data_out_cell_data.h"
 #include "data_out_vtk.h"
 #include "native_types.h"
 
@@ -88,6 +90,54 @@ namespace py_dealii
         stream.open(path, std::ios::binary);
         output.write_vtu(stream);
         stream.close();
+        detail::append_vtu_cell_data(path, cell_values);
+      }
+
+      void
+      set_cell_fields(const std::vector<std::pair<std::string, const CellData *>> &fields)
+      {
+        const auto &mesh = *layout->triangulation();
+        const auto &tria = mesh.native();
+        const auto [first_cell, next_cell] = output.get_cell_selection();
+        // deal.II builds patches in the order of its cell selection. Walk
+        // that same selection to map each output cell to its active-cell ID.
+        std::vector<unsigned int> active_indices;
+        active_indices.reserve(tria.n_active_cells());
+        for (auto cell = first_cell(tria); cell != tria.end(); cell = next_cell(tria, cell))
+          active_indices.push_back(cell->active_cell_index());
+        if (active_indices.size() != output.get_patches().size() ||
+            active_indices.size() != tria.n_active_cells())
+          throw std::logic_error("DataOut needs one patch per active cell for CellData");
+
+        detail::VtkCellData ordered;
+        ordered.reserve(fields.size());
+        std::vector<double> snapshot(tria.n_active_cells());
+        for (const auto &[name, field] : fields)
+          {
+            if (field == nullptr)
+              throw std::invalid_argument("DataOut needs a CellData field");
+            field->validate_for(mesh);
+            field->copy_to(dealii::make_array_view(snapshot));
+            auto &values = ordered.emplace_back(name, std::vector<double>{}).second;
+            values.reserve(active_indices.size());
+            for (const auto index : active_indices)
+              values.push_back(snapshot[index]);
+          }
+        cell_values = std::move(ordered);
+      }
+
+      nb::dict
+      cell_arrays() const
+      {
+        nb::dict arrays;
+        for (const auto &[name, values] : cell_values)
+          {
+            auto copy = std::make_unique<double[]>(values.size());
+            std::copy(values.begin(), values.end(), copy.get());
+            arrays[nb::str(name.c_str())] =
+              detail::own_vtk_array(std::move(copy), {values.size()}).cast();
+          }
+        return arrays;
       }
 
       nb::tuple
@@ -124,6 +174,7 @@ namespace py_dealii
       std::shared_ptr<const Mapping> mapping;
       std::deque<dealii::Vector<double>> function_values;
       detail::DataOutWithVtkArrays<dim, spacedim> output;
+      detail::VtkCellData cell_values;
     };
   }
 
@@ -134,9 +185,12 @@ namespace py_dealii
     if constexpr (dim == spacedim || dim == 2)
       {
         using Patches = DataOutPatches<dim, spacedim>;
-        nb::class_<Patches>(module, "_DataOutPatches")
+        auto patches = nb::class_<Patches>(module, "_DataOutPatches")
           .def("write_vtu", &Patches::write_vtu, nb::arg("path"))
-          .def("vtk_arrays", &Patches::vtk_arrays);
+          .def("vtk_arrays", &Patches::vtk_arrays)
+          .def("cell_arrays", &Patches::cell_arrays);
+        if constexpr (dim == 2 && spacedim == 2)
+          patches.def("_set_cell_fields", &Patches::set_cell_fields, nb::arg("fields"));
         module.def("_build_data_out_patches",
                    [](std::shared_ptr<typename Patches::Layout> layout,
                       std::shared_ptr<const typename Patches::Mapping> mapping,
