@@ -431,7 +431,8 @@ from pathlib import Path
 import dealii as d
 
 tria = d.Triangulation()
-d.GridIn(tria).read_ucd(Path("examples/step5/circle-grid.inp"))
+reader = d.GridIn(tria)
+reader.read_ucd(Path("examples/step5/circle-grid.inp"))
 space = d.FunctionSpace(tria, "Q", 1)
 ```
 
