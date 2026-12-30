@@ -1,11 +1,14 @@
 # py-dealii documentation site
 
-Install the Node 24 version in [`.node-version`](.node-version). From the
-repository root, install from the lockfile, build and test the static output,
-then preview it under the project prefix.
+Use Python 3 and the Node 24 version in [`.node-version`](.node-version).
+Generate the [verified chapter bundles](#preview-and-verify-executed-chapters)
+before building the site. From the repository root, install from the
+lockfile, build and test the static output, then preview it under the
+project prefix.
 
 ```sh
 npm ci --prefix site
+export PY_DEALII_NOTEBOOKS="$PWD/build/published"
 npm run build --prefix site
 npm test --prefix site
 npm run preview --prefix site
@@ -14,7 +17,8 @@ npm run preview --prefix site
 Open [the local home page](http://127.0.0.1:4321/py-dealii/) or load the
 [Poisson tutorial](http://127.0.0.1:4321/py-dealii/tutorials/poisson/) directly.
 Use `npm run dev --prefix site` when editing the site. The production build
-writes to `site/dist/` and runs without deal.II or the Python packages.
+writes to `site/dist/`. It reads the verified bundles using Python’s standard
+library. Kernel execution runs separately.
 Starlight builds the Pagefind index from the rendered pages. Fonts and math
 styles are bundled locally.
 
@@ -32,15 +36,16 @@ origin to `https://dealii.github.io`.
 
 On a pull request, [Pull request checks](https://github.com/dealii/py-dealii/actions/workflows/pr.yml)
 selects the documentation suite for tutorial inputs, other manual content and
-site infrastructure. A library-only change skips the site build. The suite
+site infrastructure. Runtime and compiler inputs that affect executed
+chapters also select the site build. The suite
 builds the static site, checks links and anchors, and uses Astro preview to
 check direct page requests, local assets, search and the custom 404. Download
 `documentation-preview` from the PR run to inspect the site.
 
 [Publish documentation](https://github.com/dealii/py-dealii/actions/workflows/pages.yml)
 compares each upstream `main` revision with the last successful Pages
-deployment. A change to a tutorial guide, Code Gallery entry, registered input or tutorial
-navigation can trigger automatic publication. A standalone change elsewhere
+deployment. Chapter sources, declared inputs, execution dependencies and
+tutorial navigation can trigger automatic publication. A standalone change elsewhere
 in the manual becomes public with the next tutorial publication or a manual
 rebuild. No PR preview supplies Pages artifacts.
 
@@ -126,10 +131,12 @@ the API reference can use `/reference/...`.
 
 Set `PY_DEALII_NOTEBOOKS` to the root containing the verified execution
 bundles. Use the same repository revision to produce the bundles and build
-the site. For example, after generating and checking the short profile into
-`build/published`, run these commands from the repository root.
+the site. With the notebook runtime installed, run these commands from the
+repository root.
 
 ```sh
+python scripts/generate_notebooks.py --all --execute --output build/published
+python scripts/generate_notebooks.py --all --execute --output build/published --check
 PY_DEALII_NOTEBOOKS="$PWD/build/published" npm run build --prefix site
 npm run preview --prefix site
 ```
