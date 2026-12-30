@@ -56,7 +56,7 @@ export const sections = [
       {
         slug: 'verification/results',
         source: 'docs/development-status.md',
-        sections: ['Tested configurations', 'Hyperelastic evidence', 'Measured costs'],
+        sections: ['Tested configurations', 'Hyperelastic evidence', 'Measured costs', 'Dimension capabilities'],
         description: 'Review historical configurations, numerical outcomes and measured agreement.',
       },
       {
