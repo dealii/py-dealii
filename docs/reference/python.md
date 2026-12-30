@@ -146,7 +146,9 @@ from pathlib import Path
 import dealii as d
 
 tria = d.Triangulation()
-d.GridGenerator.subdivided_hyper_rectangle(tria, [1, 1], (0., 0.), (1., 1.))
+d.GridGenerator.subdivided_hyper_rectangle(
+    tria, [1, 1], (0., 0.), (1., 1.)
+)
 tria.refine_global(1)
 out = d.GridOut()
 out.write_svg(tria, "grid.svg")
