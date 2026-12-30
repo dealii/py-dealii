@@ -1,0 +1,25 @@
+$MeshFormat
+2.2 0 8
+$EndMeshFormat
+$PhysicalNames
+4
+1 41 "Bottom edge"
+1 52 "Right edge"
+2 73 "Lower material"
+2 74 "Upper material"
+$EndPhysicalNames
+$Nodes
+4
+10 0 0 0
+20 2.123456789012345 0 0
+30 2.75 1.5 0
+40 0.25 1.125 0
+$EndNodes
+$Elements
+5
+1 15 2 0 100 10
+2 1 2 41 110 10 20
+3 1 2 52 120 20 30
+4 2 2 73 210 10 20 30
+5 2 2 74 220 10 30 40
+$EndElements

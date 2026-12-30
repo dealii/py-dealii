@@ -62,3 +62,20 @@ class GridIn:
         with open(filename, "rb") as stream:
             data = stream.read()
         _native()._read_ucd(triangulation._handle, data)
+
+    def read_msh(self, path):
+        """Read a planar ASCII Gmsh mesh from a text path."""
+        filename = fspath(path)
+        if not isinstance(filename, str):
+            raise TypeError("GridIn.read_msh expects a text path")
+        triangulation = self._triangulation
+        if triangulation is None:
+            raise ValueError(f"{filename}: attach a triangulation before reading a mesh")
+        if triangulation.n_active_cells():
+            raise ValueError(f"{filename}: the triangulation must be empty")
+        try:
+            with open(filename, "rb") as stream:
+                data = stream.read()
+            _native()._read_msh(triangulation._handle, data)
+        except ValueError as error:
+            raise ValueError(f"{filename}: {error}") from error

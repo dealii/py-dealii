@@ -27,6 +27,7 @@ nanobind_add_module(_native
   cpp/discretization/dof_cells.cc
   cpp/discretization/dof_support_points.cc
   cpp/discretization/fe_values_bindings.cc
+  cpp/discretization/grid_msh.cc
   cpp/discretization/grid_out.cc
   cpp/discretization/quadrature_bindings.cc
   cpp/discretization/quadrature_rule.cc
@@ -78,6 +79,18 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/ucd_reference_check.py"
             "$<TARGET_FILE:test_ucd_reference>"
             "${CMAKE_CURRENT_SOURCE_DIR}/../examples/step5/circle-grid.inp"
+  )
+
+  add_executable(test_msh_reference ../tests/discretization/msh_reference.cc)
+  target_link_libraries(test_msh_reference PRIVATE dealii::dealii)
+  add_test(
+    NAME native_gmsh_streams
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/msh_reference_check.py"
+            "$<TARGET_FILE:test_msh_reference>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/msh/skew-triangles-2.2.msh"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/msh/skew-quadrilateral-4.1.msh"
   )
 
   add_executable(test_native_cells
