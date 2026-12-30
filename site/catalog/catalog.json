@@ -1879,7 +1879,8 @@
         "program": "https://github.com/dealii/dealii/blob/02c5025ef5e042381dbd5772a73691520a4b1aea/examples/step-68/step-68.cc"
       },
       "prerequisites": [
-        "step-19"
+        "step-19",
+        "step-40"
       ]
     },
     {
@@ -2193,7 +2194,8 @@
         "program": "https://github.com/dealii/dealii/blob/02c5025ef5e042381dbd5772a73691520a4b1aea/examples/step-81/step-81.cc"
       },
       "prerequisites": [
-        "step-6"
+        "step-6",
+        "step-8"
       ]
     },
     {
@@ -2535,7 +2537,8 @@
         "program": "https://github.com/dealii/dealii/blob/02c5025ef5e042381dbd5772a73691520a4b1aea/examples/step-100/step-100.cc"
       },
       "prerequisites": [
-        "step-7"
+        "step-7",
+        "step-51"
       ]
     },
     {
@@ -2808,7 +2811,8 @@
         ]
       },
       "prerequisites": [
-        "step-12"
+        "step-12",
+        "step-40"
       ]
     },
     {
@@ -3154,7 +3158,9 @@
         ]
       },
       "prerequisites": [
-        "step-35"
+        "step-35",
+        "step-37",
+        "step-50"
       ]
     },
     {

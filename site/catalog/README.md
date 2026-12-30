@@ -9,9 +9,10 @@ the chapter and verified downloads to Pages and includes it in the notebook
 image's Start index.
 
 The [offline inventory](catalog.json) is generated from
-[pinned deal.II and Code Gallery sources](upstream.json). Following upstream's
-`steps.pl`, it reads the first line of `doc/tooltip`, `doc/kind` and
-`doc/builds-on`. It also reads Gallery titles, authors and dependencies, and
+[pinned deal.II and Code Gallery sources](upstream.json). Using upstream's
+`steps.pl` conventions, it reads `doc/tooltip` and `doc/kind` and resolves the
+whitespace-separated IDs in `doc/builds-on`, including continuation lines.
+It also reads Gallery titles, authors and dependencies, and
 preserves upstream licensing and attribution. The current pins include 91
 tutorials and 32 Gallery programs. Reading prerequisites help readers choose
 where to start and have no effect on execution or publication.

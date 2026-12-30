@@ -158,7 +158,7 @@ def make_entry(identifier, record, pins, gallery_pages):
         upstream["data_credit"] = "D. Sarah Stamps provided the data for the original tutorial."
     if step:
         upstream["program"] = f"{repo_url}/blob/{upstream['commit']}/{source_path}/{record['original_program']}"
-    prerequisites = [gallery_pages.get(link, link) for link in first_line(record["doc/builds-on"]).split()]
+    prerequisites = [gallery_pages.get(link, link) for link in record["doc/builds-on"].split()]
     return {
         "collection": collection,
         "id": identifier,
