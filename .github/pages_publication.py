@@ -7,7 +7,8 @@ import os
 import re
 import subprocess
 
-from tutorial_changes import digest, git, report, snapshot
+from api_changes import api_snapshot
+from tutorial_changes import changed_keys, digest, git, report, snapshot
 
 
 REPOSITORY = "dealii/py-dealii"
@@ -89,6 +90,13 @@ def is_ancestor(before, after):
     return True
 
 
+def publication_snapshot(revision):
+    tutorials = snapshot(revision)
+    if tutorials is None:
+        return None
+    return {"tutorials": tutorials, "api": api_snapshot(revision)}
+
+
 def freshness(candidate, latest, target, *, manual):
     if target is None:
         raise ValueError(f"No tutorial manifest at {candidate}")
@@ -96,27 +104,30 @@ def freshness(candidate, latest, target, *, manual):
         return True
     if manual or not is_ancestor(candidate, latest):
         return False
-    return target == snapshot(latest)
+    return target == publication_snapshot(latest)
 
 
 def publication(candidate, latest, baseline, *, manual):
-    target = snapshot(candidate)
+    target = publication_snapshot(candidate)
     if not freshness(candidate, latest, target, manual=manual):
         return False, "Skipping Pages because main has newer publication inputs."
     if baseline and not is_ancestor(baseline, candidate):
         return False, f"Skipping Pages because the last successful publication ({baseline}) is newer."
-    previous = snapshot(baseline) if baseline else None
+    previous = publication_snapshot(baseline) if baseline else None
     if not manual and previous == target:
-        return False, f"Tutorial inputs match the last successful publication ({baseline})."
-    reason = "Manual full rebuild." if manual else "Tutorial inputs have changed."
+        return False, f"Publication inputs match the last successful deployment ({baseline})."
+    reason = "Manual full rebuild." if manual else "Tutorial or API reference inputs have changed."
     if previous is None:
         reason += " No comparable deployed manifest is available, so this is a full build."
+    previous_tutorials = previous["tutorials"] if previous else None
+    api_changes = changed_keys(previous["api"] if previous else {}, target["api"])
     return True, (
         f"{reason}\n\n"
         f"Candidate: `{candidate}`  \n"
         f"Previous publication: `{baseline or 'none'}`  \n"
-        f"Tutorial digest: `{digest(target)}`\n\n"
-        f"```json\n{report(previous, target)}\n```"
+        f"Publication digest: `{digest(target)}`\n\n"
+        f"```json\n{report(previous_tutorials, target['tutorials'])}\n```\n\n"
+        f"Changed API reference inputs: {len(api_changes)}."
     )
 
 
@@ -141,13 +152,13 @@ def main():
         result, explanation = publication(candidate, latest_main(), baseline, manual=manual)
         outputs["build"] = str(result).lower()
         if result:
-            outputs["digest"] = digest(snapshot(candidate))
+            outputs["digest"] = digest(publication_snapshot(candidate))
             if deployment and deployment.artifact and not manual:
                 outputs.update(seed_run=deployment.run, seed_artifact=deployment.artifact)
     else:
-        target = snapshot(candidate)
-        if target is None or digest(target) != os.environ["EXPECTED_TUTORIAL_DIGEST"]:
-            raise ValueError("Pages build inputs disagree with the planned tutorial digest")
+        target = publication_snapshot(candidate)
+        if target is None or digest(target) != os.environ["EXPECTED_PUBLICATION_DIGEST"]:
+            raise ValueError("Pages build inputs disagree with the planned publication digest")
         latest = latest_main()
         if args.action == "deploy":
             deployment = last_publication()

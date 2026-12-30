@@ -1,8 +1,9 @@
-"""Check the manual against the installed packages in their usual CI jobs."""
+"""Validate API metadata against independent calls to the installed wheels."""
 
-import ast
+import hashlib
 import importlib
 import inspect
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -11,83 +12,132 @@ import sys
 import pytest
 
 
-reference = Path(__file__).resolve().parents[2] / "docs" / "reference"
+ROOT = Path(__file__).resolve().parents[2]
+GENERATOR = ROOT / "scripts" / "generate_api_reference.py"
+REVISION = "0123456789abcdef0123456789abcdef01234567"
+spec = importlib.util.spec_from_file_location("generate_api_reference", GENERATOR)
+api = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(api)
 
 
-def signatures(chapter, module):
-    """Read the public signatures displayed in a manual chapter."""
-    text = (reference / chapter).read_text(encoding="utf-8")
-    pattern = rf"^{re.escape(module)}\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(\([^\n]*\))?$"
-    entries = re.findall(pattern, text, flags=re.MULTILINE)
-    assert entries, f"No signatures for {module} in {chapter}"
-    assert len(entries) == len(dict(entries)), f"Repeated signatures in {chapter}"
-    return dict(entries)
+def inventory(artifact):
+    return {entry["name"]: entry for module in artifact["modules"] for entry in module["exports"]}
 
 
-def check_signature(public, shown):
-    actual = inspect.signature(public)
-    parameters = [
-        parameter.replace(annotation=inspect.Parameter.empty)
-        for parameter in actual.parameters.values()
-    ]
-    signature = actual.replace(parameters=parameters, return_annotation=inspect.Signature.empty)
-
-    def structure(text):
-        return ast.dump(ast.parse(f"def signature{text}: pass").body[0].args)
-
-    assert structure(shown) == structure(signature), f"{public.__name__}{signature}"
+def members(record):
+    return {entry["name"].rsplit(".", 1)[-1]: entry for entry in record["members"]}
 
 
-def test_runtime_reference():
+def assert_metadata(kind, directory):
+    subprocess.run([sys.executable, GENERATOR, "--package", kind, "--revision", REVISION,
+                    "--output", directory], cwd=directory.parent, check=True)
+    envelope = json.loads((directory / f"{kind}.json").read_bytes())
+    document = envelope["document"]
+    assert hashlib.sha256(document.encode()).hexdigest() == envelope["sha256"]
+    assert str(directory.parent) not in document
+    assert not re.search(r"\bat 0x[0-9a-fA-F]+\b", document)
+    artifact = json.loads(document)
+    assert artifact["revision"] == REVISION
+    assert artifact["schema"] == 1
+    assert artifact["kind"] == kind
+    return artifact
+
+
+def test_runtime_reference(tmp_path):
     runtime = importlib.import_module("dealii")
-    shown = signatures("python.md", "d")
-    assert set(runtime.__all__) <= {name.split(".")[0] for name in shown}
-    for path, signature in shown.items():
-        name, _, method = path.partition(".")
-        if name in runtime.__all__:
-            public = getattr(runtime, name)
-            check_signature(getattr(public, method) if method else public, signature)
-
-
-def test_native_exports_are_lazy_and_documented():
-    native = pytest.importorskip("dealii._native")
-    runtime = importlib.import_module("dealii")
-    documented = {name.split(".")[0] for name in signatures("python.md", "d")}
-    names = sorted(documented - set(runtime.__all__))
-    exposed = {
+    native = importlib.import_module("dealii._native")
+    artifact = assert_metadata("runtime", tmp_path / "first")
+    assert_metadata("runtime", tmp_path / "second")
+    assert (tmp_path / "first/runtime.json").read_bytes() == (tmp_path / "second/runtime.json").read_bytes()
+    shown = inventory(artifact)
+    lazy_native = {
         name for name in dir(native)
-        if not name.startswith("_")
-        and callable(getattr(native, name))
-        and getattr(runtime, name, None) is getattr(native, name)
+        if not name.startswith("_") and getattr(runtime, name, None) is getattr(native, name)
     }
-    assert names, "The manual should include the lazy native constructors"
-    assert set(names) == exposed - set(runtime.__all__)
+    assert set(shown) == {f"dealii.{name}" for name in {*runtime.__all__, *lazy_native}}
+    assert all(record["doc"] or record["signatures"] or record["members"] or "value" in record
+               for record in shown.values())
 
-    # Start at a fresh import boundary, even when earlier tests used the extension.
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import dealii, sys; "
-            "assert 'dealii._native' not in sys.modules; "
-            "assert all(callable(getattr(dealii, name)) for name in sys.argv[1:]); "
-            "assert 'dealii._native' in sys.modules",
-            *names,
-        ],
-        check=True,
-    )
+    grid = runtime.GridIn
+    assert inspect.signature(grid).parameters["triangulation"].default is None
+    assert shown["dealii.GridIn"]["signatures"][0]["text"] == "dealii.GridIn(triangulation=None)"
+    assert members(shown["dealii.GridIn"])["read_ucd"]["signatures"][0]["text"] == "dealii.GridIn.read_ucd(path)"
+    assert runtime.FE_Q(2).degree == 2
+    fe = shown["dealii.FE_Q"]
+    assert [signature["text"] for signature in fe["signatures"]] == ["dealii.FE_Q(degree: int)"]
+    native_degree = inspect.getattr_static(runtime.FE_Q, "degree")
+    degree = members(fe)["degree"]
+    assert isinstance(native_degree, property) and native_degree.fset is None
+    assert degree["kind"] == "property" and degree["type"] == "int" and not degree["writable"]
+    assert len(members(shown["dealii.SparseMatrix"])["add"]["signatures"]) == 2
+    assert shown["dealii.SphericalManifold"]["signatures"][0]["text"].endswith("= [0.0, 0.0])")
+
+    dimensions = shown["dealii.Dimensions"]
+    assert "spacedim" in inspect.signature(runtime.Dimensions).parameters
+    assert "spacedim" in members(dimensions)
+    default = next(context for context in artifact["contexts"] if (context["dim"], context["spacedim"]) == (2, 2))
+    embedded = next(context for context in artifact["contexts"] if (context["dim"], context["spacedim"]) == (2, 3))
+    assert {"FE_Q", "GridGenerator.hyper_cube"} <= set(default["available"])
+    assert {"FE_Q", "assemble"} <= set(embedded["available"])
+    assert "SystemAssembler" not in embedded["available"]
+
+    solve = [signature["text"] for signature in shown["dealii.solve"]["signatures"]]
+    assert len(solve) == 3
+    assert "SparseMatrix" in solve[0] and "np.ndarray" in solve[0] and "bcs=" not in solve[0]
+    assert "AssembledSystem" in solve[1] and "initial_guess=" in solve[1]
+    assert "Equation" in solve[2] and "bcs=" in solve[2] and "J=None" in solve[2]
+    assert inspect.signature(runtime.solve).parameters["backend"].default == "umfpack"
+    assert all("backend='umfpack'" in overload for overload in solve)
+
+    subprocess.run([sys.executable, "-c",
+                    "import dealii, sys; assert 'dealii._native' not in sys.modules; "
+                    "assert all(hasattr(dealii, name) for name in sys.argv[1:]); "
+                    "assert 'dealii._native' in sys.modules", *sorted(lazy_native)], check=True)
 
 
-@pytest.mark.parametrize("module", ["dealii_ufl.forms", "dealii_ufl.jit"])
-def test_compiler_reference(module):
-    api = importlib.import_module(module)
-    chapter = "ufl.md"
-    shown = signatures(chapter, module)
-    expected = {name for name in api.__all__ if inspect.isfunction(getattr(api, name))}
-    assert shown.keys() == expected
-    for name, signature in shown.items():
-        check_signature(getattr(api, name), signature)
+def test_runtime_reference_discovers_new_documented_method(monkeypatch):
+    runtime = importlib.import_module("dealii")
 
-    prose = (reference / chapter).read_text(encoding="utf-8")
-    for name in set(api.__all__) - expected:
-        assert f"`{module}.{name}`" in prose
+    def read_tagged(self, path, *, scale=1.0):
+        """Read a mesh and scale the vertices."""
+
+    monkeypatch.setattr(runtime.GridIn, "read_tagged", read_tagged, raising=False)
+    records = inventory(api.describe_runtime(runtime))
+    method = members(records["dealii.GridIn"])["read_tagged"]
+    assert method["doc"] == "Read a mesh and scale the vertices."
+    assert method["signatures"][0]["text"] == "dealii.GridIn.read_tagged(path, *, scale=1.0)"
+    assert "_read_vtk_path" not in members(records["dealii.GridIn"])
+
+
+def test_runtime_reference_dimension_example():
+    text = (ROOT / "docs/reference/api/dimensions.md").read_text(encoding="utf-8")
+    (example,) = re.findall(r"```python\n(.*?)\n```", text, flags=re.DOTALL)
+    exec(compile(example, "dimension reference example", "exec"), {})
+
+
+def test_compiler_reference(tmp_path):
+    artifact = assert_metadata("compiler", tmp_path / "first")
+    assert_metadata("compiler", tmp_path / "second")
+    assert (tmp_path / "first/compiler.json").read_bytes() == (tmp_path / "second/compiler.json").read_bytes()
+    records = inventory(artifact)
+    expected = {}
+    for module_name in ("dealii_ufl.forms", "dealii_ufl.jit"):
+        module = importlib.import_module(module_name)
+        expected.update({f"{module_name}.{name}": getattr(module, name) for name in module.__all__})
+    assert records.keys() == expected.keys()
+    for name, value in expected.items():
+        if inspect.isfunction(value):
+            record = records[name]
+            assert record["doc"]
+            assert record["signatures"] == [{"text": name + str(inspect.signature(value)), "doc": ""}]
+    assert '-> str' in records['dealii_ufl.jit.generate_header']['signatures'][0]['text']
+    subprocess.run([sys.executable, "-c", "import dealii_ufl.forms, dealii_ufl.jit, sys; "
+                    "assert 'dealii' not in sys.modules and 'dealii._native' not in sys.modules"], check=True)
+
+
+def test_compiler_rejects_non_reproducible_default():
+    def function(value=object()):
+        """Fixture with a machine-specific default representation."""
+
+    with pytest.raises(ValueError, match="No stable reference representation"):
+        api.entry("example.function", function)

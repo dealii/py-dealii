@@ -74,11 +74,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Recheck the tutorial inputs before publishing
+      - name: Recheck the publication inputs before deploying
         id: revision
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_TUTORIAL_DIGEST: ${{ needs.plan.outputs.digest }}
+          EXPECTED_PUBLICATION_DIGEST: ${{ needs.plan.outputs.digest }}
         run: python3 .github/pages_publication.py deploy
       - name: Deploy to GitHub Pages
         if: steps.revision.outputs.current == 'true'

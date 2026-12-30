@@ -10,6 +10,7 @@ from textwrap import dedent
 from tempfile import TemporaryDirectory
 import unittest
 
+from api_changes import GENERATOR, api_snapshot
 from pages_publication import Deployment, last_publication, publication
 from notebook_generation_changes import affects_notebook_image_inputs
 from pr_checks import select
@@ -210,6 +211,21 @@ class TutorialTreeTest(unittest.TestCase):
         manual = self.commit()
         self.assertFalse(self.eligible(second, manual, manual))
 
+    def test_api_only_publication_keeps_tutorial_inputs(self):
+        self.write(GENERATOR, "# installed API extraction")
+        baseline = self.commit()
+        self.write("docs/reference/api/solve.md", "# dealii.solve\nMore examples.")
+        updated = self.commit()
+        self.assertEqual(snapshot(baseline), snapshot(updated))
+        self.assertNotEqual(api_snapshot(baseline), api_snapshot(updated))
+        self.assertTrue(self.eligible(updated, updated, baseline))
+        self.assertFalse(self.eligible(baseline, updated, self.legacy))
+        self.write("tests/native/no_reference_effect.cc", "// testing only")
+        unrelated = self.commit()
+        self.assertEqual(api_snapshot(updated), api_snapshot(unrelated))
+        self.assertTrue(self.eligible(updated, unrelated, baseline))
+        self.assertFalse(self.eligible(unrelated, unrelated, updated))
+
     def test_cold_start(self):
         self.assertTrue(self.eligible(self.baseline, self.baseline, None))
         self.assertTrue(self.eligible(self.baseline, self.baseline, self.legacy))
@@ -309,13 +325,16 @@ class PullRequestSelectionTest(unittest.TestCase):
         self.assertEqual(select(["notebooks/Poisson.ipynb"]), {"notebook", "docs"})
         self.assertEqual(select(["docs/tutorials/poisson.md"]), {"docs"})
         self.assertEqual(select(["docs/reference/python.md"]), {"docs", "runtime"})
+        self.assertEqual(select(["docs/reference/api/solve.md"]), {"docs"})
+        self.assertEqual(select([GENERATOR]), {"compiler", "runtime", "docs"})
+        self.assertEqual(select(["runtime/python/dealii/grid_in.py"]), {"runtime", "notebook", "docs"})
         self.assertEqual(select([".github/dependencies/action.yml"]), {"dependencies"})
         self.assertEqual(select([".github/dependencies/pull-image.sh"]),
                          {"dependencies", "runtime", "notebook"})
         self.assertEqual(select([".github/workflows/notebook-check.yml"]), {"notebook"})
-        self.assertEqual(select(["docker/Dockerfile"]), {"runtime", "notebook"})
+        self.assertEqual(select(["docker/Dockerfile"]), {"runtime", "notebook", "docs"})
         self.assertEqual(select(["compiler/pyproject.toml"]),
-                         {"compiler", "runtime", "notebook", "dependencies"})
+                         {"compiler", "runtime", "notebook", "dependencies", "docs"})
         self.assertEqual(select(["examples/poisson/poisson.py"]), {"runtime", "docs"})
         self.assertIn("notebook", select(["site/catalog/catalog.json"]))
         self.assertEqual(select(["scripts/notebook_execution.py"]),
