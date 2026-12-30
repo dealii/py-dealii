@@ -40,7 +40,9 @@ class PointwiseForm:
 
     Outputs have one entry for rank zero and one per test slot for rank one.
     Rank two uses a dense row-major array with test rows and trial columns.
-    UFL lowering sets the reference cell; manually constructed forms may omit it.
+    UFL lowering sets the reference cell and topological dimension. The
+    existing dim argument describes the geometric dimension. Manually
+    constructed forms default to a full-dimensional layout.
     """
 
     dim: int
@@ -50,3 +52,13 @@ class PointwiseForm:
     trial_slots: tuple[Slot, ...]
     outputs: tuple[Expr, ...]
     reference_cell: str | None = None
+    topological_dimension: int | None = None
+
+    def __post_init__(self):
+        if self.topological_dimension is None:
+            object.__setattr__(self, "topological_dimension", self.geometric_dimension)
+
+    @property
+    def geometric_dimension(self) -> int:
+        """The number of physical coordinate axes and scalar gradient slots."""
+        return self.dim

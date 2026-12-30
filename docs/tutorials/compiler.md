@@ -75,14 +75,18 @@ the artifact path is reused. The batch API takes sample-major rows; its mask ski
 an inactive row containing NaNs and returns zeros for that row. This batch wrapper
 currently loops over scalar evaluations; it does not promise SIMD acceleration.
 
-The compiler accepts whole-domain cell forms on full-dimensional triangles,
-quadrilaterals and hexahedra. On triangles, use scalar or vector H¹ Lagrange
-elements such as P1 and P2. Supply field values, physical gradients and
-coordinates at the points chosen by the caller. The compiler does not select a
-quadrature rule or evaluate geometry terminals such as cell volume. The
-reference cell is part of the descriptor and JIT manifest, so triangle and
-quadrilateral forms have separate cache entries even when their pointwise code
-is identical.
+The compiler accepts whole-domain H¹ cell forms on intervals, triangles,
+quadrilaterals and hexahedra in up to three physical dimensions. On triangles,
+use Lagrange elements such as P1 and P2. Supply values, physical coordinates
+and gradients at the chosen points. For an embedded cell, supply tangent
+gradients expressed in ambient coordinates. Quadrature, normals and cell
+geometry come from the caller. Geometry terminals such as cell volume and
+cell normals are rejected during lowering.
+
+The descriptor and JIT manifest distinguish reference cell, topological
+dimension and geometric dimension even when generated pointwise code is
+identical. Manifest v3 builds a new cache entry for artifacts produced by
+older versions. The generated C ABI is still v1.
 
 ## Piecewise coefficients
 
