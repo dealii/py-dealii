@@ -19,6 +19,9 @@ def tria():
 
 
 def test_colored_square_geometry_and_neighbors(tria):
+    context = d.Dimensions(2)
+    assert context.TriangulationCell is d.TriangulationCell
+    assert context.TriangulationFace is d.TriangulationFace
     cells = list(tria.active_cells())
     assert len(cells) == tria.n_active_cells() == 4
     assert {cell.active_cell_index for cell in cells} == set(range(4))
