@@ -39,11 +39,12 @@ def test_invalid_pairs(args):
 
 
 def test_known_operations_on_unavailable_pairs():
+    curve = d.Dimensions(1, 3)
+    with pytest.raises(NotImplementedError, match=r"Triangulation.*\(1, 3\)"):
+        curve.Triangulation()
+    with pytest.raises(NotImplementedError, match=r"FE_Q.*\(1, 3\)"):
+        curve.FE_Q(1)
     surface = d.Dimensions(2, 3)
-    with pytest.raises(NotImplementedError, match=r"Triangulation.*\(2, 3\)"):
-        surface.Triangulation()
-    with pytest.raises(NotImplementedError, match=r"FE_Q.*\(2, 3\)"):
-        surface.FE_Q(1)
     with pytest.raises(NotImplementedError, match=r"GridGenerator\.subdivided_hyper_rectangle.*\(2, 3\)"):
         surface.GridGenerator.subdivided_hyper_rectangle(None, [1, 1], (0., 0.), (1., 1.))
     with pytest.raises(AttributeError):
@@ -64,8 +65,8 @@ def test_form_pair_is_checked_before_jit(tmp_path):
         d.Dimensions(2).assemble_system(square_form, surface_form, cache_dir=tmp_path)
     with pytest.raises(ValueError, match=r"assemble expects dimensions \(3, 3\), got \(2, 3\)"):
         d.Dimensions(3).assemble(surface_form, cache_dir=tmp_path)
-    with pytest.raises(NotImplementedError, match=r"assemble.*\(2, 3\)"):
-        d.Dimensions(2, 3).assemble(surface_form, cache_dir=tmp_path)
+    with pytest.raises(ValueError, match=r"assemble expects dimensions \(2, 3\), got \(2, 2\)"):
+        d.Dimensions(2, 3).assemble(square_form, cache_dir=tmp_path)
 
     # A foreign coefficient is a mismatch even when the measure has the
     # expected dimensions.

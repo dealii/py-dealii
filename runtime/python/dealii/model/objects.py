@@ -200,6 +200,22 @@ class GridGenerator:
                                 colorize=colorize)
 
     @staticmethod
+    def parallelogram(tria, origin, edge_u, edge_v):
+        """Generate one surface quadrilateral from an origin and two edge vectors."""
+        _check_dimensions("GridGenerator.parallelogram", tria)
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        _native_operation(tria._handle, "parallelogram")(origin, edge_u, edge_v)
+
+    @staticmethod
+    def hyper_sphere(tria, center=(0.0, 0.0, 0.0), radius=1.0):
+        """Generate the closed quadrilateral surface of a sphere with spherical refinement."""
+        _check_dimensions("GridGenerator.hyper_sphere", tria)
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        _native_operation(tria._handle, "hyper_sphere")(center, _real_scalar(radius, "radius"))
+
+    @staticmethod
     def hyper_shell(tria, center, inner_radius, outer_radius, n_cells=0, *, colorize=False):
         """Generate a quadrilateral annulus and attach its spherical manifold."""
         _check_dimensions("GridGenerator.hyper_shell", tria)

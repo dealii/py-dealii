@@ -172,7 +172,7 @@ def test_invalid_arguments_and_unavailable_dimension_context():
     with pytest.raises(ValueError, match=r"expects dimensions \(3, 3\), got \(2, 2\)"):
         d.Dimensions(3).VectorTools.interpolate_boundary_values(dh, 0, 0.)
     with pytest.raises(NotImplementedError, match="interpolate_boundary_values is unavailable"):
-        d.Dimensions(2, 3).VectorTools.interpolate_boundary_values(object(), 0, 0.)
+        d.Dimensions(1, 3).VectorTools.interpolate_boundary_values(object(), 0, 0.)
 
 
 def test_coordinate_snapshot_rejects_foreign_domains_and_renumbering():

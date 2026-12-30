@@ -21,7 +21,11 @@ class TestDiscretization(unittest.TestCase):
         self.assertIsNot(volume, native)
         self.assertIsNot(volume.FE_Q, native.FE_Q)
         self.assertIs(native._for_dimensions(3, 3).FE_Q, volume.FE_Q)
-        for pair in ((1, 2), (1, 3), (2, 3)):
+        surface = native._for_dimensions(2, 3)
+        self.assertIsNot(surface.FE_Q, native.FE_Q)
+        self.assertIsNot(surface.FE_Q, volume.FE_Q)
+        self.assertIs(importlib.reload(native)._for_dimensions(2, 3), surface)
+        for pair in ((1, 2), (1, 3)):
             with self.subTest(pair=pair):
                 self.assertIsNone(native._for_dimensions(*pair))
 
