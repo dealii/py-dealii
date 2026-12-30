@@ -11,14 +11,14 @@ owner checks, array conventions and step-6 assembly paths.
 
 | Object | Symbolic responsibility | Native responsibility |
 | --- | --- | --- |
-| Mesh | UFL domain with a coordinate element | Own triangulation, mapping, numeric boundary IDs and a mesh generation counter |
-| Function space | UFL space with a field element and value shape | Retain mesh, finite element, DoFHandler and layout |
+| Triangulation | Retain one private UFL domain with the coordinate element for the native reference cell | Own the grid and its generation, expose boundary IDs and provide the default mapping |
+| Function space | UFL space with a field element and value shape | Retain triangulation, finite element, DoFHandler and layout |
 | Function | UFL coefficient with stable identity | Retain space and vector, expose current values and a mutation counter |
 | Constant | Domain-bound UFL constant with a fixed shape | Mutable numerical storage independent of compiled code |
 | Boundary condition | Describe a space, value and boundary selection | Resolve marker IDs and construct constraints for state and updates |
 | Bound form | Match symbolic operands to runtime resources | Retain the loaded kernel and referenced objects until the last use |
 
-Support both `FunctionSpace(mesh, "Q", k)` and construction from Python-created `Triangulation`, `Mapping`, `FE_Q` and `DoFHandler` objects. Validate that the handler refers to the same triangulation and a compatible element and DoF layout. Preserve the supplied objects. Both paths must work with `ufl.SpatialCoordinate(mesh)`, `ufl.TrialFunction(V)`, `ufl.grad(u)` and `ufl.derivative(Pi, u, v)` directly.
+Populate a `Triangulation` with `GridGenerator` before symbolic use. Support `FunctionSpace(tria, "Lagrange", k)`, with explicit `"Q"` on quadrilaterals, and `FunctionSpace(tria, fe, dh)` with the supplied element already distributed on the supplied handler. Validate triangulation and element identity and the current DoF layout. Both paths use the same domain in `ufl.SpatialCoordinate(tria)`, `ufl.dx(domain=tria)`, `ufl.TrialFunction(V)`, `ufl.grad(u)` and `ufl.derivative(Pi, u, v)`. Assembly and solve get the default geometry from `tria.get_default_mapping()`.
 
 The space must keep its mesh and other native dependencies alive. Calling `u.assign(u_new)` copies compatible values into the existing field. Keep its UFL identity and compiled kernel. Invalidate samples of the old values. Allow direct writes only through controlled access that records mutations and excludes assembly during a write. Distinct functions with identical values must remain distinct coefficients. Reject stale layouts and incompatible domains before entering a native loop. Release Python's interpreter lock only after validating and retaining all handles. Prevent concurrent mutation while assembly reads them.
 

@@ -4,7 +4,7 @@ import numpy as np
 import ufl
 
 from .assembly import (
-    QGauss, _bind, _check_spaces, _native_kernel, _quadrature_size,
+    QGauss, _bind, _check_spaces, _native_kernel, _quadrature_size, _resolve_mapping,
     assemble_residual, prepare_constraints,
 )
 from .model import Function
@@ -38,7 +38,8 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
             direction.function_space.dof_handler is not space.dof_handler):
         raise ValueError("form and direction must use the same DoF handler")
     space.validate_layout()
-    constraints = prepare_constraints(space, bcs)
+    mapping = _resolve_mapping(space.triangulation)
+    constraints = prepare_constraints(space, bcs, _mapping=mapping)
     # Use a distinct coefficient: the original direction may also be a physical
     # coefficient of the operator and must retain that independent role.
     increment = Function(direction.function_space)
@@ -48,12 +49,12 @@ def apply(form, direction, bcs=(), *, method="matrix_free", quadrature=None,
     _check_spaces(prepared, space, allow_vector=True)
     n = _quadrature_size((bound,), space, quadrature)
     if method == "fe_values":
-        return assemble_residual(bound, constraints, quadrature=QGauss(n), cache_dir=cache_dir)
+        return assemble_residual(bound, constraints, quadrature=QGauss(n), _mapping=mapping)
     direction_index = next(i for i, c in enumerate(bound.lowered.coefficients)
                            if c is increment)
     kernel = _native_kernel(prepared, component_aware=bool(shape))
     prepared.validate_layout()
     return np.asarray(_native().apply_matrix_free(
-        space.dof_handler, space.mesh.mapping, n, kernel, constraints,
+        space.dof_handler._handle, mapping, n, kernel, constraints,
         direction_index, prepared.coefficients[direction_index].values.tolist(),
     ))

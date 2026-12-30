@@ -47,7 +47,8 @@ import dealii as d
 import ufl
 
 # Proposed generator option. Boundary IDs 0 and 1 mark x = 0 and x = 1.
-mesh = d.UnitSquareMesh(16, 16, colorize=True)
+mesh = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(mesh, [16, 16], (0., 0.), (1., 1.), colorize=True)
 V = d.VectorFunctionSpace(mesh, "Q", 2)
 u = d.Function(V)
 v, du = ufl.TestFunction(V), ufl.TrialFunction(V)

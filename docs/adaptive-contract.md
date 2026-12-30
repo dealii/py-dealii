@@ -3,22 +3,23 @@
 [Component contracts](contracts.md) · [M6 work packages](work-packages.md#m6-adaptive-step-6-and-the-manual) · [M6 tracker](https://github.com/dealii/py-dealii/issues/11)
 
 This contract coordinates implementation of the serial, two-dimensional deal.II
-step-6 example. The new interfaces below are proposals. Existing constructors,
-UFL interoperability, assembly and solve entry points remain available.
+step-6 example. The adaptive interfaces below are proposals. The
+[triangulation ownership decision](https://github.com/dealii/py-dealii/issues/48)
+applies to the current quadrilateral runtime and the future triangular path.
 
 ## Public surface
 
-In the signatures below, `d` is the package `dealii`. Mesh methods delegate
-to the corresponding methods on `mesh.triangulation`. Space traversal
-validates the space before delegating to `V.dof_handler`.
+In the signatures below, `d` is the package `dealii`. `Triangulation` is the
+public grid owner and `GridGenerator` populates it. Space traversal validates
+the space before delegating to `V.dof_handler`.
 
 | Object | Proposed surface |
 | --- | --- |
-| Mesh and triangulation | `mesh.active_cells()`, `mesh.cells()`, read-only `mesh.n_active_cells`; `tria.active_cells()`, `tria.cells()`, existing `tria.n_active_cells()`. |
-| Disk and adaptation | `tria.generate_hyper_ball(center=(0., 0.), radius=1.)`, `d.HyperBallMesh(center=(0., 0.), radius=1.)`, `mesh.refine_global(steps)`, `mesh.prepare_coarsening_and_refinement()`, `mesh.execute_coarsening_and_refinement()`. |
+| Triangulation | `tria = d.Triangulation()`, `tria.ufl_domain()`, `tria.get_default_mapping()`, `tria.n_active_cells()` and `tria.refine_global(steps)`. Proposed traversal methods are `tria.active_cells()` and `tria.cells()`. |
+| Grid generation and adaptation | `d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)` for quadrilaterals. Proposed methods include `d.GridGenerator.hyper_ball(tria, center=(0., 0.), radius=1.)`, `tria.prepare_coarsening_and_refinement()` and `tria.execute_coarsening_and_refinement()`. |
 | Triangulation cell | Properties `id`, `level`, `active_cell_index`, `center`, `vertices`, `diameter`, `measure`, `material_id`, `has_children`, `refine_flag`, `coarsen_flag`; methods `children()`, `faces()`, `face(f)`, `neighbor(f)`, `neighbor_is_coarser(f)`, `neighbor_child_on_subface(f, s)`, `set_refine_flag()`, `clear_refine_flag()`, `set_coarsen_flag()`, `clear_coarsen_flag()`. |
 | Triangulation face | Properties `center`, `at_boundary` and `boundary_id` on boundary faces. |
-| Space and DoF handler | Existing `d.FunctionSpace(mesh, "Q", degree)` and `d.FunctionSpace(mesh, fe, dh)` with a handler already distributed using `fe`, and `d.VectorFunctionSpace(mesh, "Q", degree)`; `V.active_cells()`, `dh.active_cells()`, `dh.cells()`, existing `dh.n_dofs()` and `dh.distribute_dofs(fe)`. |
+| Space and DoF handler | `d.FunctionSpace(tria, "Lagrange", degree)` with explicit `"Q"` for quadrilaterals and planned `"P"` for triangles. `d.FunctionSpace(tria, fe, dh)` uses a handler already distributed with `fe`. `d.VectorFunctionSpace(tria, "Q", degree)` constructs a repeated scalar Q space. `V.triangulation is dh.triangulation is tria`. Use `V.active_cells()`, `dh.active_cells()`, `dh.cells()`, existing `dh.n_dofs()` and `dh.distribute_dofs(fe)`. |
 | DoF cell | The geometric cell interface and, on active cells, property `dof_indices` and method `get_dof_values(u)`. |
 | Evaluators | `d.FEValues(V, quadrature, *, flags=...)` or `d.FEValues(mapping, element, quadrature, *, flags=...)`. The same constructors apply to `d.FEFaceValues` and `d.FESubfaceValues`. Use `reinit(cell)`, `reinit(cell, face_no)` or `reinit(coarse_cell, face_no, subface_no)`, respectively. |
 | Cell evaluator data | Properties `quadrature_points`, `JxW`, `shape_values`, `shape_gradients` and opt-in `shape_hessians`; methods `quadrature_point_indices()`, `dof_indices()`, `quadrature_point(q)`, `shape_value(i, q)`, `shape_grad(i, q)`, `get_function_values(u)` and `get_function_gradients(u)`. Vector scalar accessors require a component index after `q`. |
@@ -26,10 +27,17 @@ validates the space before delegating to `V.dof_handler`.
 | Constrained assembly | `builder = d.SystemAssembler(V, bcs=())`, `builder.add(cell, A, b)`, and `system = builder.finalize()`. The returned `AssembledSystem` exposes `matrix`, `rhs`, `constraints` and supports `A, b = system`. |
 | Raw local UFL assembly | `d.LocalAssembler(form, *, quadrature=None, cache_dir=None, compiler="c++")` or `d.LocalAssembler(a, L, *, quadrature=None, cache_dir=None, compiler="c++")`. `local.assemble(cell)` yields a scalar, vector, matrix or matrix/vector pair according to form rank. |
 | Solve | `d.solve(system, u, *, backend="umfpack", ...)` adds an assembled-system entry point; retain `d.solve(a == L, u, bcs=(), ...)` and `d.solve(R == 0, u, ...)`. The planned linear controls for CG are `backend="cg", preconditioner="ssor", omega=1.2, rtol=1e-6, atol=0.0, max_iterations=1000`. |
-| Cell data and marking | `d.CellData(mesh, values=None)`; `len(eta)`, array conversion and `eta[cell]` or `eta[index]` reads and writes. `d.GridRefinement.refine_and_coarsen_fixed_number(mesh, eta, *, refine_fraction, coarsen_fraction)` and `refine_and_coarsen_fixed_fraction` with the same arguments. |
+| Cell data and marking | `d.CellData(tria, values=None)`; `len(eta)`, array conversion and `eta[cell]` or `eta[index]` reads and writes. `d.GridRefinement.refine_and_coarsen_fixed_number(tria, eta, *, refine_fraction, coarsen_fraction)` and `refine_and_coarsen_fixed_fraction` with the same arguments. |
 | Estimation | `d.KellyErrorEstimator.estimate(u, *, quadrature=None)` returns `CellData`. The default is `QGauss(degree + 1)` on faces. |
 | Transfer | `transfer = d.SolutionTransfer(u)`, `transfer.prepare()`, `transfer.interpolate(V_new, *, bcs=())`. Uses the retained handler across one prepared adaptation. |
 | Output | `d.write_vtu(path, **fields)` for named `Function` and `CellData` fields on one current mesh, using a compatible layout for all functions. |
+
+An empty triangulation requires population before UFL domain or default
+mapping lookup. A populated triangulation supplies one stable private UFL
+mesh that retains the triangulation. Use `ufl.SpatialCoordinate(tria)` and
+`ufl.dx(domain=tria)`. The default mapping comes from the actual native
+reference cell and is resolved for each operation. Explicit per-operation
+mapping overrides and simplex quadrature are part of the planned triangular path.
 
 Traversal is lazy. Each traversal has an independent cursor, and each yielded
 handle keeps its owner alive. `cells()` includes inactive parents.
@@ -48,13 +56,13 @@ Arrows point from a dependent to owners it retains. A snapshot of evaluation
 data owns its memory separately.
 
 ```text
-Mesh (UFL) ──→ Triangulation and MappingQ1
-FunctionSpace ──→ Mesh and DoFHandler
+Triangulation ←──→ private UFL domain
+FunctionSpace ──→ Triangulation and DoFHandler
 DoFHandler ──→ Triangulation and finite element
 TriangulationCell / face / geometric iterator ──→ Triangulation
 DoFCell / DoF iterator ──→ DoFHandler
 Function ──→ FunctionSpace
-FEValues / face / subface evaluator ──→ MappingQ1, finite element, bound cell on reinit
+FEValues / face / subface evaluator ──→ Mapping, finite element, bound cell on reinit
 SystemAssembler / AssembledSystem ──→ FunctionSpace and constraint/sparse storage
 LocalAssembler ──→ bound forms, kernel, spaces and numerical operands
 Kelly estimate ──→ Function snapshot and FunctionSpace during evaluation
@@ -164,15 +172,16 @@ import numpy as np
 import ufl
 import dealii as d
 
-mesh = d.HyperBallMesh()
-mesh.refine_global(1)
-V = d.FunctionSpace(mesh, "Q", 2)
+tria = d.Triangulation()
+d.GridGenerator.hyper_ball(tria)
+tria.refine_global(1)
+V = d.FunctionSpace(tria, "Q", 2)
 u = d.Function(V)
 bc = d.DirichletBC(V, 0.0, 0)
 rule = d.QGauss(3)
 
 p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
-x = ufl.SpatialCoordinate(mesh)
+x = ufl.SpatialCoordinate(tria)
 k = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
 a = k * ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
 L = v * ufl.dx
@@ -230,15 +239,15 @@ mesh regularity. Users can inspect and edit flags between marking and execution.
 eta = d.KellyErrorEstimator.estimate(u, quadrature=rule)
 d.write_vtu(f"solution-{cycle}.vtu", solution=u, error=eta)
 d.GridRefinement.refine_and_coarsen_fixed_number(
-    mesh, eta, refine_fraction=0.30, coarsen_fraction=0.03
+    tria, eta, refine_fraction=0.30, coarsen_fraction=0.03
 )
-mesh.execute_coarsening_and_refinement()
-V_next = d.FunctionSpace(mesh, "Q", 2)
+tria.execute_coarsening_and_refinement()
+V_next = d.FunctionSpace(tria, "Q", 2)
 u_next = d.Function(V_next)
 ```
 
-After execution the surviving owners include `mesh`, its triangulation and
-mapping, the finite element and the retained handler. An evaluator's saved
+After execution the triangulation, its UFL domain, the finite element and
+the retained handler survive. An evaluator's saved
 arrays survive. Old cells, iterators, cell data, constraints, assembled
 systems, bound runtime operands and old fields cannot be used against the
 changed mesh. The old space remains stale even after the retained handler is
@@ -257,11 +266,11 @@ belong to the new space. Coarsening can discard finer detail.
 # Mark cells on the current mesh before preparation.
 element, dh = V.finite_element, V.dof_handler
 transfer = d.SolutionTransfer(u)
-mesh.prepare_coarsening_and_refinement()
+tria.prepare_coarsening_and_refinement()
 transfer.prepare()
-mesh.execute_coarsening_and_refinement()
+tria.execute_coarsening_and_refinement()
 dh.distribute_dofs(element)
-V_next = d.FunctionSpace(mesh, element, dh)
+V_next = d.FunctionSpace(tria, element, dh)
 bc_next = d.DirichletBC(V_next, 0.0, 0)
 u_next = transfer.interpolate(V_next, bcs=[bc_next])
 ```

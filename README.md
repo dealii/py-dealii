@@ -63,10 +63,11 @@ Generating source requires Python and UFL. Running the JIT also requires a C++ t
 import dealii as d
 import ufl
 
-mesh = d.UnitSquareMesh(16, 16)
-V = d.FunctionSpace(mesh, "Q", 2)
+tria = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(tria, [16, 16], (0., 0.), (1., 1.))
+V = d.FunctionSpace(tria, "Lagrange", 2)
 p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
-x = ufl.SpatialCoordinate(mesh)
+x = ufl.SpatialCoordinate(tria)
 
 a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
 L = (1 + x[0]) * v * ufl.dx
@@ -76,7 +77,14 @@ report = d.solve(a == L, u, bcs=[bc])
 print(report.iterations, report.residual_history)
 ```
 
-Users can also construct a `Triangulation`, `MappingQ1`, `FE_Q` and `DoFHandler` in Python and pass them to `FunctionSpace`. Both paths expose the same objects to UFL. Updating a field with `u.assign(u_new)` preserves existing forms.
+The prototype now constructs grids with `Triangulation` and `GridGenerator`.
+The example above replaces the former `UnitSquareMesh` shortcut. Use
+`V.triangulation` to retrieve a space's triangulation, and
+`ufl.dx(domain=tria)` for integrals without a field.
+
+To supply the layout explicitly, create `fe = d.FE_Q(2)`, `dh = d.DoFHandler(tria)`,
+call `dh.distribute_dofs(fe)` and construct `d.FunctionSpace(tria, fe, dh)`.
+Updating a field with `u.assign(u_new)` preserves existing forms.
 
 See the [Poisson tutorial](docs/tutorials/poisson.md) for wheel installation, numeric boundary IDs and an independent convergence check. The [compiler tutorial](docs/tutorials/compiler.md) runs the UFL compiler on its own and builds a C++ consumer for the generated header.
 

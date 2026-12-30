@@ -9,7 +9,8 @@ from dealii_ufl.ir import PointwiseForm
 from dealii_ufl.jit import compile_kernel
 from dealii_ufl.jit.kernel import Kernel
 
-from ..model import Constant, Function, FunctionSpace, Mesh
+from ..model import Constant, Function, FunctionSpace, Triangulation
+from ..model.objects import _Domain
 
 
 @dataclass(frozen=True)
@@ -34,17 +35,17 @@ class PreparedForm:
     """
 
     kernel: Kernel
-    mesh: Mesh
+    triangulation: Triangulation
     test_space: FunctionSpace | None
     trial_space: FunctionSpace | None
     pointwise: PointwiseForm
     coefficients: tuple[CoefficientSnapshot, ...]
     constant_inputs: np.ndarray
-    mesh_generation: int
+    triangulation_generation: int
 
     def validate_layout(self):
-        """Check mesh and DoF generations immediately before native dispatch."""
-        if self.mesh.generation != self.mesh_generation:
+        """Check triangulation and DoF generations before native dispatch."""
+        if self.triangulation.generation != self.triangulation_generation:
             raise ValueError("The prepared form is stale after a triangulation change")
         for space in (self.test_space, self.trial_space, *(c.space for c in self.coefficients)):
             if space is not None:
@@ -57,9 +58,10 @@ class BoundForm:
 
     lowered: LoweredForm
     kernel: Kernel
-    mesh: Mesh
+    triangulation: Triangulation
     test_space: FunctionSpace | None
     trial_space: FunctionSpace | None
+    triangulation_generation: int
 
     def prepare(self):
         """Capture independent numeric buffers without rebuilding the kernel.
@@ -68,7 +70,8 @@ class BoundForm:
         execution. Buffer copies protect the current execution from later
         edits to the source Function and Constant objects.
         """
-        generation = self.mesh.generation
+        if self.triangulation.generation != self.triangulation_generation:
+            raise ValueError("The bound form is stale after a triangulation change")
         coefficients = []
         for field in self.lowered.coefficients:
             revision, values = field.snapshot()
@@ -85,45 +88,49 @@ class BoundForm:
 
         prepared = PreparedForm(
             self.kernel,
-            self.mesh,
+            self.triangulation,
             self.test_space,
             self.trial_space,
             pointwise,
             tuple(coefficients),
             constant_inputs,
-            generation,
+            self.triangulation_generation,
         )
         prepared.validate_layout()
         return prepared
 
 
-def _check_space(space, mesh):
+def _check_space(space, triangulation, domain):
     if not isinstance(space, FunctionSpace):
         raise ValueError("Form arguments must belong to dealii.model.FunctionSpace")
-    if space.mesh is not mesh:
-        raise ValueError("A form operand belongs to a different mesh")
+    if space.triangulation is not triangulation or space.ufl_domain() is not domain:
+        raise ValueError("A form operand belongs to a different triangulation")
     space.validate_layout()
 
 
 def bind_form(form, *, cache_dir, compiler="c++"):
     """Lower a UFL form, check its native objects and compile its point kernel."""
     lowered = lower_form(form)
-    mesh = lowered.domain
-    if not isinstance(mesh, Mesh):
-        raise ValueError("The form must be defined on a dealii.model.Mesh")
+    domain = lowered.domain
+    if not isinstance(domain, _Domain):
+        raise ValueError("The form must be defined on a dealii Triangulation")
+    triangulation = domain._triangulation
+    if not isinstance(triangulation, Triangulation) or triangulation.ufl_domain() is not domain:
+        raise ValueError("The form domain does not match its triangulation")
+    generation = triangulation.generation
     spaces = tuple(arg.ufl_function_space() for arg in form.arguments())
     for space in spaces:
-        _check_space(space, mesh)
+        _check_space(space, triangulation, domain)
     for field in lowered.coefficients:
         if not isinstance(field, Function):
             raise ValueError("Form coefficients must be dealii.model.Function objects")
-        _check_space(field.function_space, mesh)
+        _check_space(field.function_space, triangulation, domain)
     for constant in lowered.constants:
         if not isinstance(constant, Constant):
             raise ValueError("Form constants must be dealii.model.Constant objects")
-        if constant.ufl_domains() != (mesh,):
-            raise ValueError("A form constant belongs to a different mesh")
+        if constant.ufl_domains()[0] is not domain:
+            raise ValueError("A form constant belongs to a different triangulation")
     kernel = compile_kernel(lowered.pointwise, cache_dir=cache_dir, compiler=compiler)
     test_space = spaces[0] if spaces else None
     trial_space = spaces[1] if len(spaces) == 2 else None
-    return BoundForm(lowered, kernel, mesh, test_space, trial_space)
+    return BoundForm(lowered, kernel, triangulation, test_space, trial_space, generation)

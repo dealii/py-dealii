@@ -18,9 +18,10 @@ def dense(matrix):
 
 
 def vector_space(degree):
-    mesh = d.UnitSquareMesh(3, 2, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [3, 2], (0., 0.), (1., 1.), colorize=True)
     element = d.FESystem(d.FE_Q(degree), 2)
-    handler = d.DoFHandler(mesh.triangulation)
+    handler = d.DoFHandler(mesh)
     handler.distribute_dofs(element)
     return mesh, d.FunctionSpace(mesh, element, handler)
 
@@ -32,7 +33,7 @@ def nodal_geometry(space, options):
     Coordinate and component indicator fields are exactly representable in Qk.
     """
     v, p = ufl.TestFunction(space), ufl.TrialFunction(space)
-    x = ufl.SpatialCoordinate(space.mesh)
+    x = ufl.SpatialCoordinate(space.triangulation)
     mass = dense(d.assemble(ufl.inner(v, p) * ufl.dx, **options))
     loads = np.column_stack([
         d.assemble(ufl.inner(v, ufl.as_vector(expr)) * ufl.dx, **options)
@@ -171,7 +172,9 @@ def test_vector_constraint_validation_and_layout_lifetime(tmp_path):
     n = space.n_dofs
     for value in (0.0, [0.0], [0.0, 1.0, 2.0], [0.0, np.inf]):
         with pytest.raises(ValueError, match="component|shape|finite"):
-            _native().prepare_constraints(space.dof_handler, mesh.mapping, [(0, value)])
+            _native().prepare_constraints(
+                space.dof_handler._handle, mesh.get_default_mapping(), [(0, value)]
+            )
     with pytest.raises(ValueError, match="unknown.*boundary"):
         prepare_constraints(space, [d.DirichletBC(space, [0, 1], 99)])
     with pytest.raises(ValueError, match="conflicting"):
@@ -191,8 +194,10 @@ def test_vector_constraint_validation_and_layout_lifetime(tmp_path):
     space.dof_handler.distribute_dofs(space.finite_element)
     with pytest.raises(ValueError, match="stale"):
         c.distribute([0] * n)
-    c = _native().prepare_constraints(space.dof_handler, mesh.mapping, [(0, [0, 1])])
-    mesh.triangulation.refine_global(1)
+    c = _native().prepare_constraints(
+        space.dof_handler._handle, mesh.get_default_mapping(), [(0, [0, 1])]
+    )
+    mesh.refine_global(1)
     with pytest.raises(ValueError, match="mesh changed"):
         c.homogeneous()
 
@@ -212,7 +217,8 @@ def test_empty_vector_constraints_and_input_preservation(tmp_path):
 
 
 def test_all_vector_dofs_constrained(tmp_path):
-    mesh = d.UnitSquareMesh(1, 1)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [1, 1], (0., 0.), (1., 1.))
     space = d.VectorFunctionSpace(mesh, "Q", 1)
     c = prepare_constraints(space, [d.DirichletBC(space, (0.1, -0.2), "on_boundary")])
     v, p = ufl.TestFunction(space), ufl.TrialFunction(space)

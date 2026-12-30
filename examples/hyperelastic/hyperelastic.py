@@ -29,7 +29,10 @@ def accept(metrics):
 
 
 def problem(cells, degree):
-    mesh = d.UnitSquareMesh(cells, cells, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(
+        mesh, [cells, cells], (0., 0.), (1., 1.), colorize=True
+    )
     V = d.VectorFunctionSpace(mesh, "Q", degree)
     u = d.Function(V)
     v, du = ufl.TestFunction(V), ufl.TrialFunction(V)

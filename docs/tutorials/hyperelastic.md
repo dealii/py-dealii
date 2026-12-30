@@ -54,7 +54,8 @@ have natural zero traction; no boundary integral or extra constraint is added.
 The solution is nonuniform near the clamped sides.
 
 ```python
-mesh = d.UnitSquareMesh(16, 16, colorize=True)
+mesh = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(mesh, [16, 16], (0., 0.), (1., 1.), colorize=True)
 V = d.VectorFunctionSpace(mesh, "Q", 2)
 u = d.Function(V)
 v, du = ufl.TestFunction(V), ufl.TrialFunction(V)

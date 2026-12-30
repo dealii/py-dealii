@@ -26,7 +26,8 @@ def _density(F):
 
 
 def _problem(nx=3, ny=2, degree=1):
-    mesh = d.UnitSquareMesh(nx, ny, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [nx, ny], (0., 0.), (1., 1.), colorize=True)
     V = d.VectorFunctionSpace(mesh, "Q", degree)
     u = d.Function(V)
     v, p = ufl.TestFunction(V), ufl.TrialFunction(V)
@@ -92,7 +93,8 @@ def test_intrinsic_2d_nonhomogeneous_equilibrium(native_runtime, tmp_path, monke
 
 
 def test_manufactured_q2_hyperelastic_solution(native_runtime, tmp_path, monkeypatch):
-    mesh = d.UnitSquareMesh(2, 2)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [2, 2], (0., 0.), (1., 1.))
     V = d.VectorFunctionSpace(mesh, "Q", 2)
     u = d.Function(V)
     v = ufl.TestFunction(V)
@@ -150,7 +152,9 @@ def test_bound_kernels_and_common_default_rule(native_runtime, tmp_path, monkeyp
 
 
 def test_public_domain_backtracking(native_runtime, tmp_path):
-    V = d.FunctionSpace(d.UnitSquareMesh(1, 1), "Q", 1)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [1, 1], (0., 0.), (1., 1.))
+    V = d.FunctionSpace(mesh, "Q", 1)
     u = d.Function(V)
     u.assign(np.full(V.n_dofs, 4.0))
     v = ufl.TestFunction(V)

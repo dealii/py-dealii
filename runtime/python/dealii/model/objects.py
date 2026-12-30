@@ -1,8 +1,9 @@
-"""Initial Python object model for continuous Q fields on quadrilaterals."""
+"""Python owners and UFL descriptions for native triangulations and fields."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import import_module
+from numbers import Integral
 from threading import Lock
 
 import numpy as np
@@ -44,38 +45,101 @@ def _native():
     return import_module("dealii._native")
 
 
-class Mesh(ufl.Mesh):
-    """A UFL domain retaining its existing native triangulation and Q1 mapping."""
+class _Domain(ufl.Mesh):
+    """The symbolic domain keeps the numeric owner alive, even for rank zero."""
 
-    def __init__(self, triangulation, mapping):
-        if (triangulation.dim, triangulation.spacedim) != (2, 2):
-            raise ValueError("Expected a two-dimensional triangulation")
-        if (mapping.dim, mapping.spacedim) != (triangulation.dim, triangulation.spacedim):
-            raise ValueError("The triangulation and mapping dimensions differ")
+    def __init__(self, triangulation, coordinate_element):
         self._triangulation = triangulation
-        self._mapping = mapping
-        super().__init__(_QElement(1, (triangulation.spacedim,)))
+        super().__init__(coordinate_element)
+
+
+class Triangulation:
+    """Own the native grid and its stable symbolic domain. Populate with GridGenerator."""
+
+    def __init__(self):
+        self._handle = _native().Triangulation()
+        self._domain = None
+        self._domain_lock = Lock()
+
+    @property
+    def dim(self):
+        return self._handle.dim
+
+    @property
+    def spacedim(self):
+        return self._handle.spacedim
+
+    @property
+    def generation(self):
+        """Revision of the grid geometry and connectivity."""
+        return self._handle.generation
+
+    def ufl_domain(self):
+        """Return the symbolic domain of this populated triangulation."""
+        with self._domain_lock:
+            if self._domain is None:
+                cell = self._handle.reference_cell()
+                if cell != "quadrilateral":
+                    raise ValueError(f"Unsupported triangulation reference cell {cell!r}")
+                self._domain = _Domain(self, _QElement(1, (self.spacedim,)))
+            return self._domain
+
+    def get_default_mapping(self):
+        """Return the deal.II default linear mapping for the populated grid."""
+        return self._handle.get_default_mapping()
+
+    def n_active_cells(self):
+        return self._handle.n_active_cells()
+
+    def boundary_ids(self):
+        return self._handle.boundary_ids()
+
+    def refine_global(self, steps):
+        self._handle.refine_global(steps)
+
+
+class GridGenerator:
+    """Populate an empty triangulation with a deal.II grid."""
+
+    @staticmethod
+    def subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False):
+        """Generate a 2D quadrilateral grid between opposite corners p1 and p2."""
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        repetitions = tuple(repetitions)
+        if len(repetitions) != tria.dim or any(
+            isinstance(n, bool) or not isinstance(n, Integral) or n < 1 for n in repetitions
+        ):
+            raise ValueError("Expected two positive integer subdivision counts")
+        tria._handle.subdivided_hyper_rectangle(tuple(map(int, repetitions)), p1, p2, colorize)
+
+
+class DoFHandler:
+    """Own a native DoF layout on a public Triangulation."""
+
+    def __init__(self, triangulation):
+        if not isinstance(triangulation, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        self._triangulation = triangulation
+        self._handle = _native().DoFHandler(triangulation._handle)
 
     @property
     def triangulation(self):
         return self._triangulation
 
     @property
-    def mapping(self):
-        return self._mapping
+    def finite_element(self):
+        return self._handle.finite_element
 
     @property
-    def generation(self):
-        """The native mesh revision. Geometry or connectivity changes invalidate spaces."""
-        return self.triangulation.generation
+    def layout_generation(self):
+        return self._handle.layout_generation
 
+    def distribute_dofs(self, element):
+        self._handle.distribute_dofs(element)
 
-def UnitSquareMesh(nx=1, ny=1, *, colorize=False):
-    """Create a native unit-square mesh and its UFL domain."""
-    native = _native()
-    triangulation = native.Triangulation()
-    triangulation.generate_unit_square(nx, ny, colorize=colorize)
-    return Mesh(triangulation, native.MappingQ1())
+    def n_dofs(self):
+        return self._handle.n_dofs()
 
 
 class FunctionSpace(ufl.FunctionSpace):
@@ -85,36 +149,40 @@ class FunctionSpace(ufl.FunctionSpace):
     element and a DoF handler already distributed with that element.
     """
 
-    def __init__(self, mesh, element, degree_or_handler):
+    def __init__(self, triangulation, element, degree_or_handler):
+        if not isinstance(triangulation, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        domain = triangulation.ufl_domain()
         if isinstance(element, str):
-            if element != "Q":
-                raise ValueError(f"Unsupported finite element family {element!r}")
-            native = _native()
-            element = native.FE_Q(degree_or_handler)
-            handler = native.DoFHandler(mesh.triangulation)
+            if element not in ("Q", "Lagrange"):
+                raise ValueError(f"Unsupported quadrilateral finite element family {element!r}")
+            element = _native().FE_Q(degree_or_handler)
+            handler = DoFHandler(triangulation)
             handler.distribute_dofs(element)
         else:
             handler = degree_or_handler
+            if not isinstance(handler, DoFHandler):
+                raise TypeError("Expected a dealii DoFHandler")
 
-        if handler.triangulation is not mesh.triangulation:
+        if handler.triangulation is not triangulation:
             raise ValueError("The DoF handler belongs to a different triangulation")
         if handler.finite_element is not element:
             raise ValueError("The DoF handler was not distributed with the supplied finite element")
         if element.degree not in (1, 2) or element.n_components not in (1, 2):
             raise ValueError("Expected a Q1 or Q2 element with one or two components")
 
-        self._mesh = mesh
+        self._triangulation = triangulation
         self._finite_element = element
         self._dof_handler = handler
-        self._mesh_generation = mesh.generation
+        self._triangulation_generation = triangulation.generation
         self._layout_generation = handler.layout_generation
         self._n_dofs = handler.n_dofs()
         shape = () if element.n_components == 1 else (element.n_components,)
-        super().__init__(mesh, _QElement(element.degree, shape))
+        super().__init__(domain, _QElement(element.degree, shape))
 
     @property
-    def mesh(self):
-        return self._mesh
+    def triangulation(self):
+        return self._triangulation
 
     @property
     def finite_element(self):
@@ -131,21 +199,24 @@ class FunctionSpace(ufl.FunctionSpace):
 
     def validate_layout(self):
         """Reject reads and writes after native refinement or DoF redistribution."""
-        if self.mesh.generation != self._mesh_generation:
+        if self.triangulation.generation != self._triangulation_generation:
             raise ValueError("The function space is stale after a triangulation change")
         if self.dof_handler.layout_generation != self._layout_generation:
             raise ValueError("The function space is stale after DoF redistribution")
 
 
-def VectorFunctionSpace(mesh, family, degree):
+def VectorFunctionSpace(triangulation, family, degree):
     """Construct a continuous Q space for two displacement components."""
-    if family != "Q":
-        raise ValueError(f"Unsupported finite element family {family!r}")
+    if not isinstance(triangulation, Triangulation):
+        raise TypeError("Expected a dealii Triangulation")
+    triangulation.ufl_domain()
+    if family not in ("Q", "Lagrange"):
+        raise ValueError(f"Unsupported quadrilateral finite element family {family!r}")
     native = _native()
-    element = native.FESystem(native.FE_Q(degree), mesh.geometric_dimension)
-    handler = native.DoFHandler(mesh.triangulation)
+    element = native.FESystem(native.FE_Q(degree), triangulation.spacedim)
+    handler = DoFHandler(triangulation)
     handler.distribute_dofs(element)
-    return FunctionSpace(mesh, element, handler)
+    return FunctionSpace(triangulation, element, handler)
 
 
 class Function(ufl.Coefficient):
@@ -219,11 +290,13 @@ def _real_array(value):
 class Constant(ufl.Constant):
     """A symbolic constant with assignable real values of fixed shape."""
 
-    def __init__(self, mesh, value):
+    def __init__(self, triangulation, value):
+        if not isinstance(triangulation, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
         self._value = _real_array(value)
         self._generation = 0
         self._lock = Lock()
-        super().__init__(mesh, shape=self._value.shape)
+        super().__init__(triangulation.ufl_domain(), shape=self._value.shape)
 
     @property
     def value(self):

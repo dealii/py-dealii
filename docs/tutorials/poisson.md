@@ -71,7 +71,8 @@ import math
 import ufl
 import dealii as d
 
-mesh = d.UnitSquareMesh(8, 8, colorize=True)
+mesh = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(mesh, [8, 8], (0., 0.), (1., 1.), colorize=True)
 V = d.FunctionSpace(mesh, "Q", 2)
 p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
 x, y = ufl.SpatialCoordinate(mesh)

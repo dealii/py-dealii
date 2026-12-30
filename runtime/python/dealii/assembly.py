@@ -145,18 +145,22 @@ def _reference_space(bound):
         return bound.test_space
     if bound.lowered.coefficients:
         return bound.lowered.coefficients[0].function_space
-    return FunctionSpace(bound.mesh, "Q", 1)
+    return FunctionSpace(bound.triangulation, "Lagrange", 1)
 
 
 def _check_spaces(prepared, reference_space, *, allow_vector=False):
-    if prepared.mesh is not reference_space.mesh:
-        raise ValueError("All forms must be defined on the same mesh")
+    if prepared.triangulation is not reference_space.triangulation:
+        raise ValueError("All forms must be defined on the same triangulation")
     if not allow_vector and reference_space.ufl_element().reference_value_shape:
         raise ValueError("Constrained assembly currently supports only scalar Q spaces")
     spaces = [prepared.test_space, prepared.trial_space, *(c.space for c in prepared.coefficients)]
     for space in spaces:
         if space is not None and space.dof_handler is not reference_space.dof_handler:
             raise ValueError("All fields and form arguments must use the same DoF handler")
+
+
+def _resolve_mapping(triangulation, mapping=None):
+    return triangulation.get_default_mapping() if mapping is None else mapping
 
 
 def _native_kernel(prepared, *, component_aware=False):
@@ -205,14 +209,15 @@ def assemble(form, *, quadrature=None, cache_dir=None, compiler="c++"):
     largest element degree. Pass QGauss(n) for explicit integration control.
     """
     bound = _bind(form, cache_dir, compiler)
-    space = _reference_space(bound)
     prepared = bound.prepare()
+    space = _reference_space(bound)
     _check_spaces(prepared, space, allow_vector=True)
     n = _quadrature_size((bound,), space, quadrature)
     vector_space = bool(space.ufl_element().reference_value_shape)
     kernel = _native_kernel(prepared, component_aware=vector_space)
+    mapping = _resolve_mapping(space.triangulation)
     prepared.validate_layout()
-    result = _native().assemble_form(space.dof_handler, space.mesh.mapping, n, kernel)
+    result = _native().assemble_form(space.dof_handler._handle, mapping, n, kernel)
     return np.asarray(result) if prepared.pointwise.rank == 1 else result
 
 
@@ -231,10 +236,11 @@ def assemble_system(a, L, bcs=(), *, quadrature=None, cache_dir=None, compiler="
         _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
         for form in prepared
     )
+    mapping = _resolve_mapping(space.triangulation)
     for form in prepared:
         form.validate_layout()
     matrix, rhs, affine_constraints = _native().assemble_system(
-        space.dof_handler, space.mesh.mapping, n, a_kernel, L_kernel, constraints
+        space.dof_handler._handle, mapping, n, a_kernel, L_kernel, constraints
     )
     return AssembledSystem(matrix, np.asarray(rhs), affine_constraints)
 
@@ -250,10 +256,11 @@ def _boundary_values(space, bcs):
     return conditions
 
 
-def prepare_constraints(space, bcs=()):
+def prepare_constraints(space, bcs=(), *, _mapping=None):
     """Prepare native state constraints u=C y+g for repeated assembly and updates."""
     conditions = _boundary_values(space, bcs)
-    return _native().prepare_constraints(space.dof_handler, space.mesh.mapping, conditions)
+    mapping = _resolve_mapping(space.triangulation, _mapping)
+    return _native().prepare_constraints(space.dof_handler._handle, mapping, conditions)
 
 
 def apply_constraints(constraints, values):
@@ -268,7 +275,7 @@ def update_constraints(constraints, state, increment, step=1.0):
     ))
 
 
-def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compiler):
+def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compiler, mapping):
     bound = _bind(form, cache_dir, compiler)
     if bound.lowered.pointwise.rank != rank:
         raise ValueError(f"Expected a rank-{rank} form")
@@ -279,20 +286,23 @@ def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compil
         prepared, component_aware=bool(space.ufl_element().reference_value_shape)
     )
     n = _quadrature_size((bound,), space, quadrature)
+    mapping = _resolve_mapping(space.triangulation, mapping)
     prepared.validate_layout()
     assemble_native = _native().assemble_residual if rank == 1 else _native().assemble_tangent
-    result = assemble_native(space.dof_handler, space.mesh.mapping, n, kernel, constraints)
+    result = assemble_native(space.dof_handler._handle, mapping, n, kernel, constraints)
     return np.asarray(result) if rank == 1 else result
 
 
-def assemble_residual(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++"):
+def assemble_residual(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++",
+                      _mapping=None):
     """Assemble C^T R at the caller's lifted state, with constrained rows zero."""
-    return _assemble_constrained(form, constraints, 1, quadrature, cache_dir, compiler)
+    return _assemble_constrained(form, constraints, 1, quadrature, cache_dir, compiler, _mapping)
 
 
-def assemble_tangent(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++"):
+def assemble_tangent(form, constraints, *, quadrature=None, cache_dir=None, compiler="c++",
+                      _mapping=None):
     """Assemble C^T K C with full-size homogeneous increment constraint rows."""
-    return _assemble_constrained(form, constraints, 2, quadrature, cache_dir, compiler)
+    return _assemble_constrained(form, constraints, 2, quadrature, cache_dir, compiler, _mapping)
 
 
 def assemble_nonlinear_system(tangent, residual, constraints, *, quadrature=None,

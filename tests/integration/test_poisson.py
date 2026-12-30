@@ -13,7 +13,8 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_raw_forms_and_full_size_constrained_poisson(tmp_path):
-    mesh = d.UnitSquareMesh(2, 2, colorize=True)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [2, 2], (0., 0.), (1., 1.), colorize=True)
     V = d.FunctionSpace(mesh, "Q", 1)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
@@ -42,7 +43,8 @@ def test_raw_forms_and_full_size_constrained_poisson(tmp_path):
 
 
 def test_discrete_coefficients_and_explicit_quadrature(tmp_path):
-    mesh = d.UnitSquareMesh(2, 2)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [2, 2], (0., 0.), (1., 1.))
     space = d.FunctionSpace(mesh, "Q", 1)
     x = ufl.SpatialCoordinate(mesh)
     u, c = d.Function(space), d.Constant(mesh, 2.0)
@@ -54,7 +56,8 @@ def test_discrete_coefficients_and_explicit_quadrature(tmp_path):
 
 
 def test_piecewise_diffusion_and_quadrature(tmp_path):
-    mesh = d.UnitSquareMesh(1, 1)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [1, 1], (0., 0.), (1., 1.))
     x = ufl.SpatialCoordinate(mesh)
     diffusion = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
     density = diffusion * ufl.dx
@@ -87,3 +90,24 @@ def test_piecewise_diffusion_and_quadrature(tmp_path):
     for method in ("matrix_free", "fe_values"):
         np.testing.assert_allclose(d.apply(form, direction, method=method, **options),
                                    expected, rtol=1e-11, atol=1e-11)
+
+
+def test_domain_only_assembly_on_nonunit_rectangle_uses_default_mapping(tmp_path, monkeypatch):
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [2, 3], (2., 4.), (5., 8.))
+    mapping_calls = []
+    default_mapping = d.Triangulation.get_default_mapping
+
+    def record_default(owner):
+        mapping_calls.append(owner)
+        return default_mapping(owner)
+
+    monkeypatch.setattr(d.Triangulation, "get_default_mapping", record_default)
+    x, y = ufl.SpatialCoordinate(tria)
+    form = (2 * x + y) * ufl.dx(domain=tria)
+    assert d.assemble(form, cache_dir=tmp_path) == pytest.approx(12 * (2 * 3.5 + 6))
+    domain = tria.ufl_domain()
+    tria.refine_global(1)
+    assert tria.ufl_domain() is domain
+    assert d.assemble(form, cache_dir=tmp_path) == pytest.approx(156)
+    assert mapping_calls == [tria, tria]

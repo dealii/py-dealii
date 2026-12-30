@@ -10,7 +10,9 @@ pytest.importorskip("dealii._native")
 
 
 def test_poisson_with_lifting(tmp_path):
-    V = d.FunctionSpace(d.UnitSquareMesh(2, 2), "Q", 1)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [2, 2], (0., 0.), (1., 1.))
+    V = d.FunctionSpace(mesh, "Q", 1)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
     f = v * ufl.dx
@@ -28,7 +30,8 @@ def test_poisson_with_lifting(tmp_path):
 
 
 def test_quadratic_manufactured_solution(tmp_path):
-    mesh = d.UnitSquareMesh(4, 4)
+    mesh = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(mesh, [4, 4], (0., 0.), (1., 1.))
     V = d.FunctionSpace(mesh, "Q", 2)
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     x, y = ufl.SpatialCoordinate(mesh)

@@ -7,7 +7,9 @@
 #include <deal.II/fe/mapping_q1.h>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/shared_ptr.h>
+#include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
@@ -21,7 +23,8 @@ NB_MODULE(_native, module)
   using py_dealii::DofLayout;
   using py_dealii::Element;
   using py_dealii::Mesh;
-  using Mapping = dealii::MappingQ1<2>;
+  using Mapping = dealii::Mapping<2>;
+  using LinearQuadMapping = dealii::MappingQ1<2>;
   using ScalarElement = dealii::FE_Q<2>;
   using SystemElement = dealii::FESystem<2>;
 
@@ -33,16 +36,26 @@ NB_MODULE(_native, module)
     .def("generate_unit_square", &Mesh::generate_unit_square,
          nb::arg("nx") = 1, nb::arg("ny") = 1, nb::kw_only(),
          nb::arg("colorize") = false)
+    .def("subdivided_hyper_rectangle", &Mesh::subdivided_hyper_rectangle,
+         nb::arg("repetitions"), nb::arg("p1"), nb::arg("p2"),
+         nb::arg("colorize") = false)
+    .def("reference_cell", &Mesh::reference_cell)
+    .def("get_default_mapping", [](const Mesh &mesh) -> const Mapping & {
+      mesh.reference_cell();
+      return dealii::get_default_linear_mapping(mesh.native());
+    }, nb::rv_policy::reference)
     .def("refine_global", &Mesh::refine_global)
     .def("n_active_cells", [](const Mesh &mesh) {
       return mesh.native().n_active_cells();
     })
     .def("boundary_ids", &Mesh::boundary_ids);
 
-  nb::class_<Mapping>(module, "MappingQ1")
-    .def(nb::init<>())
+  nb::class_<Mapping>(module, "Mapping")
     .def_prop_ro("dim", [](const Mapping &) { return 2; })
     .def_prop_ro("spacedim", [](const Mapping &) { return 2; });
+
+  nb::class_<LinearQuadMapping, Mapping>(module, "MappingQ1")
+    .def(nb::init<>());
 
   nb::class_<Element>(module, "FiniteElement", nb::is_weak_referenceable())
     .def_prop_ro("degree", [](const Element &fe) { return fe.degree; })
