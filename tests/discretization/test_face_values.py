@@ -107,12 +107,13 @@ def test_subface_vector_axes_and_samples():
 
 
 @pytest.mark.parametrize("subface", [False, True])
-def test_facet_guards_and_snapshots(subface):
+@pytest.mark.parametrize("rule", [d.QGauss(2), d.Quadrature([[0.8], [0.2]], [0.3, 0.7])],
+                         ids=["gauss", "custom"])
+def test_facet_guards_and_snapshots(subface, rule):
     space = make_patch()
     tria = space.triangulation
     coarse, f = hanging_face(space)
     chosen_face = coarse.face(f)
-    rule = d.QGauss(2)
     constructor = d.FESubfaceValues if subface else d.FEFaceValues
     args = (f, 0) if subface else (f,)
     next_args = (f, 1) if subface else ((f + 1) % len(coarse.faces()),)

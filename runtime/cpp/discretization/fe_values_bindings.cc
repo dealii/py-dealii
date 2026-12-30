@@ -1,7 +1,7 @@
 #include "fe_values_bindings.h"
 #include "dof_cells.h"
+#include "quadrature_rule.h"
 
-#include <deal.II/base/quadrature_lib.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/fe_values.h>
 
@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <type_traits>
@@ -41,21 +40,6 @@ namespace py_dealii
       if ((flags & ~allowed_flags) != 0)
         throw std::invalid_argument("unsupported FEValues update flags");
       return static_cast<UpdateFlags>(flags);
-    }
-
-    template <int dim>
-    Quadrature<dim>
-    checked_rule(const Mapping &mapping, const Element &element, const unsigned int order)
-    {
-      const auto cell = element.reference_cell();
-      if (!mapping.is_compatible_with(cell))
-        throw std::invalid_argument("the mapping does not match the element reference cell");
-      if (order == 0 || order > std::numeric_limits<unsigned int>::max() / order)
-        throw std::invalid_argument("invalid FEValues quadrature order");
-      if constexpr (dim == 2)
-        return cell.get_gauss_type_quadrature(order);
-      else
-        return QGauss<1>(order);
     }
 
     template <class Fill>
@@ -92,6 +76,7 @@ namespace py_dealii
     {
       static constexpr bool volume = std::is_same_v<Evaluator, dealii::FEValues<2>>;
       static constexpr bool subface = std::is_same_v<Evaluator, dealii::FESubfaceValues<2>>;
+      using Entity = ReferenceCell<Evaluator::integral_dimension>;
 
       template <auto getter, UpdateFlags flag>
       auto
@@ -109,7 +94,7 @@ namespace py_dealii
     public:
       Values(std::shared_ptr<Mapping> mapping,
              std::shared_ptr<Element> element,
-             const unsigned int quadrature_order,
+             const QuadratureRule &quadrature,
              const unsigned int requested_flags,
              std::shared_ptr<DofLayout> layout,
              std::optional<bool> vector)
@@ -117,7 +102,7 @@ namespace py_dealii
         , element(std::move(element))
         , layout(std::move(layout))
         , layout_generation(this->layout ? this->layout->layout_generation() : 0)
-        , order(quadrature_order)
+        , rule(quadrature)
         , flags(checked_flags(requested_flags, volume ? default_flags : face_default_flags))
         , vector(vector.value_or(dynamic_cast<const FESystem<2> *>(this->element.get()) != nullptr))
       {
@@ -125,7 +110,8 @@ namespace py_dealii
           throw std::invalid_argument("the finite element does not match the DoF layout");
         if (!this->vector && this->element->n_components() != 1)
           throw std::invalid_argument("a scalar evaluator requires a single-component element");
-        values = make_values();
+        if (!this->mapping->is_compatible_with(this->element->reference_cell()))
+          throw std::invalid_argument("the mapping does not match the element reference cell");
       }
 
       void
@@ -136,7 +122,8 @@ namespace py_dealii
         const auto &geometry = next->native();
         if (!geometry->is_active())
           throw std::invalid_argument("FEValues requires an active cell");
-        if (geometry->reference_cell() != element->reference_cell())
+        const auto reference_cell = geometry->reference_cell();
+        if (reference_cell != element->reference_cell())
           throw std::invalid_argument("the cell does not match the element reference cell");
         if (layout && &geometry->get_triangulation() != &layout->triangulation()->native())
           throw std::invalid_argument("the cell belongs to a different triangulation");
@@ -158,6 +145,19 @@ namespace py_dealii
         if constexpr (subface)
           child = checked_subface(geometry, face, subface_no);
 
+        const Entity entity = [&] {
+          if constexpr (volume)
+            return reference_cell;
+          else
+            return reference_cell.face_reference_cell(face);
+        }();
+        if (!values || entity != resolved_entity)
+          {
+            values = std::make_unique<Evaluator>(
+              *mapping, *element, resolve_quadrature(entity, rule), flags);
+            resolved_entity = entity;
+          }
+
         const auto reinit_native = [&](const auto &iterator) {
           if constexpr (volume)
             values->reinit(iterator);
@@ -166,8 +166,6 @@ namespace py_dealii
           else
             values->reinit(iterator, face);
         };
-        if (!values)
-          values = make_values();
         try
           {
             // Hold both cell owners while deal.II disconnects from the previous mesh.
@@ -331,14 +329,6 @@ namespace py_dealii
       }
 
     private:
-      std::unique_ptr<Evaluator>
-      make_values() const
-      {
-        return std::make_unique<Evaluator>(
-          *mapping, *element,
-          checked_rule<Evaluator::integral_dimension>(*mapping, *element, order), flags);
-      }
-
       void
       check_layout() const
       {
@@ -378,9 +368,10 @@ namespace py_dealii
       std::shared_ptr<Element> element;
       std::shared_ptr<DofLayout> layout;
       std::uint64_t layout_generation;
-      unsigned int order;
+      const QuadratureRule rule;
       UpdateFlags flags;
       bool vector;
+      Entity resolved_entity;
       std::shared_ptr<TriangulationCell> cell;
       std::unique_ptr<Evaluator> values;
     };
@@ -391,9 +382,10 @@ namespace py_dealii
       using namespace nb::literals;
       using Bound = Values<Evaluator>;
       nb::class_<Bound> cls(module, name);
-      cls.def(nb::init<std::shared_ptr<Mapping>, std::shared_ptr<Element>, unsigned int, unsigned int,
+      cls.def(nb::init<std::shared_ptr<Mapping>, std::shared_ptr<Element>, const QuadratureRule &,
+                       unsigned int,
                        std::shared_ptr<DofLayout>, std::optional<bool>>(),
-              "mapping"_a, "element"_a, "order"_a, "flags"_a, "layout"_a.none(), "vector"_a.none())
+              "mapping"_a, "element"_a, "quadrature"_a, "flags"_a, "layout"_a.none(), "vector"_a.none())
         .def("quadrature_point_indices", [](const Bound &fe) {
           return nb::module_::import_("builtins").attr("range")(fe.n_quadrature_points());
         })

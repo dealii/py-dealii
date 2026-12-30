@@ -16,7 +16,8 @@ def check(degree, geometry):
     else:
         tria.subdivided_hyper_rectangle([2, 1], (1, -3), (5, 3))
     flags = _native._fe_values_default_flags | _native.update_hessians
-    fe = _native._FEValues(_native.MappingQ1(), _native.FE_Q(degree), 3, flags, None, None)
+    rule = _native._QuadratureRule.named(_native._QuadratureKind.QGauss, 3)
+    fe = _native._FEValues(_native.MappingQ1(), _native.FE_Q(degree), rule, flags, None, None)
     reference = subprocess.check_output([sys.argv[1], str(degree), geometry], text=True)
     reference = np.loadtxt(StringIO(reference)).reshape(tria.n_active_cells(), 9, -1)
 

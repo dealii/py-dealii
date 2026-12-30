@@ -240,6 +240,14 @@ or `fe.get_function_gradients(u)`, bind a DoF cell from the current layout of
 `u`. Each call reads the current cell's coefficients and reflects committed
 updates to the field.
 
+Both constructors accept standard, iterated and explicit
+[quadrature prescriptions](#quadrature-constraints-and-assembly).
+`reinit` resolves the rule on the active cell's reference entity. In
+`Dimensions(2)`, an explicit rule has points of shape `(q, 2)`. A wrong
+point dimension or a tensor-product rule on a triangle raises `ValueError`
+at reinitialization. Passing an object that is not a prescription raises
+`TypeError` at construction.
+
 The default flags are `d.update_values | d.update_gradients |
 d.update_quadrature_points | d.update_JxW_values`. Pass a subset when only a
 few quantities are needed. For example, `flags=d.update_JxW_values` enables
@@ -348,6 +356,9 @@ d.FESubfaceValues(space_or_mapping, element_or_rule=None, quadrature=None, *, ma
 Both constructors follow the [cell evaluator](#cell-evaluation) conventions
 for mappings, flags, shapes, discrete field samples, and read-only snapshots.
 In `Dimensions(2)`, `QGauss(n)` provides `n` points on each face or subface.
+An explicit rule has points of shape `(q, 1)` on the reference line of
+either a triangle or a quadrilateral. For subfaces, use the same reference
+line coordinates and weights. deal.II maps them onto the selected child.
 `normal_vectors` has shape `(q, s)` and contains outward unit normals.
 It requires `d.update_normal_vectors`, which is enabled by default in both
 facet evaluators along with values, gradients, points and weights. The sum
@@ -359,6 +370,36 @@ at a hanging interface and uses the coarse cell's outward normal.
 Face and subface numbers are zero-based. Invalid indices raise `IndexError`.
 Subface evaluation requires a refined neighbor across the selected face.
 An incompatible or stale cell raises `ValueError`.
+
+The following notebook cell samples a mapped rectangle at the iterated
+trapezoid nodes and integrates a function along its left edge with a custom
+rule. The physical points and weights use the same row order.
+
+```python
+import dealii as d
+import numpy as np
+
+s = d.Dimensions(2)
+tria = s.Triangulation()
+s.GridGenerator.subdivided_hyper_rectangle(tria, [1, 1], (1, -3), (3, 3))
+degree = 2
+V = s.FunctionSpace(tria, "Q", degree)
+cell = next(iter(V.active_cells()))
+
+fe = s.FEValues(V, s.QIterated(s.QTrapezoid(), 2 * degree + 1))
+fe.reinit(cell)
+x, y = fe.quadrature_points.T
+samples = x**2 + y
+np.testing.assert_allclose(fe.JxW.sum(), 12)
+
+face = next(f for f, side in enumerate(cell.faces()) if side.center[0] == 1)
+fv = s.FEFaceValues(V, s.Quadrature([[0.2], [0.8]], [0.4, 0.6]))
+fv.reinit(cell, face)
+np.testing.assert_allclose(fv.quadrature_points, [[1, -1.8], [1, 1.8]])
+np.testing.assert_allclose(fv.JxW, [2.4, 3.6])
+edge_integral = fv.JxW @ (1 + fv.quadrature_points[:, 1])
+np.testing.assert_allclose(edge_integral, 8.16)
+```
 
 - At a conforming interior face, use `cell.neighbor(f)` for the opposite
   cell and `cell.neighbor_face_no(f)` for its face number.
@@ -857,10 +898,11 @@ weights and leave the physical measure to the integration operation.
 An explicit base for `QIterated` must have shape `(n, 1)`, points on
 `[0, 1]` and weights summing to one within `1e-13`. If both endpoints
 are present, each must appear once so deal.II can combine their weights.
-The new prescriptions are available through the
+The [cell](#cell-evaluation) and [facet evaluators](#face-and-subface-evaluation)
+resolve these prescriptions using the
 [internal quadrature resolver](../contracts.md#quadrature-resolver).
-The FEValues, assembly and error-estimation entry points currently accept
-`QGauss` and their existing automatic choices.
+The assembly and error-estimation entry points currently accept `QGauss`
+and their existing automatic choices.
 
 Pass `mapping=` to choose a degree-one map compatible with the
 triangulation's reference cell. The defaults are Q1 on quadrilaterals and
