@@ -3,8 +3,9 @@
 [Component contracts](contracts.md) · [Adaptive step-6 contract](adaptive-contract.md) · [Capability matrix](development-status.md#dimension-capabilities) · [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35) · [Triangulation and GridGenerator decision](https://github.com/dealii/py-dealii/issues/48)
 
 `Dimensions` accepts all six pairs. The numerical runtime includes the serial
-`(1, 1)` interval, `(2, 2)` planar, `(2, 3)` surface and `(3, 3)` hexahedral pairs. The
-module exposes the `(2, 2)` operations directly as shorthand. Step-6 uses the
+`(1, 1)` interval, `(1, 2)` and `(1, 3)` embedded intervals, `(2, 2)` planar,
+`(2, 3)` surface and `(3, 3)` hexahedral pairs. The module exposes the
+`(2, 2)` operations directly as shorthand. Step-6 uses the
 `(2, 2)` quadrilateral path. See the
 [capability matrix](development-status.md#dimension-capabilities) for
 operation availability.
@@ -326,6 +327,64 @@ pairs have space dimension three. Likewise, `d.assemble(a)` given the
 surface form raises `ValueError` with expected `(2, 2)` and actual
 `(2, 3)`. An equal-pair context can dispatch work on the same mesh, while a
 handler from an unrelated surface mesh still fails owner validation.
+
+### Embedded interval reaction–diffusion
+
+`GridGenerator.line_segment(tria, start, end)` creates a straight cell in
+`Dimensions(1, 2)` or `Dimensions(1, 3)`. The vertices have `spacedim`
+coordinates and their order defines boundary IDs 0 and 1, respectively.
+Global refinement preserves the endpoints and the straight geometry.
+
+Both calls below solve a scalar Q2 reaction–diffusion problem on a unit
+segment. With unit tangent `t` from the origin, the arclength coordinate is
+`s = t · x` and the solution is `1 + s + s(1-s)`.
+
+```python
+import dealii as d
+import numpy as np
+import ufl
+
+
+def solve_segment(tangent):
+    api = d.Dimensions(1, len(tangent))
+    tria = api.Triangulation()
+    api.GridGenerator.line_segment(tria, (0.,) * api.spacedim, tangent)
+    tria.refine_global(2)
+    V = api.FunctionSpace(tria, "Q", 2)
+    x = ufl.SpatialCoordinate(tria)
+    s = ufl.dot(x, ufl.as_vector(tangent))
+    exact = 1 + s + s * (1 - s)
+    p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    dx = ufl.dx(domain=tria)
+    a = (ufl.inner(ufl.grad(p), ufl.grad(v)) + p * v) * dx
+    load = (2 + exact) * v * dx
+    bcs = [api.DirichletBC(V, 1., 0), api.DirichletBC(V, 2., 1)]
+    u = api.Function(V)
+    report = api.solve(a == load, u, bcs, backend="gmres", quadrature=d.QGauss(3))
+    assert report.converged
+    points = api.DoFTools.map_dofs_to_support_points(V.dof_handler)
+    arclength = points @ tangent
+    np.testing.assert_allclose(u.snapshot()[1], 1 + arclength + arclength * (1 - arclength),
+                               atol=1e-12, rtol=0)
+
+
+solve_segment((3 / 5, 4 / 5))
+solve_segment((2 / 7, -3 / 7, 6 / 7))
+```
+
+deal.II evaluates cell gradients in ambient Cartesian axes and integrates
+with arclength weights. The tangential gradient of the coordinate `x[i]`
+is `(t ⊗ t)eᵢ`. The default vector space has `spacedim` independent
+Cartesian components. A tangency condition requires an explicit constraint.
+In three dimensions the tangent leaves a two-dimensional normal plane.
+`CellNormal`, public cell and face evaluators, UFL facet integrals, operator
+actions, nonlinear solves and output are unavailable for both embeddings.
+Endpoint Dirichlet conditions use the vertex IDs above or `"on_boundary"`.
+
+The [interval regression](../tests/integration/test_interval_runtime.py)
+compares both embeddings with the closed-form Q1/Q2 interval oracle.
+It orders DoFs by physical arclength to check both orientations and verifies
+the raw matrix and load, endpoint lifting and reconstructed solution.
 
 ## Registration and versioned metadata
 

@@ -66,7 +66,6 @@ _LINEAR_OPERATIONS = {
     "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace", "Function",
     "Constant", "DirichletBC", "bind_form", "assemble", "assemble_system",
     "prepare_constraints", "apply_constraints", "update_constraints", "solve",
-    "DataOut", "write_vtu",
 }
 
 _PLANNED_OPERATIONS = {
@@ -85,6 +84,7 @@ _NAMESPACES = {
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
         "hyper_ball", "hyper_cube", "hyper_shell", "hyper_sphere", "parallelogram",
+        "line_segment",
     },
     "GridRefinement": {
         "refine_and_coarsen_fixed_number", "refine_and_coarsen_fixed_fraction",
@@ -178,6 +178,10 @@ def _lookup_operation(pair, name):
     if name in _NATIVE_EXPORTS:
         return getattr(_native_backend(pair), name, None)
     if name in _LINEAR_OPERATIONS and _native_backend(pair) is not None:
+        return _in_dimensions(_python_operation(name), pair)
+    if name in {"DataOut", "write_vtu"} and hasattr(
+        _native_backend(pair), "_build_data_out_patches"
+    ):
         return _in_dimensions(_python_operation(name), pair)
     return None
 

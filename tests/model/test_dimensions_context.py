@@ -38,7 +38,10 @@ def test_invalid_pairs(args):
         d.Dimensions(*args)
 
 
-def test_known_operations_on_unavailable_pairs():
+def test_known_operations_on_unavailable_pairs(monkeypatch):
+    from dealii import dimensions
+
+    monkeypatch.setattr(dimensions, "_native_backend", lambda pair: None)
     curve = d.Dimensions(1, 3)
     with pytest.raises(NotImplementedError, match=r"Triangulation.*\(1, 3\)"):
         curve.Triangulation()

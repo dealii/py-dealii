@@ -1,4 +1,4 @@
-#include "discretization/native_types.templates.h"
+#include "discretization/interval_types.templates.h"
 
 namespace py_dealii
 {
@@ -10,14 +10,6 @@ namespace py_dealii
       throw std::invalid_argument("hyper_cube needs finite bounds with left < right");
 
     subdivided_hyper_rectangle({1}, {{left}}, {{right}}, colorize);
-  }
-
-  template <>
-  bool
-  TriangulationHandle<1, 1>::has_affine_cells() const
-  {
-    native_reference_cell();
-    return true;
   }
 
   template class TriangulationHandle<1, 1>;

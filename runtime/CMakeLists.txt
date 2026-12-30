@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # Each enabled pair supplies its native registration and assembly translation units.
-set(py_dealii_native_pairs 1_1 2_2 2_3 3_3)
+set(py_dealii_native_pairs 1_1 1_2 1_3 2_2 2_3 3_3)
 set(pair_sources)
 set(pair_declarations "")
 foreach(pair IN LISTS py_dealii_native_pairs)
