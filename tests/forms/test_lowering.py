@@ -156,8 +156,8 @@ def test_hyperelastic_energy_residual_tangent_and_action(dim):
 def test_reject_unsupported_integrals_arities_and_elements():
     mesh, space = make_space()
     p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
-    with pytest.raises(FormLoweringError, match="whole-domain cell"):
-        lower_form(p * v * ufl.ds)
+    with pytest.raises(FormLoweringError, match="interior_facet"):
+        lower_form(p * v * ufl.dS)
     with pytest.raises(FormLoweringError, match="whole-domain cell"):
         lower_form(p * v * ufl.dx(1))
     with pytest.raises(FormLoweringError, match="linear|arity|overlapping"):

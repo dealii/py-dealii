@@ -1,6 +1,7 @@
 """Pointwise analysis for real H¹ forms and expressions in physical coordinates."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cache
 from itertools import product
 from math import isfinite
 
@@ -9,6 +10,7 @@ from ufl import classes
 from ufl.algorithms import compute_form_data, expand_indices, extract_arguments, preprocess_form
 from ufl.algorithms.analysis import extract_coefficients, extract_constants
 from ufl.algorithms.check_arities import ArityMismatch
+from ufl.corealg.traversal import unique_pre_traversal
 from ufl.domain import extract_domains
 
 from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
@@ -24,15 +26,40 @@ Polynomial = dict[Monomial, Expr]
 
 
 @dataclass(frozen=True)
-class LoweredForm:
-    """Pointwise instructions and the UFL objects needed to bind runtime data."""
+class IntegralGroup:
+    """One measure and quadrature choice with its own pointwise instructions."""
 
     pointwise: PointwiseForm
+    estimated_polynomial_degree: Degree | None
+
+
+@dataclass(frozen=True)
+class LoweredForm:
+    """Integral groups and the shared UFL objects needed to bind runtime data."""
+
+    groups: tuple[IntegralGroup, ...]
     domain: ufl.Mesh
     coefficients: tuple[ufl.Coefficient, ...]
     constants: tuple[ufl.Constant, ...]
-    quadrature_degree: Degree | None
-    estimated_polynomial_degree: Degree | None
+    rank: int
+
+    def _cell_group(self):
+        if len(self.groups) == 1 and self.groups[0].pointwise.integral_type == "cell":
+            return self.groups[0]
+        raise FormLoweringError("Forms with exterior facets require dispatch through groups")
+
+    @property
+    def pointwise(self) -> PointwiseForm:
+        """Return the single pointwise descriptor for a pure cell form."""
+        return self._cell_group().pointwise
+
+    @property
+    def quadrature_degree(self) -> int | None:
+        return self.pointwise.quadrature_degree
+
+    @property
+    def estimated_polynomial_degree(self) -> Degree | None:
+        return self._cell_group().estimated_polynomial_degree
 
 
 @dataclass(frozen=True)
@@ -114,9 +141,11 @@ _COMPARISONS = {
 
 
 class _Factorization:
-    def __init__(self, arguments, coefficients, constants, geometric_dimension):
+    def __init__(self, arguments, coefficients, constants, geometric_dimension, *,
+                 exterior_facet=False):
         self.geometric_dimension = geometric_dimension
         self.arguments = arguments
+        self.exterior_facet = exterior_facet
         self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
         self.constant_numbers = {value: i for i, value in enumerate(constants)}
         self.inputs = {}
@@ -150,6 +179,11 @@ class _Factorization:
 
         if isinstance(terminal, classes.SpatialCoordinate) and axis is None:
             return self._input("coordinate", 0, slot)
+
+        if isinstance(terminal, classes.FacetNormal):
+            if not self.exterior_facet or axis is not None:
+                raise FormLoweringError("FacetNormal values are supported only on exterior facets")
+            return self._input("normal", 0, slot)
 
         raise FormLoweringError(f"Unsupported terminal {type(terminal).__name__}")
 
@@ -212,7 +246,8 @@ class _Factorization:
             raise FormLoweringError(f"{type(node).__name__} requires argument-independent operands")
         return polynomial.get((), _ZERO)
 
-    def pointwise(self, polynomial, reference_cell, topological_dimension):
+    def pointwise(self, polynomial, reference_cell, topological_dimension, *,
+                  integral_type, subdomain_id, quadrature_degree):
         rank = len(self.arguments)
         for monomial, factor in polynomial.items():
             if factor != _ZERO and tuple(n for n, _ in monomial) != tuple(range(rank)):
@@ -228,10 +263,16 @@ class _Factorization:
             outputs = tuple(
                 polynomial.get(((0, i), (1, j)), _ZERO) for i in test_slots for j in trial_slots
             )
+        inputs = tuple(self.inputs)
+        if self.exterior_facet:
+            inputs, outputs = _order_facet_geometry(inputs, outputs)
         return PointwiseForm(
-            self.geometric_dimension, rank, tuple(self.inputs), test_slots, trial_slots, outputs,
+            self.geometric_dimension, rank, inputs, test_slots, trial_slots, outputs,
             reference_cell=reference_cell,
             topological_dimension=topological_dimension,
+            integral_type=integral_type,
+            subdomain_id=subdomain_id,
+            quadrature_degree=quadrature_degree,
         )
 
     def _field_slots(self, number):
@@ -250,6 +291,29 @@ class _Factorization:
                 for axis in range(self.geometric_dimension)
             )
         return tuple(slots)
+
+
+def _order_facet_geometry(inputs, outputs):
+    """Keep operand discovery order, then pack coordinates and normals by physical axis."""
+    geometry = ("coordinate", "normal")
+    ordered = tuple(slot for slot in inputs if slot.source not in geometry) + tuple(
+        slot
+        for source in geometry
+        for slot in sorted(
+            (slot for slot in inputs if slot.source == source), key=lambda slot: slot.slot.component
+        )
+    )
+    if ordered == inputs:
+        return inputs, outputs
+    indices = {slot: index for index, slot in enumerate(ordered)}
+
+    @cache
+    def reindex(expr):
+        if expr.op == "input":
+            return replace(expr, value=indices[inputs[expr.value]])
+        return replace(expr, args=tuple(reindex(arg) for arg in expr.args))
+
+    return ordered, tuple(reindex(output) for output in outputs)
 
 
 def _form_domain(form):
@@ -301,13 +365,84 @@ def _check_fields(fields):
             )
 
 
-def lower_form(form):
-    """Analyze a UFL form and retain the original coefficient and constant ordering.
+def _check_integral(integral, domain, arguments):
+    kind, selector = integral.integral_type(), integral.subdomain_id()
+    if kind == "cell":
+        if selector != "everywhere":
+            raise FormLoweringError("Only whole-domain cell integrals are supported")
+    elif kind == "exterior_facet":
+        if selector != "everywhere" and (type(selector) is not int or selector < 0):
+            raise FormLoweringError(
+                f"Unsupported exterior facet selector {selector!r}; "
+                "expected everywhere or a nonnegative integer boundary ID"
+            )
+        if len(arguments) not in (1, 2) or any(arg.ufl_shape for arg in arguments):
+            raise FormLoweringError("Exterior facets require a scalar H1 linear or bilinear form")
+    else:
+        raise FormLoweringError(
+            f"Unsupported integral type {kind}; expected cell (dx) or exterior facet (ds)"
+        )
 
-    Inputs are numbered within each source kind. For test and trial, a
-    referenced value or gradient keeps the full block of corresponding slots
-    in component-major order. Missing entries in those blocks are zero.
-    The returned expressions carry neither physical weights nor pullbacks.
+    if integral.subdomain_data() is not None:
+        raise FormLoweringError(f"Marker data on {kind} integrals are not supported")
+    integrand = integral.integrand()
+    if integral.extra_domain_integral_type_map() or any(
+        other != domain for other in extract_domains(integrand, expand_mesh_sequence=False)
+    ):
+        raise FormLoweringError("An integrand references a foreign UFL mesh domain")
+    for node in unique_pre_traversal(integrand):
+        if isinstance(node, (classes.Restricted, classes.CellAvg, classes.FacetAvg)):
+            raise FormLoweringError("Restrictions, jumps and averages are not supported")
+        if kind == "cell" and isinstance(node, classes.FacetNormal):
+            raise FormLoweringError("FacetNormal values are supported only on exterior facets")
+
+    metadata = integral.metadata()
+    if metadata.keys() - {"quadrature_degree"}:
+        raise FormLoweringError(f"Unsupported integral metadata {sorted(metadata)}")
+    degree = metadata.get("quadrature_degree")
+    if degree is not None and (type(degree) is not int or degree < 0):
+        raise FormLoweringError("Expected a nonnegative integer quadrature_degree")
+    return kind, selector, degree
+
+
+def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients, constants):
+    kind, selector, degree = key
+    factorization = _Factorization(
+        arguments, coefficients, constants, domain.geometric_dimension,
+        exterior_facet=kind == "exterior_facet",
+    )
+    polynomial = {}
+    estimated_degrees = []
+    for integral in integrals:
+        polynomial = _sum_polynomials(polynomial, factorization.factors(integral.integrand()))
+        estimate = integral.metadata().get("estimated_polynomial_degree")
+        if estimate is not None:
+            estimated_degrees.append(estimate)
+    estimated = None
+    if (not factorization.has_conditional and estimated_degrees
+            and len(estimated_degrees) == len(integrals)):
+        if all(isinstance(d, int) for d in estimated_degrees):
+            estimated = max(estimated_degrees)
+        elif all(
+            isinstance(d, tuple) and len(d) == domain.topological_dimension
+            for d in estimated_degrees
+        ):
+            estimated = tuple(map(max, zip(*estimated_degrees)))
+    return IntegralGroup(
+        factorization.pointwise(
+            polynomial, reference_cell, domain.topological_dimension,
+            integral_type=kind, subdomain_id=selector, quadrature_degree=degree,
+        ),
+        estimated,
+    )
+
+
+def lower_form(form):
+    """Lower one pointwise kernel per integration kind, selector and quadrature degree.
+
+    Input numbers refer to the original form operands across all groups. Each
+    group has its own test/trial slots, with values before physical gradients
+    in component-major order. The kernels do not apply quadrature weights.
     """
     if not isinstance(form, ufl.Form):
         raise FormLoweringError("Expected a UFL Form")
@@ -319,25 +454,9 @@ def lower_form(form):
     ):
         raise FormLoweringError("Expected an unsplit form of rank zero, one or two")
 
-    explicit_degrees = set()
-    for integral in form.integrals():
-        if integral.integral_type() != "cell" or integral.subdomain_id() != "everywhere":
-            raise FormLoweringError(
-                f"Only whole-domain cell integrals are supported, got {integral.integral_type()} "
-                f"over {integral.subdomain_id()}"
-            )
-        if integral.subdomain_data() is not None:
-            raise FormLoweringError("Cell markers are not supported")
-        metadata = integral.metadata()
-        if metadata.keys() - {"quadrature_degree"}:
-            raise FormLoweringError(f"Unsupported integral metadata {sorted(metadata)}")
-        degree = metadata.get("quadrature_degree")
-        if degree is not None and (type(degree) is not int or degree < 0):
-            raise FormLoweringError("Expected a nonnegative integer quadrature_degree")
-        explicit_degrees.add(degree)
-    if len(explicit_degrees) != 1:
+    keys = {_check_integral(integral, domain, arguments) for integral in form.integrals()}
+    if sum(kind == "cell" for kind, _, _ in keys) > 1:
         raise FormLoweringError("Cell integrals must use consistent quadrature metadata")
-
     coefficients, constants = tuple(form.coefficients()), tuple(form.constants())
     _check_fields(arguments + coefficients)
     try:
@@ -346,6 +465,11 @@ def lower_form(form):
             do_apply_function_pullbacks=False,
             do_apply_integral_scaling=False,
             do_apply_geometry_lowering=False,
+            do_apply_default_restrictions=False,
+            do_apply_restrictions=False,
+            # The runtime adds ds to ds(id) on matching facets. UFL must
+            # retain the global terms in their own group.
+            do_append_everywhere_integrals=False,
             do_replace_functions=False,
             complex_mode=False,
         )
@@ -353,28 +477,23 @@ def lower_form(form):
     except (ArityMismatch, ValueError, NotImplementedError) as error:
         raise FormLoweringError(f"Could not normalize UFL form. {error}") from error
 
-    factorization = _Factorization(arguments, coefficients, constants, domain.geometric_dimension)
-    polynomial = {}
-    estimated_degrees = []
+    groups = {}
     for integral in integrals:
-        polynomial = _sum_polynomials(polynomial, factorization.factors(integral.integrand()))
-        degree = integral.metadata().get("estimated_polynomial_degree")
-        if degree is not None:
-            estimated_degrees.append(degree)
-    estimated = None
-    if (not factorization.has_conditional and estimated_degrees
-            and len(estimated_degrees) == len(integrals)):
-        if all(isinstance(d, int) for d in estimated_degrees):
-            estimated = max(estimated_degrees)
-        elif all(
-            isinstance(d, tuple) and len(d) == domain.topological_dimension
-            for d in estimated_degrees
-        ):
-            estimated = tuple(map(max, zip(*estimated_degrees)))
+        # UFL can combine distinct selectors with identical integrands into
+        # one tuple. Each must still have its own runtime dispatch entry.
+        for selector in integral.subdomain_id():
+            key = (
+                integral.integral_type(),
+                "everywhere" if selector == "otherwise" else selector,
+                integral.metadata().get("quadrature_degree"),
+            )
+            groups.setdefault(key, []).append(integral)
     return LoweredForm(
-        factorization.pointwise(polynomial, reference_cell, domain.topological_dimension),
-        domain, coefficients, constants,
-        explicit_degrees.pop(), estimated,
+        tuple(
+            _lower_group(key, terms, domain, reference_cell, arguments, coefficients, constants)
+            for key, terms in groups.items()
+        ),
+        domain, coefficients, constants, len(arguments),
     )
 
 

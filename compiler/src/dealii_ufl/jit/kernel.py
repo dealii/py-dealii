@@ -150,12 +150,16 @@ def compile_kernel(
     if isinstance(form, PointwiseExpression):
         layout.update(version=4, kind="expression", output_shape=form.output_shape)
     else:
-        # Preserve the serialized v3 manifest and cache keys of integral kernels.
         layout.update(
             version=3, integral="cell", rank=form.rank,
             test_slots=[asdict(slot) for slot in form.test_slots],
             trial_slots=[asdict(slot) for slot in form.trial_slots],
         )
+        if form.integral_type != "cell":
+            layout.update(
+                version=5, integral=form.integral_type, subdomain_id=form.subdomain_id,
+                quadrature_degree=form.quadrature_degree,
+            )
     manifest = json.dumps(layout, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(
         repr((manifest, header, _WRAPPER, executable, version, flags, platform.platform())).encode()
