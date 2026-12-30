@@ -7,7 +7,7 @@ import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
 import { catalogPages } from '../catalog/pages.mjs'
 import { readCatalog } from '../catalog/validate.mjs'
-import { guides } from './manual.mjs'
+import { guideDownloadFile, guides } from './manual.mjs'
 import { notebookChapter, publicationRepository } from './notebook-site.mjs'
 import { sha256 } from './notebook-artifacts.mjs'
 import { renderCacheEnabled, renderPagePart } from './page-render-cache.mjs'
@@ -80,7 +80,8 @@ export function displayMath(text) {
 }
 
 function rewriteGuideLinks(tree, source, images) {
-  if (!routes.has(path.relative(repository, source))) return
+  const currentGuide = routes.get(path.relative(repository, source))
+  if (!currentGuide) return
   visit(tree, ['link', 'image', 'definition'], (node) => {
     const url = node.url
     if (/^(?:[a-z][a-z+.-]*:|\/|#|\?)/i.test(url)) return
@@ -92,13 +93,22 @@ function rewriteGuideLinks(tree, source, images) {
       throw new Error(`Invalid guide link ${url} in ${path.relative(repository, source)}`)
     }
 
-    // Keep relative images so Astro can process and bundle them locally.
+    const suffix = url.slice(relativeURL.length)
+    if (currentGuide.downloads?.includes(relativePath)) {
+      node.url = sitePath(`downloads/${guideDownloadFile(currentGuide, relativePath)}`) + suffix
+      if (node.type === 'link') {
+        node.data ??= {}
+        node.data.hProperties = { ...node.data.hProperties, download: true }
+      }
+      return
+    }
+
+    // Keep other relative images so Astro can process and bundle them locally.
     if (node.type === 'image' || /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(target)) {
       images?.add(target)
       return
     }
 
-    const suffix = url.slice(relativeURL.length)
     const guide = routes.get(relativePath)
     const encoded = relativePath.split(path.sep).map(encodeURIComponent).join('/')
     const repoRoute = statSync(target).isDirectory() ? 'tree' : 'blob'

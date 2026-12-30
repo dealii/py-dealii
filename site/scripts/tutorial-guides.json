@@ -4,6 +4,10 @@
     "slug": "tutorials/poisson",
     "source": "docs/tutorials/poisson.md",
     "description": "Solve scalar Poisson with UFL and compare triangles and quadrilaterals.",
+    "downloads": [
+      "notebooks/Poisson.ipynb",
+      "docs/tutorials/assets/poisson-solution.png"
+    ],
     "inputs": [
       "docs/tutorials/assets/poisson-convergence.png",
       "docs/tutorials/assets/poisson-solution.png",
