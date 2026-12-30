@@ -317,3 +317,22 @@ Adaptive assembly and transfer, the planned CG overload, MPI and 3D runtime
 execution belong to the [proposed adaptive contract](../adaptive-contract.md)
 and [project plan](../plan.md). The [standalone compiler](ufl.md) has its own,
 separate element and form coverage.
+
+## Plotting a triangulation
+
+```text wrap
+d.Triangulation.plot(self, ax=None)
+```
+
+`tria.plot()` creates and returns Matplotlib axes for a 2D triangle or
+quadrilateral mesh. The plot uses equal aspect and physical vertex coordinates.
+Pass `tria.plot(ax=axes[0])` to draw into existing axes, for example to
+compare meshes or overlay support points. At a coarse/fine interface the plot
+uses the subdivided edges. An existing plot keeps its geometry when the
+mesh is refined.
+
+Select a Matplotlib backend in your session as usual. In a notebook with
+`%matplotlib inline`, use `tria.plot()` in a cell. To export an image, call
+`ax.figure.savefig("mesh.png")` on the returned axes. Plotting is available
+for dimensions `(2, 2)`. If Matplotlib is missing, install the
+[`plot` extra](../installation.md#inline-plots-and-headless-rendering).
