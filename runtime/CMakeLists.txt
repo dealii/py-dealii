@@ -30,6 +30,8 @@ nanobind_add_module(_native
   cpp/discretization/grid_out.cc
   cpp/discretization/solution_transfer.cc
   cpp/pairs/module.cc
+  cpp/discretization/cell_data.cc
+  cpp/discretization/cell_data_bindings.cc
   cpp/discretization/step_one_grids.cc
   cpp/discretization/triangulation_cells.cc
   cpp/discretization/triangulation_cell_bindings.cc
@@ -68,6 +70,15 @@ if(BUILD_TESTING)
   target_include_directories(test_native_step_one_grids PRIVATE cpp)
   target_link_libraries(test_native_step_one_grids PRIVATE dealii::dealii)
   add_test(NAME native_step_one_grids COMMAND test_native_step_one_grids)
+
+  add_executable(test_native_cell_data
+    ../tests/discretization/native_cell_data.cc
+    cpp/discretization/cell_data.cc
+    cpp/pairs/types_2_2.cc
+    cpp/discretization/triangulation_cells.cc)
+  target_include_directories(test_native_cell_data PRIVATE cpp)
+  target_link_libraries(test_native_cell_data PRIVATE dealii::dealii)
+  add_test(NAME native_cell_data COMMAND test_native_cell_data)
 
   add_test(
     NAME native_discretization
