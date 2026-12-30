@@ -1,13 +1,13 @@
-"""Read mesh files into existing triangulations."""
+"""Read mesh files and VTK objects into existing triangulations."""
 
-from os import fspath
+from os import PathLike, fspath
 
 from .dimensions import _check_dimensions
 from .model.objects import Triangulation, _native
 
 
 class GridIn:
-    """Read planar grid files into an empty serial triangulation."""
+    """Read planar meshes into an empty serial triangulation."""
 
     def __init__(self, triangulation=None):
         self._triangulation = None
@@ -24,8 +24,13 @@ class GridIn:
         self._triangulation = triangulation
 
     def read_vtk(self, path):
-        """Read a planar legacy ASCII VTK grid from a text path."""
-        self._read_vtk_path(path, "read_vtk")
+        """Read a planar legacy ASCII VTK path or an in-memory unstructured grid."""
+        if isinstance(path, (str, bytes, PathLike)):
+            self._read_vtk_path(path, "read_vtk")
+            return
+        from ._vtk_grid import read_vtk_grid
+
+        read_vtk_grid(self._triangulation, path)
 
     def read_vtu(self, path):
         """Restore a mesh from a trusted, compatible deal.II VTU archive."""

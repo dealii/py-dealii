@@ -25,6 +25,7 @@ namespace py_dealii
     dealii::ArrayView<const std::int64_t> boundary_ids;
     dealii::ArrayView<const std::int64_t> cell_manifold_ids;
     dealii::ArrayView<const std::int64_t> boundary_manifold_ids;
+    bool allow_interior_lines = false;
 
     unsigned int vertices_per_cell() const
     {

@@ -7,10 +7,24 @@ from .model.objects import Triangulation, _native
 
 
 class GridOut:
-    """Write mesh files for the serial (2, 2) runtime."""
+    """Export meshes for the serial (2, 2) runtime."""
 
     def __init__(self):
         self._handle = _native().GridOut()
+
+    def to_vtk(self, tria):
+        """Return an independent vtkUnstructuredGrid for a conforming planar mesh."""
+        from ._vtk_grid import to_vtk
+
+        self._check_vtk_mesh("to_vtk", tria)
+        return to_vtk(self._handle, tria._handle)
+
+    def to_pyvista(self, tria):
+        """Return an independent PyVista UnstructuredGrid for a conforming planar mesh."""
+        from ._vtk_grid import to_pyvista
+
+        self._check_vtk_mesh("to_pyvista", tria)
+        return to_pyvista(self._handle, tria._handle)
 
     def write_vtk(self, tria, path):
         """Write a conforming planar grid as legacy ASCII VTK."""
@@ -23,10 +37,14 @@ class GridOut:
         self._handle.write_vtu(tria._handle, filename, serialize_triangulation)
 
     @staticmethod
-    def _vtk_path(method, tria, path):
+    def _check_vtk_mesh(method, tria):
         if not isinstance(tria, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
         _check_dimensions(f"GridOut.{method}", tria, expected=(2, 2))
+
+    @classmethod
+    def _vtk_path(cls, method, tria, path):
+        cls._check_vtk_mesh(method, tria)
         filename = fspath(path)
         if not isinstance(filename, str):
             raise TypeError(f"GridOut.{method} expects a text path")

@@ -37,6 +37,11 @@ IDs retain their shared interior edge and native neighbor relations. Distinct
 referenced point indices remain distinct even at coincident coordinates.
 Unused point rows are discarded.
 
+The VTK adapter opts into `allow_interior_lines=True` to preserve manifold IDs
+on shared edges. A line with `boundary_ids=-1` then identifies an interior
+edge shared by two bulk cells. Its manifold ID goes in the same row of
+`boundary_manifold_ids`. All other line records still require an exterior edge.
+
 The native bridge converts quadrilateral perimeter order to deal.II's
 tensor-product order and applies the native orientation routines. It stages
 the result in a temporary triangulation before copying it into the original

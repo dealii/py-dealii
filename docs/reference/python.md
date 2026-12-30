@@ -566,15 +566,81 @@ custom manifold objects, attach them again with
 [`set_manifold`](#spherical-boundary-refinement) before refinement.
 
 An ordinary visualization VTU raises `ValueError` with a missing
-`dealiiData` diagnostic. For external conforming linear VTU, read with
-`vtkXMLUnstructuredGridReader` or `pyvista.read` and use the VTK object
-adapter when it is available. [Object adapter tracking issue](https://github.com/dealii/py-dealii/issues/200)
+`dealiiData` diagnostic. To import an external conforming linear VTU, open it
+with `vtkXMLUnstructuredGridReader` or `pyvista.read` and pass the result to
+[`read_vtk`](#vtk-and-pyvista-objects).
 
 Binary legacy VTK, unsupported cells and malformed arrays also raise
 `ValueError`. Input failures preserve the target and its generation.
 Unreadable input paths raise `OSError`. Output file open and write failures
 raise `RuntimeError` with the path. For field values, use
 [`DataOut`](#function-output).
+
+## VTK and PyVista objects
+
+```text wrap
+d.GridOut.to_vtk(self, tria)
+d.GridOut.to_pyvista(self, tria)
+```
+
+`to_vtk` returns a `vtkUnstructuredGrid` and requires the optional `vtk`
+package. `to_pyvista` returns a `pyvista.UnstructuredGrid` and requires
+`pyvista`. Install the package for the interface you use with
+`pip install vtk` or `pip install pyvista`. Missing packages raise
+`ImportError` on export. Both object types can be read with `read_vtk`.
+
+```python
+import dealii as d
+
+tria = d.Triangulation()
+d.GridGenerator.hyper_cube(
+    tria, colorize=True,
+)
+out = d.GridOut()
+grid = out.to_vtk(tria)
+
+copy = d.Triangulation()
+reader = d.GridIn(copy)
+reader.read_vtk(grid)
+space = d.FunctionSpace(copy, "Lagrange", 1)
+```
+
+Exports take a snapshot of the active cells and their shared vertices before
+any DoFs are needed. Refinement of the triangulation leaves existing grids
+unchanged. Imports populate an empty attached triangulation and copy the
+mesh and labels into native storage.
+
+Both VTK interfaces use linear triangle or quadrilateral records in VTK
+perimeter order, with line records for tagged faces. The scalar integer
+`MaterialID` array stores material IDs on bulk cells, boundary IDs on
+exterior lines and `-1` on interior lines. `ManifoldID` stores the manifold
+ID of each record, with `-1` for the flat manifold. Exports place bulk cells
+first and include faces with nondefault boundary or manifold IDs. In-memory
+imports also accept interleaved records. Missing arrays use native defaults
+and unrelated data arrays are ignored.
+
+`GetNumberOfCells()` and PyVista's `n_cells` count bulk and line records
+together. Use cell types to select the bulk or face records for plotting.
+
+```python
+import pyvista
+
+view = out.to_pyvista(tria)
+is_line = view.celltypes == pyvista.CellType.LINE
+bulk = view.extract_cells(~is_line)
+tagged_faces = view.extract_cells(is_line)
+```
+
+The object methods support serial meshes in `Dimensions(2)` with finite
+points in the xy plane, shared point indices, a single linear bulk cell type
+and conforming connectivity. Invalid connectivity, tag shapes or ranges,
+hanging nodes and unsupported cell types raise `ValueError`. Tag arrays with
+a noninteger dtype and input objects of an unsupported type raise `TypeError`.
+Discontinuous [`DataOut`](#function-output) patches can contain coincident
+point IDs and are unsuitable for mesh import. For curved geometry, the
+export contains the straight cell edges and manifold IDs. Reattach any
+custom manifold objects before refinement. Use [serialized VTU](#vtk-grid-files)
+to retain the native refinement hierarchy.
 
 ## Mesh export
 

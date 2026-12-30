@@ -168,16 +168,20 @@ namespace py_dealii
         const auto b = checked_vertex(data.boundaries[2 * row + 1], n_points, "boundary", row);
         const Edge key = std::minmax(a, b);
         const auto edge = edges.find(key);
-        if (edge == edges.end() || edge->second.shared)
-          throw std::invalid_argument("boundary record must mark an exterior edge at row " +
-                                      std::to_string(row));
+      const bool interior = data.allow_interior_lines && !data.boundary_ids.empty() &&
+                            data.boundary_ids[row] == -1;
+      if (edge == edges.end() || edge->second.shared != interior)
+        throw std::invalid_argument(std::string(interior ?
+          "interior record must mark a shared edge at row " :
+          "boundary record must mark an exterior edge at row ") + std::to_string(row));
         if (!unique_boundaries.insert(key).second)
           throw std::invalid_argument("duplicate boundary record at row " + std::to_string(row));
         auto &line = subcells.boundary_lines.emplace_back();
         line.vertices[0] = a;
         line.vertices[1] = b;
-        line.boundary_id = checked_tag(data.boundary_ids, row, types::boundary_id{0},
-                                       numbers::internal_face_boundary_id - 1, "boundary ID");
+      line.boundary_id = interior ? numbers::internal_face_boundary_id :
+        checked_tag(data.boundary_ids, row, types::boundary_id{0},
+                    numbers::internal_face_boundary_id - 1, "boundary ID");
         line.manifold_id = checked_tag(data.boundary_manifold_ids, row, numbers::flat_manifold_id,
                                        numbers::flat_manifold_id, "boundary manifold ID");
       }
