@@ -8,6 +8,14 @@ class DoFTools:
     """Operations on a current DoF layout."""
 
     @staticmethod
+    def make_sparsity_pattern(dh, dsp=None):
+        """Return the raw coupling pattern or replace a supplied dynamic pattern."""
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        _check_dimensions("DoFTools.make_sparsity_pattern", dh)
+        return _native()._make_sparsity_pattern(dh._handle, dsp)
+
+    @staticmethod
     def map_dofs_to_support_points(dh, *, mapping=None):
         """Return a read-only array of physical support points in global DoF order."""
         if not isinstance(dh, DoFHandler):

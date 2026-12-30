@@ -1,4 +1,5 @@
 #include "assembly/evaluation_error.h"
+#include "discretization/sparsity_patterns.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -36,6 +37,8 @@ NB_MODULE(_native, module)
 #define PY_DEALII_PAIR(dim, spacedim) add_pair(dim, spacedim, py_dealii::register_pair_##dim##_##spacedim);
 #include "native_pairs.inc"
 #undef PY_DEALII_PAIR
+
+  py_dealii::register_sparsity_patterns(module);
 
   module.def("_for_dimensions", [modules = std::move(modules)](const int dim, const int spacedim) -> nb::object {
     const auto entry = modules.find({dim, spacedim});

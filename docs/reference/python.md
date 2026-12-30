@@ -696,6 +696,41 @@ keeps existing DoF layouts, linear evaluation data and compiled kernels
 valid. Refinement advances the mesh generation and invalidates dependent
 layouts and evaluation data.
 
+## DoF sparsity patterns
+
+```text wrap
+d.DoFTools.make_sparsity_pattern(dh, dsp=None)
+d.DynamicSparsityPattern(rows, columns)
+d.SparsityPattern()
+```
+
+`d.DoFTools.make_sparsity_pattern(dh)` builds the raw coupling graph from
+all active cells of a current, distributed DoF handler. It includes hanging
+DoFs and returns an owning compressed pattern. This operation is available
+through `d.Dimensions(2).DoFTools`. The two pattern types can store indices
+independently of the dimension context.
+
+To supply the dynamic pattern explicitly, construct
+`dsp = d.DynamicSparsityPattern(dh.n_dofs(), dh.n_dofs())` and call
+`d.DoFTools.make_sparsity_pattern(dh, dsp)`. The call returns `None` and
+replaces the dynamic pattern's entries. To make an independent compressed
+copy, use `sp = d.SparsityPattern()` and `sp.copy_from(dsp)`. A completed
+pattern remains available for comparison after redistribution, renumbering,
+or deletion of the handler and the original dynamic pattern.
+Native compression reserves diagonal positions in a square pattern.
+
+Both types expose `shape`, `n_nonzero_elements()`, `exists(row, column)`
+and `bandwidth()`. The count includes all stored positions. Bandwidth is
+the largest absolute difference `abs(row - column)` among those positions.
+A diagonal or empty pattern has bandwidth zero. Use `sp.write_svg(path)`
+to write the compressed pattern as SVG. The path can be a string or a
+`pathlib.Path`.
+
+A stale or undistributed handler and an output shape differing from
+`(dh.n_dofs(), dh.n_dofs())` raise `ValueError`. Construct dynamic patterns
+with positive integer extents up to the native signed index limit, or with
+both extents zero. Membership queries outside the shape raise `IndexError`.
+
 ## Plotting a triangulation
 
 ```text wrap

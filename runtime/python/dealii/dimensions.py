@@ -15,9 +15,12 @@ _NATIVE_EXPORTS = {
     "SphericalManifold",
     "Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
     "TriangulationCell", "TriangulationFace", "DoFCell",
+    "DynamicSparsityPattern", "SparsityPattern",
 }
 
 _SHARED_EXPORTS = {
+    "DynamicSparsityPattern": "_native",
+    "SparsityPattern": "_native",
     "QGauss": "assembly",
     "update_values": "fe_values",
     "update_gradients": "fe_values",
@@ -53,7 +56,10 @@ _PLANNED_OPERATIONS = {
 
 _NAMESPACES = {
     "DoFRenumbering": {"Cuthill_McKee"},
-    "DoFTools": {"map_dofs_to_support_points"},
+    "DoFTools": {
+        "make_sparsity_pattern",
+        "map_dofs_to_support_points",
+    },
     "VectorTools": {"interpolate_boundary_values"},
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
