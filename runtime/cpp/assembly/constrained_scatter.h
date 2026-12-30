@@ -87,6 +87,18 @@ namespace py_dealii::assembly
         throw std::invalid_argument("the matrix must use the same DoF handler");
     }
 
+    void validate_for_constrained_scatter(const Layout &expected) const
+    {
+      validate_layout(expected);
+      if (boundary_treatment == BoundaryTreatment::eliminated)
+        throw std::invalid_argument("boundary values have already been applied to the matrix");
+    }
+
+    void mark_constrained() noexcept
+    {
+      boundary_treatment = BoundaryTreatment::constrained;
+    }
+
     void require_unconstrained_boundary_treatment() const
     {
       if (boundary_treatment == BoundaryTreatment::constrained)

@@ -1,3 +1,4 @@
+#include "assembly/explicit_cell_scatter.h"
 #include "assembly/system_assembler_bindings.h"
 #include "discretization/dof_cells.h"
 #include "kernel/assembly_bindings.h"
@@ -10,5 +11,6 @@ namespace py_dealii
   {
     detail::AssemblyBindings<2, 2>::register_types(module);
     assembly::register_system_assembler<DoFCell, DofLayout, 2>(module);
+    assembly::register_explicit_cell_scatter(module);
   }
 } // namespace py_dealii
