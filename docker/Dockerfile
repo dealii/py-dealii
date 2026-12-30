@@ -29,14 +29,22 @@ RUN --mount=type=cache,id=py-dealii-ccache,target=/home/dealii/.cache/ccache,uid
 FROM base AS notebook
 
 LABEL org.opencontainers.image.source="https://github.com/dealii/py-dealii" \
-      org.opencontainers.image.description="Jupyter Notebook with deal.II 9.8.0 and UFL"
+      org.opencontainers.image.description="Jupyter Notebook with deal.II 9.8.0, UFL and PyVista"
+
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libosmesa6 && \
+    rm -rf /var/lib/apt/lists/*
+USER dealii
 
 ENV VIRTUAL_ENV=/home/dealii/.venv
 ENV PATH="${VIRTUAL_ENV}/bin:/usr/lib/ccache:${PATH}"
+ENV VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow \
+    PYVISTA_OFF_SCREEN=true
 RUN --mount=type=bind,from=wheels,source=/home/dealii/wheels,target=/wheels \
     mkdir -p /home/dealii/notebooks && \
     uv venv --python /usr/bin/python3 "${VIRTUAL_ENV}" && \
-    uv pip install --no-cache notebook==7.7.0 fenics-ufl==2026.3.0 fenics-basix==0.12.0 /wheels/*.whl && \
+    uv pip install --no-cache notebook==7.7.0 fenics-ufl==2026.3.0 fenics-basix==0.12.0 \
+        pyvista==0.46.4 vtk==9.5.2 /wheels/*.whl && \
     python -c "import pathlib, site, sys; pathlib.Path(site.getsitepackages()[0], 'dealii.pth').write_text('/usr/local/lib/python%d.%d/site-packages\\n' % sys.version_info[:2])" && \
     python -c "import dealii, dealii._native, dealii_ufl, PyDealII.Release, ufl, basix.ufl"
 

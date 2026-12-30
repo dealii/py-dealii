@@ -19,15 +19,68 @@ assert Path(dealii._native.__file__).is_file()
 assert not Path("/home/dealii/source").exists()
 assert not Path("/home/dealii/build").exists()
 PY
-for notebook in Start Poisson; do
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export work
+python - <<'PY'
+import os
+from pathlib import Path
+
+import nbformat
+
+work = Path(os.environ["work"])
+poisson = nbformat.read("Poisson.ipynb", as_version=4)
+poisson.cells.append(nbformat.v4.new_code_cell(
+    'plot_grid.point_data["Solution u"][:] = 1.0\n'
+    'render_field(plot_grid, "Solution u", clim=(1.0, 1.1))',
+    id="inline-plot-reexecution",
+))
+nbformat.write(poisson, work / "Poisson.ipynb")
+poisson.cells.insert(0, nbformat.v4.new_code_cell(
+    'import pyvista\nimport vtkmodules.vtkRenderingOpenGL2',
+    id="import-vtk-first",
+))
+nbformat.write(poisson, work / "Poisson-vtk-first.ipynb")
+PY
+for notebook in Start.ipynb "$work/Poisson.ipynb" "$work/Poisson-vtk-first.ipynb"; do
     jupyter nbconvert --execute --to notebook --ExecutePreprocessor.timeout=180 \
-        --output="/tmp/checked-$notebook.ipynb" "$notebook.ipynb"
+        --output="$work/checked-${notebook##*/}" "$notebook"
 done
 python - <<'PY'
+import base64
+import io
 import json
+import os
 from pathlib import Path
-for notebook in ("Start", "Poisson"):
-    nb = json.loads(Path(f"/tmp/checked-{notebook}.ipynb").read_text())
+
+import numpy as np
+from PIL import Image
+import pyvista
+# Import the backend to register its render window factory with VTK.
+from vtkmodules import vtkRenderingOpenGL2
+from vtkmodules.vtkRenderingCore import vtkRenderWindow
+
+
+def decode_png(cell):
+    images = [
+        "".join(output["data"]["image/png"])
+        for output in cell["outputs"]
+        if "image/png" in output.get("data", {})
+    ]
+    assert len(images) == 1, f"Expected a single inline PNG in {cell['id']}"
+    with Image.open(io.BytesIO(base64.b64decode(images[0], validate=True))) as image:
+        assert image.format == "PNG" and image.size == (600, 440)
+        pixels = np.asarray(image.convert("RGB"))
+    assert np.unique(pixels.reshape(-1, 3), axis=0).shape[0] > 16
+    return pixels
+
+
+work = Path(os.environ["work"])
+renderer = vtkRenderWindow().GetClassName()
+assert renderer == "vtkOSOpenGLRenderWindow", renderer
+print(f"PyVista {pyvista.__version__}, VTK {pyvista.vtk_version_info}, renderer {renderer}")
+for notebook in ("Start", "Poisson", "Poisson-vtk-first"):
+    nb = json.loads((work / f"checked-{notebook}.ipynb").read_text())
     for cell in nb["cells"]:
         if cell["cell_type"] == "code":
             assert cell["execution_count"] is not None
@@ -35,6 +88,11 @@ for notebook in ("Start", "Poisson"):
                 assert output["output_type"] != "error"
                 if output["output_type"] == "stream":
                     print("".join(output["text"]), end="")
+    if notebook.startswith("Poisson"):
+        cells = {cell["id"]: cell for cell in nb["cells"]}
+        solution = decode_png(cells["inline-plot-code"])
+        changed = decode_png(cells["inline-plot-reexecution"])
+        assert not np.array_equal(solution, changed), "The PNG did not respond to changed DoF values"
 PY
 CHECK
 
@@ -65,4 +123,68 @@ curl -fsS -H "Authorization: token $token" "$url/api/contents/Start.ipynb" |
 assert json.load(sys.stdin)["type"] == "notebook"'
 landing=$(curl -fsSL -H "Authorization: token $token" -o /dev/null -w '%{url_effective}' "$url/")
 test "$landing" = "$url/notebooks/Start.ipynb"
+docker exec -i "$container" python - <<'PY'
+import json
+from urllib.request import Request, urlopen
+
+from jupyter_client.session import Session
+from jupyter_server.serverapp import list_running_servers
+import nbformat
+from websocket import create_connection
+
+server = next(list_running_servers())
+base = "127.0.0.1:8888"
+auth = {"Authorization": f"token {server['token']}"}
+
+
+def api(path, method, data=None):
+    headers = {**auth, "Content-Type": "application/json"}
+    request = Request(f"http://{base}/api/sessions{path}", data=data, headers=headers, method=method)
+    with urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+notebook = nbformat.read("Poisson.ipynb", as_version=4)
+cells = {cell.id: cell.source for cell in notebook.cells}
+payload = json.dumps({
+    "path": "Poisson.ipynb", "type": "notebook", "kernel": {"name": "python3"},
+}).encode()
+opened = json.loads(api("", "POST", payload))
+try:
+    session = Session()
+    kernel = opened["kernel"]["id"]
+    channels = create_connection(
+        f"ws://{base}/api/kernels/{kernel}/channels?session_id={session.session}",
+        header=auth,
+        timeout=120,
+    )
+    try:
+        code = "\n\n".join(cells[cell] for cell in ("poisson-01", "inline-plot-code"))
+        message = session.msg("execute_request", {
+            "code": code, "silent": False, "store_history": True,
+            "user_expressions": {}, "allow_stdin": False, "stop_on_error": True,
+        })
+        channels.send(session.pack({**message, "channel": "shell"}).decode())
+        got_image = got_reply = idle = False
+        while not (got_image and got_reply and idle):
+            event = json.loads(channels.recv())
+            if event["parent_header"].get("msg_id") != message["msg_id"]:
+                continue
+            kind, content = event["msg_type"], event["content"]
+            if kind == "error":
+                raise RuntimeError(f"{content['ename']}: {content['evalue']}")
+            if kind == "execute_reply":
+                assert content["status"] == "ok", content["status"]
+                got_reply = True
+            if kind == "status":
+                idle = content["execution_state"] == "idle"
+            if kind in ("display_data", "execute_result"):
+                got_image |= bool(content.get("data", {}).get("image/png"))
+            if got_reply and idle:
+                assert got_image, "No inline PNG from the authenticated notebook session"
+    finally:
+        channels.close()
+finally:
+    api(f"/{opened['id']}", "DELETE")
+PY
 echo "Notebook execution, authentication and HTTP checks passed."

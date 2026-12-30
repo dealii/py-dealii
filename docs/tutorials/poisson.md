@@ -202,11 +202,19 @@ No plotting, network service, or external reference solution is needed.
 
 The notebook contains its own code and imports only installed packages.
 It uses the shorter three-mesh study plus an explicit QGauss(5) solve
-compared with the automatic rule. Leave source outputs empty; put the
-executed copy in the ignored build directory.
+compared with the automatic rule. Its last cell shows computed values and
+element edges on a four-cell Q1 grid. The notebook image supplies PyVista,
+VTK and Mesa for rendering on the kernel side. The static inline image uses
+the existing authenticated Jupyter connection.
+
+For a separate Linux kernel, install the host Mesa OSMesa library
+(`libosmesa6` on Ubuntu) and the notebook dependencies below. Keep the
+tracked notebook outputs empty and write executed copies under `build/`.
 
 ```bash
-.venv/bin/python -m pip install nbclient nbformat ipykernel
+.venv/bin/python -m pip install nbclient nbformat ipykernel pyvista==0.46.4 vtk==9.5.2
+export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
+export PYVISTA_OFF_SCREEN=true
 .venv/bin/python -m ipykernel install --prefix "$PWD/.venv" --name py-dealii-poisson
 export JUPYTER_PATH="$PWD/.venv/share/jupyter"
 export JUPYTER_RUNTIME_DIR="$PWD/build/jupyter-runtime"
@@ -231,6 +239,12 @@ for cell in notebook.cells:
             print(item.text, end="")
 PY
 ```
+
+For a VTU result produced by an adaptive run, load the mesh and its arrays
+together with `pv.read(path)`. Inspect `grid.point_data.keys()` for nodal
+fields and `grid.cell_data.keys()` for per-cell indicators. Select the named
+array in `add_mesh` with `show_edges=True` to see the refined cells. Use
+`preference="cell"` when an indicator shares a name with point data.
 
 ## Verification record
 
