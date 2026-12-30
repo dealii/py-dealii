@@ -10,6 +10,8 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 nanobind_add_module(_native
+  cpp/discretization/dof_cell_bindings.cc
+  cpp/discretization/dof_cells.cc
   cpp/discretization/dof_support_points.cc
   cpp/discretization/native_bindings.cc
   cpp/discretization/native_types.cc
@@ -27,7 +29,8 @@ if(BUILD_TESTING)
   add_executable(test_native_cells
     ../tests/discretization/native_cells.cc
     cpp/discretization/native_types.cc
-    cpp/discretization/triangulation_cells.cc)
+    cpp/discretization/triangulation_cells.cc
+    cpp/discretization/dof_cells.cc)
   target_include_directories(test_native_cells PRIVATE cpp)
   target_link_libraries(test_native_cells PRIVATE dealii::dealii)
   add_test(NAME native_cells COMMAND test_native_cells)

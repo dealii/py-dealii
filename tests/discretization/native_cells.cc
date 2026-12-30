@@ -1,4 +1,9 @@
 #include "discretization/triangulation_cells.h"
+#include "discretization/dof_cells.h"
+
+#include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/fe/fe_system.h>
 
 #include <cmath>
 #include <iostream>
@@ -14,6 +19,41 @@ namespace
   {
     if (!valid)
       throw std::runtime_error(description);
+  }
+
+  void
+  check_dof_order(const std::shared_ptr<Mesh> &mesh,
+                  const std::shared_ptr<dealii::FiniteElement<2>> &element)
+  {
+    auto layout = std::make_shared<py_dealii::DofLayout>(mesh);
+    layout->distribute_dofs(element);
+    dealii::DoFHandler<2> reference(mesh->native());
+    reference.distribute_dofs(*element);
+
+    auto expected_cell = reference.begin_active();
+    for (const auto &iterator : layout->native().active_cell_iterators())
+      {
+        const py_dealii::DoFCell cell(layout, iterator, layout->layout_generation());
+        std::vector<dealii::types::global_dof_index> indices(element->n_dofs_per_cell());
+        expected_cell->get_dof_indices(indices);
+        check(cell.id() == expected_cell->id().to_string(), "DoF cell ID differs from native");
+        check(cell.dof_indices() == indices, "DoF indices differ from native local ordering");
+        ++expected_cell;
+      }
+    check(expected_cell == reference.end(), "DoF traversal did not cover the reference mesh");
+  }
+
+  void
+  check_dof_layouts()
+  {
+    auto quadrilaterals = std::make_shared<Mesh>();
+    quadrilaterals->generate_unit_square(2, 2, false);
+    check_dof_order(quadrilaterals, std::make_shared<dealii::FE_Q<2>>(1));
+    check_dof_order(quadrilaterals, std::make_shared<dealii::FE_Q<2>>(2));
+    check_dof_order(quadrilaterals, std::make_shared<dealii::FESystem<2>>(dealii::FE_Q<2>(1), 2));
+    auto triangles = std::make_shared<Mesh>();
+    triangles->subdivided_hyper_rectangle_with_simplices({2, 2}, {{0., 0.}}, {{1., 1.}}, false);
+    check_dof_order(triangles, std::make_shared<dealii::FE_SimplexP<2>>(2));
   }
 
   void
@@ -132,6 +172,7 @@ main()
     {
       check_coarse_fine_neighbors();
       check_triangle_geometry();
+      check_dof_layouts();
       return 0;
     }
   catch (const std::exception &error)

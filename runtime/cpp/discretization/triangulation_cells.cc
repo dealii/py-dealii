@@ -79,6 +79,7 @@ namespace py_dealii
   TriangulationCell::native() const
   {
     check_triangulation_generation(*owner, generation);
+    validate_layout();
     return cell;
   }
 

@@ -40,7 +40,10 @@ d.GridGenerator.hyper_ball(tria, center=(0.0, 0.0), radius=1.0)
 d.GridGenerator.hyper_cube(tria, left=0.0, right=1.0, *, colorize=False)
 d.GridGenerator.hyper_shell(tria, center, inner_radius, outer_radius, n_cells=0, *, colorize=False)
 d.DoFHandler(triangulation)
+d.DoFHandler.active_cells(self)
+d.DoFHandler.cells(self)
 d.FunctionSpace(triangulation, element, degree_or_handler)
+d.FunctionSpace.active_cells(self)
 d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
 ```
 
@@ -81,6 +84,7 @@ symbols loads `dealii._native`.
 ```text wrap
 d.TriangulationCell
 d.TriangulationFace
+d.DoFCell
 d.Mapping
 d.MappingQ1()
 d.FE_Q(degree)
@@ -102,6 +106,19 @@ restartable traversals of `TriangulationCell` handles. `cells()` includes
 inactive parents. A cell's `faces()` returns its `TriangulationFace` handles
 in local order. For geometry, neighbor queries and a refinement-flag
 example, see the [adaptive contract](../adaptive-contract.md#public-surface).
+
+Use `V.active_cells()` to traverse the current DoF layout. A `DoFCell` has the
+geometric interface of a `TriangulationCell`. `cell.triangulation_cell()`
+converts it to a geometric handle, which stays usable after a DoF
+redistribution if the mesh generation is unchanged. Geometric traversal
+through neighbors, children or faces returns geometric handles.
+
+`cell.dof_indices` is an owned NumPy array in deal.II's local DoF order,
+including the element's component interleaving. `cell.get_dof_values(u)`
+returns an owned vector in the same order and accesses only the cell's DoFs.
+The field must use this handler and the current layout. Both accesses
+require an active cell. DoF redistribution invalidates the old DoF cells
+even if they still refer to the same geometric cells.
 
 ## DoF support points
 
