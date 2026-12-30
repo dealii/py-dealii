@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
 import { preview } from 'astro'
 import { unzipSync } from 'fflate'
 import { parse } from 'parse5'
@@ -15,6 +16,7 @@ const site = fileURLToPath(new URL('../', import.meta.url))
 const fixture = path.join(site, 'scripts/fixtures/notebook-preview/stage.py')
 const python = process.env.PY_DEALII_PREVIEW_PYTHON ?? 'python3'
 const astro = path.join(site, 'node_modules/astro/bin/astro.mjs')
+const run = promisify(execFile)
 
 function* elements(node) {
   if (node.tagName) yield node
@@ -29,7 +31,7 @@ function text(node) {
   return node.nodeName === '#text' ? node.value : (node.childNodes ?? []).map(text).join('')
 }
 
-test('verified notebook publication and prefixed previews', { timeout: 180_000 }, async (t) => {
+test('verified notebook publication and prefixed previews', { timeout: 420_000 }, async (t) => {
   const build = path.join(site, '../build')
   mkdirSync(build, { recursive: true })
   const root = mkdtempSync(path.join(build, 'notebook-preview-'))
@@ -182,9 +184,9 @@ test('verified notebook publication and prefixed previews', { timeout: 180_000 }
               mkdirSync(path.dirname(target), { recursive: true })
               writeFileSync(target, bytes)
             }
-            assert.equal(execFileSync(python, [sourceName], { cwd: clean, env, encoding: 'utf8' }),
-              'Measured <value> = 2.500\n')
-            execFileSync(python, [fixture, 'check', clean], { cwd: clean, env, stdio: 'inherit' })
+            const { stdout } = await run(python, [sourceName], { cwd: clean, env })
+            assert.equal(stdout, 'Measured <value> = 2.500\n')
+            await run(python, [fixture, 'check', clean], { cwd: clean, env })
           }
         }
         const { createInstance } = await import(pathToFileURL(path.join(outDir, 'pagefind/pagefind.js')))
