@@ -17,3 +17,5 @@ ctest --test-dir build/reference --output-on-failure
 ```
 
 The comparison covers local mass, Laplace and asymmetric matrices on a unit square and a distorted quadrilateral. Local order is (0,0), (1,0), (0,1), (1,1) on the reference cell. The two paths apply the same tensor-product Gauss rule. The unit-square matrices also have exact tensor-product references.
+
+The [native step-6 reference](step6/README.md) generates adaptive traces and replay plans for comparisons with the Python runtime.

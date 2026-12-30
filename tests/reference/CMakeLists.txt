@@ -4,14 +4,25 @@ find_package(deal.II 9.8 REQUIRED)
 deal_ii_initialize_cached_variables()
 project(py_dealii_cell_reference LANGUAGES CXX)
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_testing()
 
 add_executable(cell_reference cell_reference.cc)
 deal_ii_setup_target(cell_reference)
 
-add_test(NAME reference_oracles
-  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_oracles.py")
-add_test(NAME reference_fevalues
-  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/compare_fevalues.py"
-          $<TARGET_FILE:cell_reference>)
+add_executable(step6_reference step6/step6_reference.cc)
+deal_ii_setup_target(step6_reference)
+add_test(NAME reference_step6_compact COMMAND step6_reference --compact)
+add_test(NAME reference_step6_square COMMAND step6_reference --nonconforming-square)
+
+option(PY_DEALII_REFERENCE_PYTHON_TESTS "Enable Python reference checks" ON)
+if(PY_DEALII_REFERENCE_PYTHON_TESTS)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME reference_oracles
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_oracles.py")
+  add_test(NAME reference_fevalues
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/compare_fevalues.py"
+            $<TARGET_FILE:cell_reference>)
+  add_test(NAME reference_step6_trace
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step6/check_trace.py"
+            $<TARGET_FILE:step6_reference>)
+endif()
