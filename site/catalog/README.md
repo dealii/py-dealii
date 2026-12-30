@@ -166,3 +166,67 @@ object. `build_bundle(entry, repository)` returns a mapping of bundle-relative
 filenames to bytes, including the manifest. `bundle_path(entry)` gives the
 bundle directory relative to the output root. These callables have no
 filesystem writes. `build_bundle` reads only the source and declared inputs.
+
+### Execute and verify a release bundle
+
+Use a Python environment with the entry's runtime packages installed. For
+PyVista, use the notebook image's pinned VTK and PyVista versions and Mesa
+OSMesa setup. Execution also supports a headless EGL renderer selected through
+`VTK_DEFAULT_OPENGL_WINDOW`.
+
+```sh
+python -m pip install -r scripts/requirements-notebook-execution.txt
+python scripts/generate_notebooks.py --step 1 --execute --output build/published
+python scripts/generate_notebooks.py --step 1 --execute --output build/published --check
+python scripts/generate_notebooks.py --gallery MCMC-Laplace --execute --output build/published
+python scripts/generate_notebooks.py --all --execute --output build/published
+python scripts/generate_notebooks.py --step 1 --execute --profile full --output build/reference
+```
+
+The runner starts a fresh kernel using the invoking interpreter for each
+entry. It stages the script and declared inputs in a temporary working
+directory and starts the kernel with Unix sockets. Imports resolve in the
+staged directory and the installed environment. Only the bundle files are published. Use trusted tutorial source.
+The short profile defaults to 60 seconds of total wall time, a 60-second
+kernel CPU limit, one thread for common numerical libraries, and a 4096 MiB
+address-space limit on POSIX. Override these settings in
+`run_profile.execution`. Provide `run_profile.full` for `--profile full`. Each
+profile can set `args`, `timeout_seconds`, `threads`, `memory_mib` and `checks`.
+Arguments follow the staged script basename in `sys.argv`. Keep arguments and
+source suitable for publication. Provide defaults for a normal Jupyter
+restart where the kernel supplies its own arguments. Run the standalone
+`run_profile.command` as a separate author check.
+
+Declare required output kinds and cell IDs in `expected_outputs`. Use stdout
+for a brief result, HTML tables with row and column labels, LaTeX for display
+math, and inline PNGs for figures. Use PyVista's static backend with off-screen
+rendering, as in the notebook image. For captions or alternative text, use
+nearby Markdown or set `alt` and `caption` in the output's `image/png` metadata.
+Widget-only output fails verification. The runner retains supported rich
+output, drops widget state and transient metadata, and removes common
+credential and machine path patterns from saved output. Keep sensitive data
+out of tutorial outputs, including figure pixels.
+
+To verify a measurement, declare a profile check such as
+`{"cell": "report", "name": "mean_square", "expected": 4.25, "atol": 1e-12, "rtol": 1e-12}`.
+In the producing cell, display the measured value from the calculation using
+`display({"application/json": {"mean_square": value}}, raw=True)`. Keep the
+visible numerical table or text alongside that machine-readable output.
+A missing, ambiguous, nonfinite or out-of-tolerance measurement fails the
+run. The [execution fixture](../../scripts/tests/fixtures/notebook_execution/step1.py)
+shows a staged helper and data file, labeled table, math and a static plot.
+
+The [executed manifest schema](executed-manifest.schema.json) retains the
+converted bundle identity and source/input digests. It sets `stage` to
+`executed` and records the digest of the executed notebook. `outputs` lists the
+saved output kinds by cell ID in cell order. `execution` records the selected
+profile, effective settings, interpreter and installed package versions,
+execution tools, and numerical checks with their measured values. Consumers
+can check digests and read outputs without a running kernel. Use separate
+output roots for converted, short and full artifacts.
+
+`--execute --check` verifies an existing bundle against current source,
+inputs, profile, environment and runner versions. It checks the notebook digest, cell
+sources and counts, saved outputs and declared tolerances without starting
+a kernel. It also reports unexpected files. Use a fresh output directory when
+renaming a staged file. Failed execution leaves the output tree as it was.
