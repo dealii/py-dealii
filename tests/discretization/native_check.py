@@ -25,9 +25,20 @@ class TestDiscretization(unittest.TestCase):
         self.assertIsNot(surface.FE_Q, native.FE_Q)
         self.assertIsNot(surface.FE_Q, volume.FE_Q)
         self.assertIs(importlib.reload(native)._for_dimensions(2, 3), surface)
+        curves = []
         for pair in ((1, 2), (1, 3)):
             with self.subTest(pair=pair):
-                self.assertIsNone(native._for_dimensions(*pair))
+                backend = native._for_dimensions(*pair)
+                self.assertIsNotNone(backend)
+                self.assertIs(importlib.reload(native)._for_dimensions(*pair), backend)
+                mesh = backend.Triangulation()
+                element = backend.FE_Q(1)
+                for handle in (mesh, element):
+                    self.assertEqual((handle.dim, handle.spacedim), pair)
+                self.assertIsNot(backend.FE_Q, interval.FE_Q)
+                curves.append(backend)
+        self.assertEqual(len(set(curves)), 2)
+        self.assertIsNone(native._for_dimensions(3, 2))
 
     def test_numeric_markers_and_layout(self):
         mesh = native.Triangulation()
