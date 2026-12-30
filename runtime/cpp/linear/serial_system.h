@@ -4,6 +4,8 @@
 #include <deal.II/base/config.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/precondition.h>
+#include <deal.II/lac/solver_cg.h>
+#include <deal.II/lac/solver_control.h>
 #include <deal.II/lac/solver_gmres.h>
 #include <deal.II/lac/sparse_direct.h>
 #include <deal.II/lac/sparse_matrix.h>
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -23,13 +26,35 @@ namespace py_dealii::linear
     backend_unavailable,
     factorization_failed,
     solve_failed,
-    non_finite_result
+    non_finite_result,
+    incompatible_matrix,
+    iteration_limit,
+    residual_tolerance_not_met
+  };
+
+  struct CGOptions
+  {
+    std::string_view      preconditioner = "ssor";
+    std::optional<double> omega;
+    double                rtol = 1e-6;
+    double                atol = 0.0;
+    unsigned int          max_iterations = 1000;
+  };
+
+  struct SerialSolveOptions
+  {
+    std::string_view         backend;
+    std::optional<CGOptions> cg = std::nullopt;
   };
 
   struct LinearSolveReport
   {
-    LinearTermination     termination;
+    LinearTermination     termination = LinearTermination::solve_failed;
+    unsigned int          iterations = 0;
     std::optional<double> residual_norm;
+    std::optional<double> monitored_residual_norm;
+    std::optional<double> free_residual_norm;
+    std::optional<double> residual_tolerance;
   };
 
   class LinearSolveError : public std::runtime_error
@@ -43,72 +68,220 @@ namespace py_dealii::linear
     const LinearSolveReport report;
   };
 
+  namespace detail
+  {
+    inline void
+    validate_cg_options(const CGOptions &options)
+    {
+      if (options.preconditioner != "identity" && options.preconditioner != "ssor")
+        throw std::invalid_argument("CG preconditioner must be 'identity' or 'ssor'");
+      if (options.omega)
+        {
+          if (options.preconditioner != "ssor")
+            throw std::invalid_argument("omega requires the SSOR preconditioner");
+          if (!std::isfinite(*options.omega) || *options.omega <= 0 || *options.omega >= 2)
+            throw std::invalid_argument("SSOR requires 0 < omega < 2");
+        }
+      if (!std::isfinite(options.atol) || options.atol < 0 ||
+          !std::isfinite(options.rtol) || options.rtol < 0)
+        throw std::invalid_argument("CG atol and rtol must be finite and nonnegative");
+      if (options.max_iterations == 0 ||
+          options.max_iterations > static_cast<unsigned int>(std::numeric_limits<int>::max()))
+        throw std::invalid_argument("CG max_iterations must be a positive signed 32-bit integer");
+    }
+
+    inline void
+    check_cg_matrix(const dealii::SparseMatrix<double> &matrix, LinearSolveReport report)
+    {
+      report.termination = LinearTermination::incompatible_matrix;
+      for (dealii::types::global_dof_index i = 0; i < matrix.m(); ++i)
+        if (!std::isfinite(matrix.el(i, i)) || matrix.el(i, i) <= 0)
+          throw LinearSolveError("CG requires a matrix with finite, positive diagonal entries",
+                                 report);
+
+      // Allow roundoff in symmetric assembly, scaled by the local diagonal.
+      const double roundoff = 64 * std::numeric_limits<double>::epsilon();
+      for (const auto &entry : matrix)
+        {
+          const double a = entry.value();
+          const double transpose = matrix.el(entry.column(), entry.row());
+          const double scale = (roundoff * std::sqrt(matrix.diag_element(entry.row()))) *
+                               std::sqrt(matrix.diag_element(entry.column()));
+          if (!std::isfinite(a) || !std::isfinite(transpose) ||
+              std::abs(a - transpose) > scale)
+            throw LinearSolveError("CG requires a finite, symmetric positive definite matrix",
+                                   report);
+        }
+    }
+
+    class NonPositiveCurvature : public std::runtime_error
+    {
+    public:
+      NonPositiveCurvature()
+        : std::runtime_error("CG encountered non-positive or non-finite search curvature")
+      {}
+    };
+
+    // SolverCG assumes positive curvature when dividing by p^T A p.
+    struct CheckedCGMatrix
+    {
+      const dealii::SparseMatrix<double> &matrix;
+
+      void
+      vmult(dealii::Vector<double> &dst, const dealii::Vector<double> &src) const
+      {
+        matrix.vmult(dst, src);
+        const double curvature = src * dst;
+        if (!std::isfinite(curvature) || curvature <= 0)
+          throw NonPositiveCurvature();
+      }
+    };
+  } // namespace detail
+
   /**
-   * Solve an assembled full-size serial system. Report the algebraic L2
-   * residual before applying constraints. Store the reconstructed field in
-   * solution only after both solution and constraint distribution succeed.
+   * Solve an assembled full-size serial system. Monitor the native iterative
+   * criterion and recompute the algebraic L2 residual before reconstruction.
+   * Check the free rows after distribution, and publish only a complete field.
    */
   inline LinearSolveReport
   solve_serial(const dealii::SparseMatrix<double>      &matrix,
                const dealii::Vector<double>            &rhs,
                const dealii::AffineConstraints<double> &constraints,
-               const std::string_view                   backend,
+               const SerialSolveOptions                &options,
                dealii::Vector<double>                  &solution)
   {
-    if (backend != "umfpack" && backend != "gmres")
+    const bool cg = options.backend == "cg";
+    const bool gmres = options.backend == "gmres";
+    if (!cg && !gmres && options.backend != "umfpack")
       throw std::invalid_argument(
-        "Unsupported serial linear solver. Select 'umfpack' or 'gmres'.");
+        "Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.");
+    if (!cg && options.cg)
+      throw std::invalid_argument("CG controls require backend='cg'");
     if (matrix.m() == 0 || matrix.m() != matrix.n() || matrix.m() != rhs.size())
       throw std::invalid_argument("Expected a nonempty square matrix and matching RHS");
     if (!constraints.is_closed())
       throw std::invalid_argument("The system constraints must be closed");
 
-    // Work privately: neither a failed iteration nor reconstruction may publish
-    // a partial field. The initial guess is independent of the caller's vector.
-    dealii::Vector<double> candidate(rhs.size());
-    const double tolerance = std::max(1e-14, 1e-12 * rhs.l2_norm());
-    auto failure = LinearTermination::solve_failed;
+    LinearSolveReport report;
+    const auto cg_options = options.cg.value_or(CGOptions{});
+    std::optional<dealii::SolverControl> control;
+    if (cg || gmres)
+      {
+        const double rhs_norm = rhs.l2_norm();
+        if (cg)
+          {
+            detail::validate_cg_options(cg_options);
+            report.residual_tolerance = std::max(cg_options.atol, cg_options.rtol * rhs_norm);
+            if (!std::isfinite(rhs_norm) || !std::isfinite(*report.residual_tolerance))
+              {
+                report.residual_tolerance.reset();
+                report.termination = LinearTermination::non_finite_result;
+                throw LinearSolveError("CG requires a finite RHS norm and residual tolerance",
+                                       report);
+              }
+            detail::check_cg_matrix(matrix, report);
+          }
+        else
+          report.residual_tolerance = std::max(1e-14, 1e-12 * rhs_norm);
+        control.emplace(cg ? cg_options.max_iterations : 1000, *report.residual_tolerance,
+                        false, false);
+      }
+
+    // Work privately from a zero guess, independent of the caller's vector.
+    dealii::Vector<double> candidate(rhs.size()), residual(rhs.size());
+    const auto record_monitor = [&]() {
+      if (control && control->last_step() != dealii::numbers::invalid_unsigned_int)
+        {
+          report.iterations = control->last_step();
+          const double value = control->last_value();
+          if (std::isfinite(value))
+            report.monitored_residual_norm = value;
+        }
+    };
+    const auto record_residual = [&]() {
+      const double value = matrix.residual(residual, candidate, rhs);
+      if (std::isfinite(value))
+        report.residual_norm = value;
+    };
+
     try
       {
-        if (backend == "gmres")
+        if (cg)
           {
-            dealii::SolverControl control(1000, tolerance, false, false);
-            dealii::SolverGMRES<dealii::Vector<double>> solver(control);
+            using Matrix = dealii::SparseMatrix<double>;
+            const detail::CheckedCGMatrix checked{matrix};
+            dealii::SolverCG<dealii::Vector<double>> solver(*control);
+            if (cg_options.preconditioner == "ssor")
+              {
+                dealii::PreconditionSSOR<Matrix> preconditioner;
+                preconditioner.initialize(matrix, cg_options.omega.value_or(1.2));
+                solver.solve(checked, candidate, rhs, preconditioner);
+              }
+            else
+              solver.solve(checked, candidate, rhs, dealii::PreconditionIdentity());
+          }
+        else if (gmres)
+          {
+            dealii::SolverGMRES<dealii::Vector<double>> solver(*control);
             solver.solve(matrix, candidate, rhs, dealii::PreconditionIdentity());
           }
         else
           {
 #ifdef DEAL_II_WITH_UMFPACK
             dealii::SparseDirectUMFPACK inverse;
-            failure = LinearTermination::factorization_failed;
+            report.termination = LinearTermination::factorization_failed;
             inverse.initialize(matrix);
-            failure = LinearTermination::solve_failed;
+            report.termination = LinearTermination::solve_failed;
             candidate = rhs;
             inverse.solve(candidate);
+            report.iterations = 1;
 #else
+            report.termination = LinearTermination::backend_unavailable;
             throw LinearSolveError(
               "This deal.II build has no UMFPACK support. Select backend=\"gmres\" "
               "explicitly, or rebuild deal.II with DEAL_II_WITH_UMFPACK=ON. "
-              "No automatic fallback is performed.",
-              {LinearTermination::backend_unavailable, std::nullopt});
+              "No automatic fallback is performed.", report);
 #endif
           }
       }
+    catch (const dealii::SolverControl::NoConvergence &error)
+      {
+        record_monitor();
+        record_residual();
+        if (cg && !report.monitored_residual_norm)
+          report.termination = LinearTermination::non_finite_result;
+        else if (cg && report.iterations == cg_options.max_iterations)
+          report.termination = LinearTermination::iteration_limit;
+        throw LinearSolveError(error.what(), report);
+      }
+    catch (const detail::NonPositiveCurvature &error)
+      {
+        record_monitor();
+        record_residual();
+        report.termination = LinearTermination::incompatible_matrix;
+        throw LinearSolveError(error.what(), report);
+      }
     catch (const dealii::ExceptionBase &error)
       {
-        throw LinearSolveError(error.what(), {failure, std::nullopt});
+        record_monitor();
+        throw LinearSolveError(error.what(), report);
       }
-    dealii::Vector<double> residual(rhs.size());
-    const double residual_norm = matrix.residual(residual, candidate, rhs);
-    if (!std::isfinite(residual_norm))
-      throw LinearSolveError("The linear solve produced a non-finite residual",
-                             {LinearTermination::non_finite_result, std::nullopt});
 
-    // Check the actual assembled-system residual as well as GMRES's internal
-    // estimate. Constraints reconstruct a different vector, so check first.
-    if (backend == "gmres" && residual_norm > tolerance)
-      throw LinearSolveError("GMRES did not meet the assembled-system residual tolerance",
-                             {LinearTermination::solve_failed, residual_norm});
+    record_monitor();
+    record_residual();
+    if (!report.residual_norm)
+      {
+        report.termination = LinearTermination::non_finite_result;
+        throw LinearSolveError("The linear solve produced a non-finite algebraic residual", report);
+      }
+
+    if (control && *report.residual_norm > *report.residual_tolerance)
+      {
+        if (cg)
+          report.termination = LinearTermination::residual_tolerance_not_met;
+        throw LinearSolveError("The solver did not meet the assembled-system residual tolerance",
+                               report);
+      }
 
     try
       {
@@ -116,15 +289,46 @@ namespace py_dealii::linear
       }
     catch (const dealii::ExceptionBase &error)
       {
-        throw LinearSolveError(error.what(),
-                               {LinearTermination::solve_failed, residual_norm});
+        throw LinearSolveError(error.what(), report);
       }
     for (const double value : candidate)
       if (!std::isfinite(value))
-        throw LinearSolveError("The reconstructed solution contains a non-finite value",
-                               {LinearTermination::non_finite_result, residual_norm});
+        {
+          report.termination = LinearTermination::non_finite_result;
+          throw LinearSolveError("The reconstructed solution contains a non-finite value", report);
+        }
+
+    // The full-size condensed system contains artificial constrained rows.
+    // After distribution only the free rows express the physical equations.
+    matrix.vmult(residual, candidate);
+    residual.sadd(-1., 1., rhs);
+    constraints.set_zero(residual);
+    const double free_norm = residual.l2_norm();
+    if (!std::isfinite(free_norm))
+      {
+        report.termination = LinearTermination::non_finite_result;
+        throw LinearSolveError("The reconstructed solution has a non-finite free residual", report);
+      }
+    report.free_residual_norm = free_norm;
+    if (cg && free_norm > *report.residual_tolerance)
+      {
+        report.termination = LinearTermination::residual_tolerance_not_met;
+        throw LinearSolveError("CG did not meet the reconstructed free residual tolerance", report);
+      }
+
     solution.swap(candidate);
-    return {LinearTermination::solved, residual_norm};
+    report.termination = LinearTermination::solved;
+    return report;
+  }
+
+  inline LinearSolveReport
+  solve_serial(const dealii::SparseMatrix<double>      &matrix,
+               const dealii::Vector<double>            &rhs,
+               const dealii::AffineConstraints<double> &constraints,
+               const std::string_view                   backend,
+               dealii::Vector<double>                  &solution)
+  {
+    return solve_serial(matrix, rhs, constraints, SerialSolveOptions{backend}, solution);
   }
 } // namespace py_dealii::linear
 

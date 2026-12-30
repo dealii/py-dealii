@@ -80,7 +80,19 @@ The point function reads field samples, constants and requested coordinates. It 
 
 **Boundary conditions.** Define the mathematical reference through u = C y + g, where C injects free DoFs and g carries prescribed data. Raw `assemble` returns the unconstrained functional, vector or matrix. The free system for a linear problem is Cᵀ A C y = Cᵀ (b − A g). Use joint matrix and right-hand-side assembly for inhomogeneous data. The equations above describe the free part of the system. The public `A, b = d.assemble_system(a, L, bcs)` retains all DoFs and follows the deal.II `AffineConstraints` convention for constrained rows. Make the constraint object available to callers. After solving, distribute the constraints to reconstruct the physical field, including prescribed values and hanging nodes.
 
-**Linear solver.** Use serial UMFPACK by default for Poisson and the Newton corrections. Select `backend="gmres"` explicitly to use deal.II's serial `SolverGMRES` on the assembled matrix with a zero initial guess and identity preconditioning. Its iteration limit is 1000 and its absolute Euclidean residual target is `max(1e-14, 1e-12 * ||rhs||_2)`. Recompute the assembled-system residual before distributing constraints and require it to meet that target. Missing UMFPACK raises a report with `backend_unavailable` and guidance to select GMRES or rebuild with `DEAL_II_WITH_UMFPACK=ON`. GMRES iteration failure or an unmet residual target raises `solve_failed` using the same report/exception interface. Only publish the candidate after successful constraint distribution and finite-value checks; failure preserves the supplied solution and closed constraints. Never silently change the algorithm.
+**Linear solver.** Use serial UMFPACK by default for Poisson and Newton
+corrections. Explicit GMRES retains zero initial guess, identity
+preconditioning, 1000 iterations and the target
+`max(1e-14, 1e-12 * ||rhs||₂)`. For a symmetric positive definite linear
+system, select `backend="cg"` with identity or SSOR preconditioning.
+CG starts from zero and uses the target `max(atol, rtol * ||rhs||₂)`
+on the lifted algebraic system. Recompute the algebraic residual before
+distributing constraints and measure the free residual after distribution.
+Only publish the reconstructed field after the solve and finite-value
+checks succeed. Missing UMFPACK and numerical failures raise
+`LinearSolveError` with a report. See the
+[solver reference](reference/python.md#solves-and-reports) for defaults and diagnostics.
+
 
 **Newton.** Enforce state constraints before evaluating the residual. Use homogeneous increment constraints and solve Cᵀ K C δy = −Cᵀ R. Build trial states separately from the last accepted field. Restore prescribed values and check the deformation determinant at every active point before evaluating the logarithm. Backtrack on the free residual norm, reducing the step for inadmissible states or insufficient decrease. Keep the last accepted state on failure.
 

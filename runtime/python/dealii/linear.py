@@ -1,5 +1,8 @@
 """Dispatch public linear and nonlinear variational solves to deal.II."""
 
+import math
+from numbers import Integral, Real
+
 import ufl
 from ufl.equation import Equation
 
@@ -18,16 +21,61 @@ class LinearSolveError(RuntimeError):
         self.report = report
 
 
+_UNSET = object()
+
+
+def _cg_options(*, preconditioner="ssor", omega=_UNSET, rtol=1e-6, atol=0.0,
+                max_iterations=1000):
+    if not isinstance(preconditioner, str) or preconditioner not in ("identity", "ssor"):
+        raise ValueError("CG preconditioner must be 'identity' or 'ssor'")
+    if omega is not _UNSET:
+        if preconditioner != "ssor":
+            raise ValueError("omega requires the SSOR preconditioner")
+        if isinstance(omega, bool) or not isinstance(omega, Real) or not 0 < omega < 2:
+            raise ValueError("SSOR requires 0 < omega < 2")
+    for name, value in (("rtol", rtol), ("atol", atol)):
+        try:
+            valid = (not isinstance(value, bool) and isinstance(value, Real)
+                     and math.isfinite(value) and value >= 0)
+        except OverflowError:
+            valid = False
+        if not valid:
+            raise ValueError(f"CG {name} must be finite and nonnegative")
+    if (isinstance(max_iterations, bool) or not isinstance(max_iterations, Integral)
+            or not 0 < max_iterations < 2**31):
+        raise ValueError("CG max_iterations must be a positive signed 32-bit integer")
+    return dict(preconditioner=preconditioner, omega=None if omega is _UNSET else float(omega),
+                rtol=float(rtol), atol=float(atol), max_iterations=int(max_iterations))
+
+
+def _linear_options(backend, options):
+    if not isinstance(backend, str):
+        raise TypeError("A linear solver backend must be a string")
+    if backend == "cg":
+        return _cg_options(**options)
+    if backend not in ("umfpack", "gmres"):
+        raise ValueError("Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.")
+    if options:
+        raise TypeError("Linear solver controls require backend='cg'. "
+                        "Newton controls require a UFL equation R == 0")
+    return {}
+
+
 def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpack",
-          cache_dir=None, compiler="c++", J=None, **newton_options):
+          cache_dir=None, compiler="c++", J=None, **solver_options):
     """Solve an assembled system, a linear equation, or a nonlinear residual.
 
-    Pass geometry, quadrature and boundary conditions when assembling the
-    equation or creating a SystemAssembler. Both assembled system paths use
-    their existing constraints and layout.
+    For CG on a symmetric positive definite system, both linear entry points
+    accept preconditioner ("ssor" or "identity"), omega (SSOR only), rtol,
+    atol and max_iterations. The stopping target is max(atol, rtol * ||b||).
+    The default backend is UMFPACK. Explicit GMRES retains its fixed controls.
 
-    Nonlinear solves accept an optional UFL tangent J. By default UFL
-    differentiates R with respect to u. Extra keywords control newton_solve.
+    Pass geometry, quadrature and boundary conditions when assembling the
+    equation or creating a SystemAssembler. An assembled system uses its
+    existing constraints and layout.
+
+    For a residual equation R == 0, pass a UFL tangent J or let UFL
+    differentiate R with respect to u. Extra keywords control newton_solve.
     A numerical nonlinear failure keeps the last accepted iterate and
     raises NewtonSolveError carrying that state and its report.
     """
@@ -39,8 +87,9 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
     if isinstance(equation, AssembledSystem):
         if bcs or mapping is not None or quadrature is not None:
             raise TypeError("Pass boundary conditions, mapping and quadrature when assembling the system")
-        if cache_dir is not None or compiler != "c++" or J is not None or newton_options:
+        if cache_dir is not None or compiler != "c++" or J is not None:
             raise TypeError("Compilation and Newton options require a UFL equation")
+        options = _linear_options(backend, solver_options)
         system = equation
         space = u.function_space
         space.validate_layout()
@@ -56,10 +105,11 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
 
             return solve_nonlinear(
                 a, u, bcs, J=J, mapping=mapping, quadrature=quadrature, backend=backend,
-                cache_dir=cache_dir, compiler=compiler, **newton_options,
+                cache_dir=cache_dir, compiler=compiler, **solver_options,
             )
-        if J is not None or newton_options:
-            raise TypeError("J and Newton controls require a residual equation R == 0")
+        if J is not None:
+            raise TypeError("J requires a residual equation R == 0")
+        options = _linear_options(backend, solver_options)
         if not isinstance(a, ufl.Form) or not isinstance(L, ufl.Form):
             raise ValueError("This solver expects a bilinear form equal to a linear form")
         if len(a.arguments()) != 2 or len(L.arguments()) != 1:
@@ -71,13 +121,13 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
         system = assemble_system(
             a, L, bcs, mapping=mapping, quadrature=quadrature, cache_dir=cache_dir, compiler=compiler,
         )
-    status, values, residual, message = _native().solve_serial(
-        system.matrix, system.rhs.tolist(), system.constraints, backend,
+    status, values, diagnostics, message = _native()._solve_serial_report(
+        system.matrix, system.rhs.tolist(), system.constraints, backend, **options,
     )
     converged = status == "solved"
+    residual = diagnostics["algebraic_residual_norm"]
     report = SolveReport(
         converged=converged,
-        iterations=int(converged),
         residual_history=() if residual is None else (residual,),
         step_lengths=(),
         termination_reason=status,
@@ -86,6 +136,7 @@ def solve(equation, u, bcs=(), *, mapping=None, quadrature=None, backend="umfpac
         linear_solves=1,
         rejected_trials=0,
         inadmissible_trials=0,
+        **diagnostics,
     )
     if not converged:
         raise LinearSolveError(message, report)
