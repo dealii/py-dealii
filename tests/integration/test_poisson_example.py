@@ -49,6 +49,7 @@ def test_installed_poisson_example(tmp_path):
 def test_migration_guide(tmp_path):
     guide = Path(__file__).resolve().parents[2] / "docs/tutorials/poisson.md"
     migration = guide.read_text().split("## Migrate a Poisson solve to Triangulation", 1)[1]
-    code = migration.split("```python\n", 1)[1].split("```", 1)[0]
+    examples = [block.split("```", 1)[0] for block in migration.split("```python\n")[1:]]
+    code = "\n".join([*examples, "assert report.converged"])
     run = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
