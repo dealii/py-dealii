@@ -173,17 +173,19 @@ The example uses homogeneous 2D grids and serial assembled systems.
 
 ## Preview the computed field
 
-Put `u.plot(show_edges=True)` last in a notebook cell for a static
+Put `uh.plot(show_edges=True)` last in a notebook cell for a static
 preview of the current scalar field. The Poisson notebook renders the
 manufactured solution on four Q1 cells and on one Q2 cell with a
 nonzero interior value. The two images share a color scale.
 
-Use the native FE grid in PyVista to change the view, for example to
-show the solution as the height of a surface.
+Use the native FE grid in PyVista to change the view. This example
+saves a surface whose height is the computed solution.
 
 ```python
-grid = d.DataOut(solution=u).to_pyvista()
-grid.warp_by_scalar("solution").plot(show_edges=True, cmap="viridis")
+grid = d.DataOut(solution=uh).to_pyvista()
+grid.warp_by_scalar("solution").plot(
+    show_edges=True, cmap="viridis", off_screen=True, screenshot="poisson-warped.png"
+)
 ```
 
 See the [Python reference](../reference/python.md#fields-and-mutation)
