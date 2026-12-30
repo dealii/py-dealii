@@ -851,7 +851,9 @@ import dealii as d
 from matplotlib import pyplot as plt
 
 tria = d.Triangulation()
-d.GridGenerator.subdivided_hyper_rectangle(tria, [8, 4], (0., 0.), (2., 1.))
+d.GridGenerator.subdivided_hyper_rectangle(
+    tria, [8, 4], (0., 0.), (2., 1.)
+)
 dh = d.DoFHandler(tria)
 dh.distribute_dofs(d.FE_Q(1))
 sp = d.DoFTools.make_sparsity_pattern(dh)
