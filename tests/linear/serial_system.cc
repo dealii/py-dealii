@@ -121,7 +121,8 @@ namespace
   compare_cg(const SparseMatrix<double> &matrix,
              const Vector<double> &rhs,
              const AffineConstraints<double> &constraints,
-             const Vector<double> &direct)
+             const Vector<double> &direct,
+             const Vector<double> *current = nullptr)
   {
     for (const auto method : {"identity", "ssor"})
       for (const double rtol : {1e-6, 1e-12})
@@ -130,6 +131,10 @@ namespace
           SolverControl control(1000, target, false, false);
           SolverCG<Vector<double>> solver(control);
           Vector<double> native(rhs.size()), candidate, residual(rhs.size());
+          if (current)
+            for (types::global_dof_index i = 0; i < rhs.size(); ++i)
+              native[i] = constraints.is_constrained(i) ? rhs[i] / matrix.el(i, i) : (*current)[i];
+          const double initial_residual = matrix.residual(residual, native, rhs);
           if (std::string_view(method) == "ssor")
             {
               PreconditionSSOR<SparseMatrix<double>> ssor;
@@ -142,13 +147,16 @@ namespace
           constraints.distribute(native);
 
           const SerialSolveOptions options{"cg", CGOptions{method, std::nullopt, rtol}};
-          const auto report = solve_serial(matrix, rhs, constraints, options, candidate);
+          const auto report = solve_serial(matrix, rhs, constraints, options, candidate, current);
           require(report.termination == LinearTermination::solved,
                   "Configured CG must converge");
           require(report.iterations == control.last_step() &&
                     report.residual_tolerance == target && report.monitored_residual_norm &&
                     std::abs(*report.monitored_residual_norm - control.last_value()) < 2e-13,
                   "CG must report the native SolverControl count, target and final monitor value");
+          require(report.initial_algebraic_residual_norm &&
+                    std::abs(*report.initial_algebraic_residual_norm - initial_residual) < 2e-13,
+                  "CG must report the initial residual of the native algebraic iterate");
           require(report.residual_norm && std::abs(*report.residual_norm - algebraic) < 2e-13 &&
                     *report.residual_norm <= target,
                   "CG must report the recomputed residual before constraint distribution");
@@ -166,10 +174,44 @@ namespace
           const double solution_tolerance = rtol == 1e-6 ? 1e-4 : 2e-10;
           require(native.linfty_norm() < solution_tolerance,
                   "CG must agree with the accurate reference field");
-          std::cout << method << " rtol=" << rtol << " steps=" << report.iterations
+          std::cout << method << (current ? " current" : " zero")
+                    << " rtol=" << rtol << " steps=" << report.iterations
+                    << " initial=" << *report.initial_algebraic_residual_norm
                     << " algebraic=" << *report.residual_norm
                     << " free=" << *report.free_residual_norm << '\n';
         }
+  }
+
+  void
+  check_small_spd()
+  {
+    DynamicSparsityPattern dynamic_pattern(2);
+    for (unsigned int i = 0; i < 2; ++i)
+      for (unsigned int j = 0; j < 2; ++j)
+        dynamic_pattern.add(i, j);
+    SparsityPattern pattern;
+    pattern.copy_from(dynamic_pattern);
+    SparseMatrix<double> matrix(pattern);
+    matrix.set(0, 0, 4);
+    matrix.set(0, 1, 1);
+    matrix.set(1, 0, 1);
+    matrix.set(1, 1, 3);
+    AffineConstraints<double> constraints;
+    constraints.close();
+    Vector<double> exact(2), rhs(2), current(2);
+    exact[0] = 2;
+    exact[1] = -1;
+    matrix.vmult(rhs, exact);
+    current[0] = 1;
+    current[1] = 1;
+    compare_cg(matrix, rhs, constraints, exact, &current);
+
+    const SerialSolveOptions options{"cg", CGOptions{"identity", std::nullopt, 0.}};
+    Vector<double> solution;
+    const auto report = solve_serial(matrix, rhs, constraints, options, solution, &exact);
+    require(report.iterations == 0 && report.initial_algebraic_residual_norm == 0. &&
+              solution == exact,
+            "An exact current field must converge without a CG step");
   }
 
   void
@@ -319,6 +361,14 @@ namespace
 
     std::cout << "Q" << degree << (adaptive ? " adaptive" : " uniform") << '\n';
     compare_cg(matrix, rhs, constraints, solution);
+    if (degree == 2 && adaptive)
+      {
+        Vector<double> current(solution);
+        for (const auto &[index, point] : points)
+          current[index] += point[0] * (1 - point[0]) * point[1] * (1 - point[1]);
+        constraints.distribute(current);
+        compare_cg(matrix, rhs, constraints, solution, &current);
+      }
   }
 
   template <int dim>
@@ -415,6 +465,7 @@ main()
   try
     {
       check_gmres_tolerance();
+      check_small_spd();
       for (const auto degree : {1, 2})
         for (const bool adaptive : {false, true})
           check_poisson(degree, adaptive);
