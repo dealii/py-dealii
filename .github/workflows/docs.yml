@@ -11,6 +11,9 @@ on:
       publish:
         description: The workflow uploaded a current main Pages artifact
         value: ${{ jobs.build.outputs.publish }}
+      artifact:
+        description: The name of the Pages artifact uploaded by this build attempt
+        value: ${{ jobs.build.outputs.artifact }}
 
 permissions:
   contents: read
@@ -23,6 +26,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       publish: ${{ steps.publish.outputs.current }}
+      artifact: github-pages-${{ github.run_attempt }}
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
       PY_DEALII_SITE_URL: https://dealii.github.io
@@ -30,6 +34,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.pages && '0' || '1' }}
+      - name: Test tutorial and Pages selection
+        run: python3 -m unittest discover -s .github -p test_tutorial_ci.py
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: site/.node-version
@@ -46,18 +53,13 @@ jobs:
           path: site/dist/
           if-no-files-found: error
           retention-days: 7
-      - name: Check that the build is for current main
-        if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - name: Check that the tutorial inputs are current
+        if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$latest" == "$GITHUB_SHA" ]]; then
-            echo 'current=true' >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 .github/pages_publication.py fresh
       - name: Package trusted site for Pages
         if: steps.publish.outputs.current == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: site/dist/

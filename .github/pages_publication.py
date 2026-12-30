@@ -1,0 +1,133 @@
+"""Plan and guard publication from upstream main using the deployed Git tree."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+
+from tutorial_changes import digest, git, report, snapshot
+
+
+REPOSITORY = "dealii/py-dealii"
+WORKFLOW = ".github/workflows/pages.yml"
+ENVIRONMENT = "github-pages"
+DEPLOY_STEP = "Deploy to GitHub Pages"
+JOB_URL = re.compile(
+    rf"https://github\.com/{REPOSITORY}/actions/runs/(\d+)/job/(\d+)"
+)
+
+
+def api(path, *, paginate=False):
+    args = ["gh", "api"]
+    if paginate:
+        args += ["--paginate", "--slurp"]
+    result = json.loads(subprocess.check_output([*args, f"repos/{REPOSITORY}/{path}"]))
+    if paginate:
+        return [item for page in result for item in page]
+    return result
+
+
+def last_publication(request=api):
+    """Use a successful Pages action as the baseline, including across workflow retries."""
+    deployments = request(f"deployments?environment={ENVIRONMENT}&ref=main", paginate=True)
+    for deployment in deployments:
+        sha = deployment["sha"]
+        if deployment["ref"] != "main" or deployment["environment"] != ENVIRONMENT:
+            continue
+        if not re.fullmatch(r"[a-f0-9]{40}", sha):
+            continue
+        for status in request(f"deployments/{deployment['id']}/statuses", paginate=True):
+            job_link = JOB_URL.fullmatch(status.get("log_url") or "")
+            if status["state"] != "success" or job_link is None:
+                continue
+            run_id, job_id = job_link.groups()
+            run = request(f"actions/runs/{run_id}")
+            if (
+                run["path"] != WORKFLOW
+                or run["head_branch"] != "main"
+                or run["head_sha"] != sha
+                or run["event"] not in {"push", "workflow_dispatch"}
+                or run["head_repository"]["full_name"] != REPOSITORY
+            ):
+                continue
+            job = request(f"actions/jobs/{job_id}")
+            if job["run_id"] == int(run_id) and job["head_sha"] == sha and any(
+                step["name"] == DEPLOY_STEP and step["conclusion"] == "success"
+                for step in job["steps"]
+            ):
+                return sha
+    return None
+
+
+def latest_main():
+    git("fetch", "--no-tags", f"https://github.com/{REPOSITORY}.git", "refs/heads/main")
+    return git("rev-parse", "FETCH_HEAD").decode().strip()
+
+
+def is_ancestor(before, after):
+    result = subprocess.run(["git", "merge-base", "--is-ancestor", before, after])
+    if result.returncode == 1:
+        return False
+    result.check_returncode()
+    return True
+
+
+def freshness(candidate, latest, target, *, manual):
+    if target is None:
+        raise ValueError(f"No tutorial manifest at {candidate}")
+    if candidate == latest:
+        return True
+    if manual or not is_ancestor(candidate, latest):
+        return False
+    return target == snapshot(latest)
+
+
+def publication(candidate, latest, baseline, *, manual):
+    target = snapshot(candidate)
+    if not freshness(candidate, latest, target, manual=manual):
+        return False, "Skipping Pages because main has newer publication inputs."
+    if baseline and not is_ancestor(baseline, candidate):
+        return False, f"Skipping Pages because the last successful publication ({baseline}) is newer."
+    previous = snapshot(baseline) if baseline else None
+    if not manual and previous == target:
+        return False, f"Tutorial inputs match the last successful publication ({baseline})."
+    reason = "Manual full rebuild." if manual else "Tutorial inputs have changed."
+    if previous is None:
+        reason += " No comparable deployed manifest is available, so this is a full build."
+    return True, (
+        f"{reason}\n\n"
+        f"Candidate: `{candidate}`  \n"
+        f"Previous publication: `{baseline or 'none'}`  \n"
+        f"Tutorial digest: `{digest(target)}`\n\n"
+        f"```json\n{report(previous, target)}\n```"
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("plan", "fresh", "deploy"))
+    args = parser.parse_args()
+    candidate = os.environ["GITHUB_SHA"]
+    manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+    if args.action in {"plan", "deploy"}:
+        baseline = last_publication()
+        result, explanation = publication(candidate, latest_main(), baseline, manual=manual)
+        output = "build" if args.action == "plan" else "current"
+    else:
+        latest = latest_main()
+        result = freshness(candidate, latest, snapshot(candidate), manual=manual)
+        explanation = (
+            "Pages artifact matches the current publication inputs."
+            if result else "Skipping stale Pages artifact."
+        )
+        output = "current"
+    print(explanation)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print(explanation, file=summary)
+    with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
+        print(f"{output}={str(result).lower()}", file=outputs)
+
+
+if __name__ == "__main__":
+    main()

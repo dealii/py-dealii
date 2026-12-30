@@ -1,4 +1,7 @@
 import { catalogLandings } from '../catalog/pages.mjs'
+import tutorials from './tutorial-guides.json' with { type: 'json' }
+
+const tutorialsIn = (group) => tutorials.filter((guide) => guide.group === group)
 
 export const sections = [
   {
@@ -24,19 +27,7 @@ export const sections = [
   },
   {
     label: 'Tutorials',
-    guides: [
-      ...catalogLandings,
-      {
-        slug: 'tutorials/poisson',
-        source: 'docs/tutorials/poisson.md',
-        description: 'Solve scalar Poisson with UFL and verify Q1 and Q2 convergence.',
-      },
-      {
-        slug: 'tutorials/hyperelastic',
-        source: 'docs/tutorials/hyperelastic.md',
-        description: 'Solve and verify nonlinear equilibrium for a compressible hyperelastic material.',
-      },
-    ],
+    guides: [...catalogLandings, ...tutorialsIn('Tutorials')],
   },
   {
     label: 'Python API',
@@ -56,11 +47,7 @@ export const sections = [
         source: 'docs/reference/ufl.md',
         description: 'Find the form-lowering, standalone header and JIT entry points and supported forms.',
       },
-      {
-        slug: 'tutorials/compiler',
-        source: 'docs/tutorials/compiler.md',
-        description: 'Generate C++ and check scalar JIT, batched and SIMD evaluations.',
-      },
+      ...tutorialsIn('UFL compiler and JIT'),
     ],
   },
   {

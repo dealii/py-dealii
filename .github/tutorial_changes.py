@@ -1,0 +1,161 @@
+"""Compare the registered tutorial inputs in two committed Git trees."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+
+GUIDES = "site/scripts/tutorial-guides.json"
+CATALOG = "site/catalog/catalog.json"
+CONTENT_ROOTS = ("docs/tutorials/", "docs/code-gallery/")
+COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery"}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def guide_paths(guide):
+    return {guide["source"], *guide["inputs"]}
+
+
+def catalog_paths(entry):
+    paths = {*entry["assets"], *(source["path"] for source in entry["inputs"])}
+    paths.update(path for path in (entry["python"], entry["page"]) if path)
+    return paths
+
+
+def registered_paths():
+    root = Path(__file__).resolve().parents[1]
+    guides = json.loads((root / GUIDES).read_bytes())
+    catalog = json.loads((root / CATALOG).read_bytes())
+    return set().union(*(guide_paths(guide) for guide in guides),
+                       *(catalog_paths(entry) for entry in catalog["entries"]))
+
+
+def catalog_entries(catalog):
+    """Include the reading links for both ends of each catalog edge."""
+    def route(entry):
+        return f"{COLLECTION_ROUTES[entry['collection']]}/{entry['slug']}"
+
+    entries = catalog["entries"]
+    labels = {entry["id"]: [route(entry), entry["id"], entry["title"]] for entry in entries}
+    followups = {entry["id"]: [] for entry in entries}
+    for entry in entries:
+        for prerequisite in entry["prerequisites"]:
+            followups[prerequisite].append(labels[entry["id"]])
+
+    for entry in entries:
+        metadata = {
+            **entry,
+            "read_before": [labels[prerequisite] for prerequisite in entry["prerequisites"]],
+            "read_after": followups[entry["id"]],
+        }
+        yield route(entry), metadata, catalog_paths(entry)
+
+
+def snapshot(revision):
+    """Return each guide's metadata and tracked inputs, plus unassigned tutorial files."""
+    files = {}
+    for entry in git("ls-tree", "-r", "-z", revision, "--").split(b"\0"):
+        if entry:
+            info, path = entry.split(b"\t", 1)
+            files[path.decode(errors="surrogateescape")] = info.decode()
+
+    if GUIDES not in files and CATALOG not in files:
+        return None
+
+    entries = {}
+    groups = {}
+    guide_links = []
+    assigned = set()
+
+    def add_entry(slug, metadata, paths):
+        if slug in entries:
+            raise ValueError(f"Duplicate tutorial route: {slug}")
+        assigned.update(paths)
+        entries[slug] = {
+            "metadata": metadata,
+            "files": {path: files.get(path) for path in sorted(paths)},
+        }
+
+    if GUIDES in files:
+        for guide in json.loads(git("show", f"{revision}:{GUIDES}")):
+            slug = guide["slug"]
+            groups.setdefault(guide["group"], []).append(slug)
+            guide_links.append([slug, guide["landingLabel"]])
+            metadata = {key: value for key, value in guide.items() if key != "inputs"}
+            add_entry(slug, metadata, guide_paths(guide))
+    if CATALOG in files:
+        catalog = json.loads(git("show", f"{revision}:{CATALOG}"))
+        for slug, metadata, paths in catalog_entries(catalog):
+            add_entry(slug, metadata, paths)
+    return {
+        "entries": entries,
+        "navigation": {"groups": groups, "tutorials_landing": guide_links},
+        "unassigned": {
+            path: info for path, info in files.items()
+            if path.startswith(CONTENT_ROOTS) and path not in assigned
+        },
+    }
+
+
+def digest(manifest):
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+
+
+def difference(before, after):
+    """Explain additions, removals and changed inputs, including both sides of renames."""
+    empty = {"entries": {}, "navigation": {}, "unassigned": {}}
+    before = before if before is not None else empty
+    after = after if after is not None else empty
+    entries = {}
+    catalog_landings = set()
+    if before["navigation"].get("tutorials_landing") != after["navigation"].get("tutorials_landing"):
+        catalog_landings.add(COLLECTION_ROUTES["tutorial"])
+    for slug in sorted(before["entries"].keys() | after["entries"].keys()):
+        old = before["entries"].get(slug, {})
+        new = after["entries"].get(slug, {})
+        if old == new:
+            continue
+        paths = old.get("files", {})
+        targets = new.get("files", {})
+        old_metadata = old.get("metadata", {})
+        new_metadata = new.get("metadata", {})
+        if old_metadata != new_metadata:
+            for metadata in (old_metadata, new_metadata):
+                if "collection" in metadata:
+                    catalog_landings.add(COLLECTION_ROUTES[metadata["collection"]])
+        entries[slug] = {
+            "change": "added" if not old else "removed" if not new else "changed",
+            "metadata": old_metadata != new_metadata,
+            "paths": changed_keys(paths, targets),
+        }
+    return {
+        "entries": entries,
+        "navigation": before["navigation"] != after["navigation"],
+        "catalog_landings": sorted(catalog_landings),
+        "unassigned": changed_keys(before["unassigned"], after["unassigned"]),
+    }
+
+
+def changed_keys(before, after):
+    return [
+        key for key in sorted(before.keys() | after.keys())
+        if key not in before or key not in after or before[key] != after[key]
+    ]
+
+
+def report(before, after):
+    changes = difference(before, after)
+    return json.dumps(changes, indent=2)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base")
+    parser.add_argument("head")
+    revisions = parser.parse_args()
+    print(report(snapshot(revisions.base), snapshot(revisions.head)))

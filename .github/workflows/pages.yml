@@ -2,16 +2,43 @@ name: Publish documentation
 
 on:
   push:
-    # Every main revision gets a build so a newer push can supersede an older deploy.
+    # Each push can retry tutorial changes that have yet to publish.
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Compare with the deployed baseline, build and deploy under one lock. Keep
+# waiting runs so an unrelated push cannot displace an eligible publication.
+concurrency:
+  group: py-dealii-pages
+  queue: max
+
 jobs:
-  build:
+  plan:
     if: github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compare with the last successful deployment
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/pages_publication.py plan
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     uses: ./.github/workflows/docs.yml
     with:
       pages: true
@@ -24,27 +51,26 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      actions: read
+      deployments: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    concurrency:
-      group: py-dealii-pages
-      cancel-in-progress: false
     steps:
-      - name: Check that the artifact is for current main
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Recheck the tutorial inputs before publishing
         id: revision
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$latest" == "$GITHUB_SHA" ]]; then
-            echo 'current=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'Skipping Pages deployment because main has advanced.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: python3 .github/pages_publication.py deploy
       - name: Deploy to GitHub Pages
         if: steps.revision.outputs.current == 'true'
         id: deployment
         uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}

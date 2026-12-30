@@ -30,37 +30,61 @@ prefix `/py-dealii/`. The repository's **Settings → Pages → Source** is set
 to **GitHub Actions**. The production workflow sets the verified Pages
 origin to `https://dealii.github.io`.
 
-On a pull request, the documentation suite of
-[Pull request checks](https://github.com/dealii/py-dealii/actions/workflows/pr.yml)
-installs the lockfile, builds the site and checks guide contents, links and
-anchors. It starts Astro preview to verify direct requests to the home page,
-the Poisson chapter, local assets, search and the custom 404. Download
-`documentation-preview` from the run to inspect the static output.
+On a pull request, [Pull request checks](https://github.com/dealii/py-dealii/actions/workflows/pr.yml)
+selects the documentation suite for tutorial inputs, other manual content and
+site infrastructure. A library-only change skips the site build. The suite
+builds the static site, checks links and anchors, and uses Astro preview to
+check direct page requests, local assets, search and the custom 404. Download
+`documentation-preview` from the PR run to inspect the site.
 
-The [Publish documentation workflow](https://github.com/dealii/py-dealii/actions/workflows/pages.yml)
-builds every push to `main`. On the canonical repository the successful
-`main` build supplies a Pages artifact to the `github-pages` environment.
-The deploy job checks the current `main` SHA before publishing.
-To rebuild the current revision, run **Publish documentation → Run workflow**
-on `main`. After the first successful deployment, open the public home page and
-[Poisson chapter](https://dealii.github.io/py-dealii/tutorials/poisson/) directly.
+[Publish documentation](https://github.com/dealii/py-dealii/actions/workflows/pages.yml)
+compares each upstream `main` revision with the last successful Pages
+deployment. A change to a tutorial guide, Code Gallery entry, registered input or tutorial
+navigation can trigger automatic publication. A standalone change elsewhere
+in the manual becomes public with the next tutorial publication or a manual
+rebuild. No PR preview supplies Pages artifacts.
 
-Use the failed step's log to distinguish installation, build, validation and
-deployment errors. For Pages errors also check **Settings → Pages** and the
-`github-pages` environment. To restore a known-good site after a bad change,
-revert the affected documentation or site change in a pull request, then
-confirm that the build and deploy for the revert succeeded. For a transient
-runner or deployment failure, rerun the current `main` revision.
+For a manual full rebuild, use **Publish documentation → Run workflow** and
+select `main`, or run this command.
+
+```sh
+gh workflow run pages.yml -R dealii/py-dealii --ref main
+```
+
+The current pipeline renders a complete static site whenever a publication is
+needed. Numerical notebook execution runs in its separate workflow. Builds
+start from a clean site when no comparable successful deployment exists. GitHub's successful Pages
+deployment records identify the baseline using the published commit. The
+workflow compares tutorial inputs again before upload and deploy. Manual
+builds also check the full `main` revision so they include updates elsewhere
+in the manual.
+
+The Pages run summary lists the baseline, tutorial digest, affected entries,
+changed inputs and navigation changes. The PR selection job logs the same
+entry and path comparison against the PR base. To inspect two local commits,
+run this command from the repository root.
+
+```sh
+python3 .github/tutorial_changes.py BASE HEAD
+```
+
+If a build or deployment fails, check the failing step and the `github-pages`
+environment. Dispatch on the current upstream `main` to rebuild from Git when
+a Pages artifact has expired or a manual run is stale. After a successful
+deployment, verify the [public home page](https://dealii.github.io/py-dealii/)
+and a deep link such as the [Poisson chapter](https://dealii.github.io/py-dealii/tutorials/poisson/).
 
 ## Add a chapter
 
 Register numbered tutorials and Code Gallery ports in the
-[shared catalog](catalog/README.md), which documents the schema and refresh checks.
+[shared catalog](catalog/README.md). List their runnable Python source, page,
+assets and staged inputs there so a shared file selects each consumer.
 
-
-Write the Markdown under [`docs/`](../docs/) with a top-level heading, then
-register its path, slug and description in
-[`scripts/manual.mjs`](scripts/manual.mjs) in the appropriate sidebar group.
+The three existing standalone guides are registered in
+[`scripts/tutorial-guides.json`](scripts/tutorial-guides.json) along with their
+repository inputs. Register other manual chapters under the appropriate sidebar
+group in [`scripts/manual.mjs`](scripts/manual.mjs). Write each Markdown chapter
+under [`docs/`](../docs/) with a top-level heading.
 Use file-relative links in the Markdown source. Published Markdown targets
 resolve to their site pages. Other repository links, such as a notebook or
 Python script, resolve to GitHub. Put local images next to their guide or in

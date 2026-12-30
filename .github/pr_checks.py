@@ -1,14 +1,22 @@
 """Select PR suites from NUL-delimited paths, including both sides of renames."""
 
+import argparse
 import sys
 
+from tutorial_changes import CONTENT_ROOTS, registered_paths, report, snapshot
 
-def select(paths):
+
+def select(paths, *, tutorials=None):
+    paths = set(paths)
     all_suites = {".github/pr_checks.py", ".github/workflows/pr.yml"}
     if all_suites.intersection(paths):
         return {"compiler", "runtime", "notebook", "docs", "dependencies"}
 
-    suites = set()
+    if tutorials is None:
+        tutorials = bool(registered_paths().intersection(paths)) or any(
+            path.startswith(CONTENT_ROOTS) for path in paths
+        )
+    suites = {"docs"} if tutorials else set()
     for path in paths:
         if path in {
             ".github/workflows/dependencies.yml",
@@ -40,15 +48,29 @@ def select(paths):
         ):
             suites.add("notebook")
         if path in {
-            ".github/workflows/docs.yml", ".github/workflows/pages.yml", "README.md"
+            ".github/workflows/docs.yml",
+            ".github/workflows/pages.yml",
+            ".github/pages_publication.py",
+            ".github/tutorial_changes.py",
+            ".github/test_tutorial_ci.py",
+            "README.md",
         } or path.startswith(
-            ("docs/", "site/", "examples/", "notebooks/")
+            ("docs/", "site/")
         ):
             suites.add("docs")
     return suites
 
 
 if __name__ == "__main__":
-    selected = select(sys.stdin.buffer.read().decode(errors="surrogateescape").split("\0"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revisions", nargs=2, metavar=("BASE", "HEAD"))
+    args = parser.parse_args()
+    paths = sys.stdin.buffer.read().decode(errors="surrogateescape").split("\0")
+    tutorials = None
+    if args.revisions:
+        before, after = map(snapshot, args.revisions)
+        tutorials = before != after
+        print(report(before, after), file=sys.stderr)
+    selected = select(paths, tutorials=tutorials)
     for name in ("compiler", "runtime", "notebook", "docs", "dependencies"):
         print(f"{name}={str(name in selected).lower()}")
