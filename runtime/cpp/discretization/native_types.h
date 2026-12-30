@@ -105,6 +105,8 @@ namespace py_dealii
     set_all_manifold_ids_on_boundary(dealii::types::manifold_id id);
 
   private:
+    friend class CellData;
+
     void
     validate_local_adaptation() const;
 

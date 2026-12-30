@@ -381,6 +381,66 @@ and UFL forms, and initialize its fields against the current DoF layout.
 Spaces on other handlers stay valid after renumbering a handler on their
 shared triangulation.
 
+## Cell data and mesh marking
+
+```text wrap
+d.CellData(tria, values=None)
+d.GridRefinement.refine_and_coarsen_fixed_number(tria, eta, *, refine_fraction, coarsen_fraction)
+d.GridRefinement.refine_and_coarsen_fixed_fraction(tria, eta, *, refine_fraction, coarsen_fraction)
+```
+
+`CellData` retains `tria` and its current geometry generation. Omitting
+`values` gives one zero per active cell. An initial one-dimensional real
+numeric array is copied in deal.II's `active_cell_index` order, including for
+cells at different levels. `len(eta)` returns the number of active cells.
+Read or assign `eta[index]` with a zero-based nonnegative integer, or
+`eta[cell]` with a current active triangulation or DoF cell from the same
+mesh. Inactive cells, foreign cells and stale handles raise an error.
+Executing adaptation invalidates all existing `CellData` for the mesh
+even when the active-cell count stays the same.
+
+Storage is native double by default. A float32 input keeps native float
+storage, as does the native Kelly indicator path. Assignment rounds to
+the stored precision. `np.asarray(eta)` returns an independent writable
+float64 snapshot. An explicit `dtype` selects the snapshot's dtype, and
+`copy=True` is supported on NumPy 2. `copy=False` raises `ValueError`
+because a view would bypass generation checks. Earlier snapshots survive
+changes to the data or mesh. Signed and nonfinite values can be stored for
+general cell output.
+
+Both marking functions require current `CellData` on the supplied mesh.
+Indicators must be finite and nonnegative. Fractions are in `[0, 1]` and
+their sum is at most one. Empty meshes are accepted. Local marking on a
+populated mesh requires quadrilaterals, like local adaptation.
+
+- Fixed-number marking targets fractions of the active-cell count. deal.II
+  rounds the requested counts down and uses inclusive thresholds, so ties
+  can increase the actual counts. All-zero criteria suppress refinement.
+  A nonzero coarsening count can flag all tied zeros.
+- Fixed-fraction marking targets fractions of the accumulated criterion,
+  using deal.II's default L1 norm (the sum of the supplied indicators).
+  The native L2 option is available in C++. For the common bulk criterion
+  based on squared errors, supply squared indicators to this Python API.
+  The sum must be finite. deal.II uses sorted thresholds and an iteration-order
+  limit for refinement when values tie. All-zero criteria produce no flags.
+  If a bulk target needs every entry, all eligible entries are marked for
+  that operation.
+- Both functions use deal.II's default cell-count limit (the unsigned maximum).
+  Each successful call replaces the previous flags. Refinement takes
+  precedence if a call selects the same cell for both operations. Inspect `cell.refine_flag` and `cell.coarsen_flag` and edit the
+  flags before execution. Marking preserves the geometry, DoF layout and field
+  values. A change to the flags invalidates any prepared transfer.
+- Coarsening flags are requests. Preparation can remove unsatisfiable marks,
+  including on coarse cells and incomplete sibling groups. Execution
+  coarsens only complete groups of siblings allowed by mesh regularity.
+
+The [marking example](../../examples/adaptation/mark_cells.py) builds a
+concentrated indicator in Python and runs both strategies.
+
+```sh
+python examples/adaptation/mark_cells.py
+```
+
 ## Quadrature, constraints and assembly
 
 ```text wrap

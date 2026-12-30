@@ -1,6 +1,7 @@
 #include "assembly/constant_boundary_values.h"
 #include "discretization/dof_cell_bindings.h"
 #include "discretization/dof_support_points.h"
+#include "discretization/cell_data_bindings.h"
 #include "discretization/fe_values_bindings.h"
 #include "discretization/grid_out.h"
 #include "discretization/native_bindings.templates.h"
@@ -26,6 +27,7 @@ namespace py_dealii
     register_triangulation_cells(module, triangulation);
     register_triangulation_manifolds(module, triangulation);
     register_dof_cells(module, handler);
+    register_cell_data(module);
     register_fe_values(module);
     register_dof_support_points(module);
     register_constant_boundary_values(module);

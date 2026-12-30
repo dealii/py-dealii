@@ -2,6 +2,7 @@
 
 from .assembly import AssembledSystem, DirichletBC, QGauss, assemble, assemble_system
 from .action import apply
+from .cell_data import CellData, GridRefinement
 from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
@@ -19,6 +20,7 @@ from .solution_transfer import SolutionTransfer
 
 __all__ = [
     "AssembledSystem",
+    "CellData",
     "Constant",
     "Dimensions",
     "DirichletBC",
@@ -30,6 +32,7 @@ __all__ = [
     "FunctionSpace",
     "GridGenerator",
     "GridOut",
+    "GridRefinement",
     "LinearSolveError",
     "QGauss",
     "SolveReport",
