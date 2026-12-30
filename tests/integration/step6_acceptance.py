@@ -14,6 +14,7 @@ import numpy as np
 
 ASSEMBLY_RTOL = 1e-11
 SOLUTION_RTOL = 1e-9
+RESIDUAL_DELTA_RTOL = 1e-5
 KELLY_RTOL = 2e-7
 KELLY_ATOL = 1e-12
 
@@ -125,8 +126,15 @@ def compare_solve(system, values, numbering, is_free, report, expected, descript
     assert actual_free <= tolerance * (1. + 1e-8), f"{description}: free residual {actual_free:.3e}"
     assert abs(actual_free - report.free_residual_norm) <= 1e-12, description
     assert report.algebraic_residual_norm <= tolerance * (1. + 1e-8), description
-    return compare_norm(values[numbering], expected["solution"], f"{description}: reconstructed solution",
-                        rtol=SOLUTION_RTOL)
+    native_residual = expected["residual_l2"]
+    delta = abs(actual_free - native_residual)
+    assert delta <= RESIDUAL_DELTA_RTOL * tolerance, (
+        f"{description}: free residual {actual_free:.3e} differs from native {native_residual:.3e} "
+        f"by {delta:.3e} with CG target {tolerance:.3e}"
+    )
+    solution_error = compare_norm(values[numbering], expected["solution"],
+                                  f"{description}: reconstructed solution", rtol=SOLUTION_RTOL)
+    return solution_error, delta
 
 
 def compare_kelly(eta, cells, expected, description):
@@ -193,14 +201,17 @@ def compare_disk(example, mode, trace, replay, cache_dir):
         label = f"{mode} {route}, cycle {cycle}"
         cells, numbering = compare_mesh(space, mapping, expected, label)
         is_free, rhs_error, action_error = compare_system(system, expected["system"], numbering, label)
+        solution_error, residual_error = compare_solve(
+            system, values, numbering, is_free, report, expected["solve"], label,
+        )
         measurements.append({
             "cycle": cycle,
             "rhs_error": rhs_error,
             "action_error": action_error,
             "local_error": compare_samples(example, mode, space, mapping, rule, cells,
                                            expected["system"], label, cache_dir=cache_dir),
-            "solution_error": compare_solve(system, values, numbering, is_free, report,
-                                            expected["solve"], label),
+            "solution_error": solution_error,
+            "residual_error": residual_error,
             "kelly_error": compare_kelly(eta, cells, expected["cells"], label),
             "native_iterations": expected["solve"]["iterations"],
         })
