@@ -12,16 +12,22 @@ dealii_ufl.forms.lower_form(form)
 ```
 
 `lower_form` returns a `dealii_ufl.forms.LoweredForm`. Its `pointwise`
-attribute describes the rank, dimension, ordered input slots, test/trial
-slots and output expressions. Coefficient and constant references retain the
-binding back to the original form operands. Read the slot lists to pack
-samples in the expected order.
+attribute describes the rank, reference cell, topological and geometric
+dimensions, ordered input slots, test/trial slots and output expressions.
+The geometric dimension sets the number of physical coordinate axes and scalar
+gradient slots. Coefficient and constant references retain the binding back to
+the original form operands. Read the slot lists to pack samples in the
+expected order.
 
 A `dealii_ufl.forms.FormLoweringError` signals an unsupported expression,
 domain or integral. The compiler supports real single-domain H¹ cell
-integrals on full-dimensional triangles, quadrilaterals and hexahedra, with ranks
-0–2 and separate linearity in each argument. The triangle tests cover P1 and P2. Physical coordinates, field
-values and gradients, and constant operands have explicit slots.
+integrals on intervals, triangles, quadrilaterals and hexahedra, with ranks
+0–2 and separate linearity in each argument. The tests cover P1 and P2
+triangles, intervals embedded in two or three dimensions, and triangular
+and quadrilateral surfaces in three dimensions. The caller supplies coordinates and field
+gradients expressed in physical axes, including for embedded cells. Geometry terminals such as `CellNormal` remain
+outside the supported subset.
+
 Supported scalar predicates are `lt`, `le`, `gt` and `ge` in
 argument-independent `conditional` expressions. Unsupported cases include
 facet forms, mixed domains, complex data, test-dependent predicates and
@@ -63,9 +69,11 @@ and return zeros. The batched Python interface loops over scalar calls.
 The templated header provides the separate SIMD route.
 
 The compilation cache keys the structural expression, layout and toolchain.
-Updating sampled coefficient values can reuse the same artifact. A checked
-failure reports the invalid evaluation rather than silently returning a
-partial result.
+Its version 3 manifest records `reference_cell`, `topological_dimension`
+and `geometric_dimension`. Kernels with different dimensions get separate
+artifacts even when they generate identical C++. Updating sampled coefficient
+values can reuse the same artifact. A checked failure reports the invalid
+evaluation rather than silently returning a partial result.
 
 The [tested reaction–diffusion example](../tutorials/compiler.md) checks
 scalar, batch and header outputs against independent sample values, including
