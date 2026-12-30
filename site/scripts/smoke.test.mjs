@@ -3,11 +3,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { preview } from 'astro'
 import { parse } from 'parse5'
 import { base } from './site-base.mjs'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
-const origin = 'https://manual.test'
+const origin = new URL(process.env.PY_DEALII_SITE_URL ?? 'https://manual.test').origin
 
 function attributes(node) {
   return Object.fromEntries((node.attrs ?? []).map(({ name, value }) => [name, value]))
@@ -57,7 +58,9 @@ test('local pages, assets and anchors resolve under the configured base', () => 
     const route = file.endsWith('index.html') ? file.slice(0, -'index.html'.length) : file
     const location = new URL(base + route, origin)
     for (const element of page(file)) {
-      const { href, src } = attributes(element)
+      const { href, src, rel } = attributes(element)
+      // Astro uses a virtual /404/ route for canonical metadata on 404.html.
+      if (file === '404.html' && element.tagName === 'link' && rel === 'canonical') continue
       const reference = ['a', 'link'].includes(element.tagName) ? href
         : ['img', 'script'].includes(element.tagName) ? src : undefined
       if (!reference) continue
@@ -76,5 +79,38 @@ test('local pages, assets and anchors resolve under the configured base', () => 
           `${file}: missing anchor ${reference}`)
       }
     }
+  }
+})
+
+test('Astro preview serves the project prefix, deep links, assets, search and 404', { timeout: 30_000 }, async () => {
+  const server = await preview({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    server: { host: '127.0.0.1', port: 0 },
+    logLevel: 'error',
+  })
+  const url = `http://${server.host}:${server.port}${base}`
+
+  async function get(resource, status = 200) {
+    const response = await fetch(url + resource, { redirect: 'error', signal: AbortSignal.timeout(5000) })
+    assert.equal(response.status, status, resource)
+    return response
+  }
+
+  try {
+    assert.match(await (await get('')).text(), /Finite elements from Python/)
+    const poisson = await (await get('tutorials/poisson/')).text()
+    assert.match(poisson, /Scalar Poisson/)
+    assert.match(poisson, /katex-display/)
+    const plot = page('index.html').map(attributes).find(({ src }) => src?.includes('poisson-convergence'))
+    assert.match((await get(plot.src.slice(base.length))).headers.get('content-type'), /^image\//)
+    assert.match((await get('clover.png')).headers.get('content-type'), /^image\//)
+    const fonts = readdirSync(path.join(dist, '_astro'))
+    const displayFont = fonts.find((font) => font.startsWith('space-grotesk-latin-') && font.endsWith('.woff2'))
+    assert.ok(displayFont, 'expected the locally bundled Space Grotesk font')
+    assert.equal((await get('_astro/' + displayFont)).headers.get('content-type'), 'font/woff2')
+    assert.ok((await (await get('pagefind/pagefind-entry.json')).json()).languages.en)
+    assert.match(await (await get('missing-page-for-smoke-test/', 404)).text(), /Page not found/)
+  } finally {
+    await server.stop()
   }
 })

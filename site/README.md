@@ -23,6 +23,35 @@ absolute URL path. Use the same value for building, testing and previewing.
 `PY_DEALII_SITE_URL` optionally sets the deployment origin for canonical
 metadata. The default preview uses `/py-dealii/`.
 
+## Publishing
+
+The [public manual](https://dealii.github.io/py-dealii/) uses the project
+prefix `/py-dealii/`. The repository's **Settings → Pages → Source** is set
+to **GitHub Actions**. The production workflow sets the verified Pages
+origin to `https://dealii.github.io`.
+
+On a pull request, the documentation suite of
+[Pull request checks](https://github.com/dealii/py-dealii/actions/workflows/pr.yml)
+installs the lockfile, builds the site and checks guide contents, links and
+anchors. It starts Astro preview to verify direct requests to the home page,
+the Poisson chapter, local assets, search and the custom 404. Download
+`documentation-preview` from the run to inspect the static output.
+
+The [Publish documentation workflow](https://github.com/dealii/py-dealii/actions/workflows/pages.yml)
+builds every push to `main`. On the canonical repository the successful
+`main` build supplies a Pages artifact to the `github-pages` environment.
+The deploy job checks the current `main` SHA before publishing.
+To rebuild the current revision, run **Publish documentation → Run workflow**
+on `main`. After the first successful deployment, open the public home page and
+[Poisson chapter](https://dealii.github.io/py-dealii/tutorials/poisson/) directly.
+
+Use the failed step's log to distinguish installation, build, validation and
+deployment errors. For Pages errors also check **Settings → Pages** and the
+`github-pages` environment. To restore a known-good site after a bad change,
+revert the affected documentation or site change in a pull request, then
+confirm that the build and deploy for the revert succeeded. For a transient
+runner or deployment failure, rerun the current `main` revision.
+
 ## Add a chapter
 
 Write the Markdown under [`docs/`](../docs/) with a top-level heading, then

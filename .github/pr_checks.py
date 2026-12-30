@@ -22,8 +22,10 @@ def select(paths):
             ("docker/", "notebooks/", "compiler/", "runtime/")
         ):
             suites.add("notebook")
-        if path in {".github/workflows/docs.yml", "README.md"} or path.startswith(
-            ("docs/", "site/")
+        if path in {
+            ".github/workflows/docs.yml", ".github/workflows/pages.yml", "README.md"
+        } or path.startswith(
+            ("docs/", "site/", "examples/", "notebooks/")
         ):
             suites.add("docs")
     return suites
