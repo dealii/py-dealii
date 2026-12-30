@@ -45,7 +45,8 @@ test('build emits the splash, notebook instructions, Poisson equations and searc
   const icon = home.find((node) => attributes(node).rel?.split(' ').includes('icon'))
   assert.equal(attributes(icon).href, base + 'clover.png')
   assert.ok(existsSync(path.join(dist, 'pagefind/pagefind.js')))
-  assert.ok(home.some((node) => attributes(node).src?.includes('poisson-convergence')))
+  const plot = home.find((node) => attributes(node).src?.includes('poisson-convergence'))
+  assert.equal(attributes(plot).loading, 'eager')
   assert.ok(poisson.some((node) => attributes(node).src?.includes('poisson-convergence')))
 })
 
