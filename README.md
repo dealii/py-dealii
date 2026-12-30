@@ -115,6 +115,21 @@ bash .github/dependencies/smoke-test.sh py-dealii-dependencies:local 9.8.0 amd64
 Update the direct Python pins in [requirements.in](.github/dependencies/requirements.in)
 and regenerate the checked-in lock with the command in its header.
 
+The recipe installs Ubuntu Noble's `python3-gmsh` at the version of the
+upstream image's installed `libgmsh-dev`. Both deal.II 9.8.0 platforms use
+Ubuntu version `4.12.1+ds1-1.1build2`. The isolated notebook environment
+links to the distro's `gmsh.py`, and deal.II and the wrapper share
+`libgmsh.so.4.12` under `/usr/lib/x86_64-linux-gnu/` on AMD64 and
+`/usr/lib/aarch64-linux-gnu/` on ARM64. The Ubuntu package records the
+GPL-2-or-later license and Gmsh exception in
+`/usr/share/doc/python3-gmsh/copyright`.
+See the [official Gmsh Python API](https://gmsh.info/doc/texinfo/gmsh.html#Gmsh-API).
+
+The offline dependency smoke test builds a tagged triangular mesh and renders
+it with the existing VTK, PyVista and Mesa OSMesa pins. It runs both import
+orders in fresh processes and verifies that the wrapper and native deal.II
+load a single Gmsh library.
+
 ## Python packages
 
 The goal is to write a variational problem in [UFL](https://docs.fenicsproject.org/ufl/main/manual/form_language.html) and solve it with deal.II. The repository contains two separately installable packages.

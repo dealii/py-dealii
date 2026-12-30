@@ -45,7 +45,7 @@ cmake --version
 ninja --version
 ccache --version
 uv --version
-dpkg-query -W ccache libosmesa6
+dpkg-query -W ccache libosmesa6 libgmsh-dev python3-gmsh
 ccache --show-config
 ccache --show-stats
 uv pip freeze
@@ -74,25 +74,12 @@ python -m pytest -q /tmp/source/tests/jit/test_ufl_kernel.py \
     /tmp/source/tests/integration/test_solve.py
 python - <<'PY'
 import numpy as np
-import pyvista
 from scipy.sparse import csr_array
-from vtkmodules import vtkRenderingOpenGL2  # Register the render window backend.
-from vtkmodules.vtkRenderingCore import vtkRenderWindow
 
 pattern = csr_array(
     (np.array([True]), np.array([1]), np.array([0, 1, 1])), shape=(2, 2)
 )
 assert pattern.dtype == np.bool_ and pattern.has_canonical_format and pattern[0, 1]
-
-renderer = vtkRenderWindow().GetClassName()
-assert renderer == "vtkOSOpenGLRenderWindow", renderer
-plotter = pyvista.Plotter(off_screen=True, window_size=(160, 120))
-try:
-    plotter.add_mesh(pyvista.Sphere())
-    pixels = plotter.screenshot()
-finally:
-    plotter.close()
-assert pixels.shape[:2] == (120, 160)
-assert np.unique(pixels.reshape(-1, pixels.shape[-1]), axis=0).shape[0] > 16
-print(f"PyVista {pyvista.__version__}, VTK {pyvista.vtk_version_info}, renderer {renderer}")
 PY
+python /validation/gmsh-smoke.py gmsh-first
+python /validation/gmsh-smoke.py dealii-first
