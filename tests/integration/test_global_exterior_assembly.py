@@ -7,6 +7,7 @@ import pytest
 import ufl
 
 import dealii as d
+from dealii.binding import bind_form
 
 pytest.importorskip("dealii._native")
 
@@ -198,7 +199,7 @@ def test_tilted_normals_and_updated_bound_operands(tmp_path):
     normal = ufl.FacetNormal(tria)
     c, w = d.Constant(tria, 2.), d.Function(V).assign(np.ones(V.n_dofs))
     L = (ufl.dot(ufl.grad(w), normal) + c * w) * v * ufl.ds(52)
-    bound = d.bind_form(L, cache_dir=tmp_path)
+    bound = bind_form(L, cache_dir=tmp_path)
     rule = d.QGauss(3)
     fv = d.FEFaceValues(V, rule)
     nodes = d.DoFTools.map_dofs_to_support_points(V.dof_handler)
@@ -268,7 +269,7 @@ def test_exterior_validation_and_unsupported_paths(tmp_path):
     with pytest.raises(NotImplementedError, match="dimension pair.*exterior integrals"):
         s.assemble(ufl.TestFunction(W) * ufl.ds, **opts)
 
-    bound = d.bind_form(a, **opts)
+    bound = bind_form(a, **opts)
     V.dof_handler.distribute_dofs(d.FE_Q(2))
     with pytest.raises(ValueError, match="stale"):
         d.assemble(bound, **opts)
