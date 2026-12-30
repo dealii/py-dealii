@@ -190,12 +190,21 @@ def api(path, method, data=None):
 
 notebook = nbformat.read("Poisson.ipynb", as_version=4)
 cells = {cell.id: cell.source for cell in notebook.cells}
+start = nbformat.read("Start.ipynb", as_version=4)
+index = next(cell.source for cell in start.cells if cell.id == "catalog-index")
 for file in sorted(Path("downloads").rglob("*")):
     if file.is_file():
         response = json.loads(api(f"contents/{quote(file.as_posix())}?content=0", "GET"))
         assert response["path"] == file.as_posix(), response
         if file.suffix == ".ipynb":
             assert response["type"] == "notebook", response
+        if file.as_posix() == "downloads/tutorial/step-6/step6.ipynb":
+            assert f"]({file.as_posix()})" in index
+            opened_notebook = json.loads(api(f"contents/{quote(file.as_posix())}", "GET"))
+            saved = {cell["id"]: cell for cell in opened_notebook["content"]["cells"]}
+            assert any(o.get("data", {}).get("text/html") for o in saved["cycle-table"]["outputs"])
+            for cell_id in ("kelly-before", "requested-marks", "mesh-after", "solution-and-indicator"):
+                assert any(o.get("data", {}).get("image/png") for o in saved[cell_id]["outputs"])
 payload = json.dumps({
     "path": "Poisson.ipynb", "type": "notebook", "kernel": {"name": "python3"},
 }).encode()

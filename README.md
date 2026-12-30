@@ -30,9 +30,15 @@ The image build executes them with the catalog's short profile, saves verified
 inline results, and stages notebooks, Python sources and declared inputs under
 `downloads/<collection>/<slug>/`. This is the same bundle layout used for the
 manual downloads. Open a notebook from Start to see its saved results and
-original chapter link. To keep an editable copy of a tutorial outside the
-container, copy its whole bundle so the relative inputs and helper modules
-travel with it.
+original chapter link. The adaptive Step 6 notebook shows the disk solution,
+Kelly indicators and the mesh changes. Run all cells to recreate its VTUs
+in `step6-output/`, then download them from Jupyter's file browser. The
+notebook starts with three solves. Set `cycles = 8` for the full sequence,
+or run `python examples/step6/step6.py --mode numpy --cycles 8` with the
+installed packages.
+
+To keep an editable copy of a tutorial outside the container, copy its whole
+bundle so the relative inputs and helper modules travel with it.
 
 Stop the server with Ctrl+C and confirm shutdown. The container is disposable. To keep your own notebooks, run the following command and save copies in the `work` folder. This leaves the bundled example visible.
 
