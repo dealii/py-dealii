@@ -7,6 +7,7 @@
 #include <deal.II/grid/reference_cell.h>
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -17,8 +18,7 @@ namespace py_dealii::assembly
   {
   public:
     KernelEvaluation(const KernelForm &form,
-                     const dealii::DoFHandler<dim, spacedim> &dofs,
-                     const unsigned int n_q_points)
+                     const dealii::DoFHandler<dim, spacedim> &dofs)
       : form(form)
       , input(form.inputs.size())
       , fields(form.coefficients.size())
@@ -39,15 +39,15 @@ namespace py_dealii::assembly
           const auto &[source, index, component, axis] = form.inputs[i];
           if (source == Source::constant)
             input[i] = form.constants[index];
-          else if (source != Source::coordinate)
+          else if (source == Source::value || source == Source::gradient)
             {
               if (component >= n_components)
                 throw std::invalid_argument("coefficient component exceeds element value shape");
               auto &samples = fields[index].component[component];
               if (source == Source::value)
-                samples.values.resize(n_q_points);
+                samples.values.emplace();
               else
-                samples.gradients.resize(n_q_points);
+                samples.gradients.emplace();
             }
         }
     }
@@ -58,46 +58,63 @@ namespace py_dealii::assembly
       return assembly::basis_update_flags(form.layout) | form.flags;
     }
 
+    static dealii::UpdateFlags
+    cell_update_flags(const KernelForm &form)
+    {
+      if (form.flags & dealii::update_normal_vectors)
+        throw std::invalid_argument("Facet normals require an exterior face");
+      return update_flags(form);
+    }
+
     const assembly::CellTensor &
-    assemble(const dealii::FEValues<dim, spacedim> &values)
+    assemble(const dealii::FEValuesBase<dim, spacedim> &values,
+             const std::optional<unsigned int> face = std::nullopt)
     {
       prepare(values);
       try
         {
-        assembly::assemble_cell(values, form.layout,
-          [this, &values](const unsigned int q, double *out) {
-            return evaluate_point(values, q, out);
-          }, tensor);
+          assembly::assemble_cell(values, form.layout,
+            [this, &values](const unsigned int q, double *out) {
+              return evaluate_point(values, q, out);
+            }, tensor);
         }
       catch (const assembly::PointwiseEvaluationError &error)
         {
           throw assembly::PointwiseEvaluationError(
-            "Cell " + values.get_cell()->id().to_string() + ": " + error.what());
+            "Cell " + values.get_cell()->id().to_string() +
+            (face ? ", face " + std::to_string(*face) : "") + ": " + error.what());
         }
       return tensor;
     }
 
   private:
     void
-    prepare(const dealii::FEValues<dim, spacedim> &values)
+    prepare(const dealii::FEValuesBase<dim, spacedim> &values)
     {
       for (auto &field : fields)
         for (unsigned int component = 0; component < field.component.size();
              ++component)
           {
             auto &samples = field.component[component];
-            if (samples.values.empty() && samples.gradients.empty())
+            if (!samples.values && !samples.gradients)
               continue;
             const auto &view = values[dealii::FEValuesExtractors::Scalar(component)];
-            if (!samples.values.empty())
-              view.get_function_values(field.values, samples.values);
-            if (!samples.gradients.empty())
-              view.get_function_gradients(field.values, samples.gradients);
+            if (samples.values)
+              {
+                samples.values->resize(values.n_quadrature_points);
+                view.get_function_values(field.values, *samples.values);
+              }
+            if (samples.gradients)
+              {
+                samples.gradients->resize(values.n_quadrature_points);
+                view.get_function_gradients(field.values, *samples.gradients);
+              }
           }
     }
 
     int
-    evaluate_point(const dealii::FEValues<dim, spacedim> &values, const unsigned int q, double *out)
+    evaluate_point(const dealii::FEValuesBase<dim, spacedim> &values,
+                   const unsigned int q, double *out)
     {
       for (std::size_t i = 0; i < form.inputs.size(); ++i)
         {
@@ -107,12 +124,14 @@ namespace py_dealii::assembly
               case Source::coordinate:
                 input[i] = values.quadrature_point(q)[index];
                 break;
+              case Source::normal:
+                input[i] = values.normal_vector(q)[index];
+                break;
               case Source::value:
-                input[i] = fields[index].component[component].values[q];
+                input[i] = (*fields[index].component[component].values)[q];
                 break;
               case Source::gradient:
-                input[i] = fields[index].component[component]
-                             .gradients[q][axis];
+                input[i] = (*fields[index].component[component].gradients)[q][axis];
                 break;
               case Source::constant:
                 break;
@@ -125,8 +144,8 @@ namespace py_dealii::assembly
 
     struct Samples
     {
-      std::vector<double>               values;
-      std::vector<dealii::Tensor<1, spacedim>> gradients;
+      std::optional<std::vector<double>> values;
+      std::optional<std::vector<dealii::Tensor<1, spacedim>>> gradients;
     };
 
     struct Field

@@ -11,6 +11,8 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
 {
   check_constraints(layout, constraints);
   const auto &dofs = layout.native();
+  if (form.flags & dealii::update_normal_vectors)
+    throw std::invalid_argument("Facet normals require an exterior face");
   if (form.layout.rank != 1 || dofs.get_fe().n_components() != n_components ||
       direction_index >= form.coefficients.size())
     throw std::invalid_argument("MatrixFree adapter requires a compatible directional residual");
