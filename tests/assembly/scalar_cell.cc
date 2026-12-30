@@ -164,6 +164,44 @@ namespace
     compare(failed_calls, 2, "aborted callback count");
     compare(assembled.functional, reference.JxW(0), "integral before failure");
   }
+  void
+  check_embedded_segment()
+  {
+    CellData<1> cell;
+    cell.vertices = {{0, 1}};
+    Triangulation<1, 2> mesh;
+    mesh.create_triangulation({{1, -1}, {1, 2}}, {cell}, SubCellData{});
+    const FE_Q<1, 2> element(1);
+    const MappingQ1<1, 2> mapping;
+    const QGauss<1> quadrature(2);
+    const ScalarFormLayout form{2, {ScalarSlot::dy}, {ScalarSlot::dy}};
+    FEValues<1, 2> values(mapping, element, quadrature,
+                         scalar_update_flags(form) | update_quadrature_points);
+    values.reinit(mesh.begin_active());
+
+    ScalarCellTensor assembled;
+    assemble_scalar_cell(values, form, [&](const unsigned int q, double *out) {
+      compare(values.quadrature_point(q)[0], 1, "ambient x coordinate");
+      compare(values.JxW(q), 1.5, "embedded segment quadrature weight");
+      out[0] = 1;
+      return 0;
+    }, assembled);
+    for (unsigned int i = 0; i < 2; ++i)
+      for (unsigned int j = 0; j < 2; ++j)
+        compare(assembled.matrix(i, j), (i == j ? 1 : -1) / 3.0,
+                "ambient y gradient on a segment");
+
+    const QGauss<0> endpoint_rule(1);
+    FEFaceValues<1, 2> endpoint(mapping, element, endpoint_rule,
+                               update_quadrature_points | update_JxW_values);
+    endpoint.reinit(mesh.begin_active(), 1);
+    assemble_scalar_cell(endpoint, {0, {}, {}}, [&](const unsigned int q, double *out) {
+      compare(endpoint.quadrature_point(q)[1], 2, "ambient endpoint coordinate");
+      out[0] = 1;
+      return 0;
+    }, assembled);
+    compare(assembled.functional, 1, "endpoint integral");
+  }
 } // namespace
 
 int
@@ -179,6 +217,7 @@ main()
                                 dealii::SubCellData{});
       check_cell(mesh, 1);
       check_cell(mesh, 2);
+      check_embedded_segment();
     }
   catch (const std::exception &error)
     {

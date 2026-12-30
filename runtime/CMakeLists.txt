@@ -9,18 +9,29 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+# Each enabled pair supplies its native registration and assembly translation units.
+set(py_dealii_native_pairs 2_2)
+set(pair_sources)
+set(pair_declarations "")
+foreach(pair IN LISTS py_dealii_native_pairs)
+  string(REPLACE "_" ", " dimensions "${pair}")
+  string(APPEND pair_declarations "PY_DEALII_PAIR(${dimensions})\n")
+  list(APPEND pair_sources
+    "cpp/pairs/pair_${pair}.cc" "cpp/pairs/types_${pair}.cc" "cpp/pairs/assembly_${pair}.cc")
+endforeach()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native_pairs.inc" CONTENT "${pair_declarations}")
+
 nanobind_add_module(_native
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
   cpp/discretization/dof_support_points.cc
   cpp/discretization/grid_out.cc
-  cpp/discretization/native_bindings.cc
-  cpp/discretization/native_types.cc
+  cpp/pairs/module.cc
   cpp/discretization/step_one_grids.cc
   cpp/discretization/triangulation_cells.cc
   cpp/discretization/triangulation_cell_bindings.cc
-  cpp/kernel/assembly_bindings.cc)
-target_include_directories(_native PRIVATE cpp)
+  ${pair_sources})
+target_include_directories(_native PRIVATE cpp "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
 set_target_properties(_native PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 install(TARGETS _native LIBRARY DESTINATION dealii)
@@ -29,7 +40,7 @@ include(CTest)
 if(BUILD_TESTING)
   add_executable(test_native_cells
     ../tests/discretization/native_cells.cc
-    cpp/discretization/native_types.cc
+    cpp/pairs/types_2_2.cc
     cpp/discretization/triangulation_cells.cc
     cpp/discretization/dof_cells.cc)
   target_include_directories(test_native_cells PRIVATE cpp)
@@ -38,7 +49,7 @@ if(BUILD_TESTING)
 
   add_executable(test_native_step_one_grids
     ../tests/discretization/native_step_one_grids.cc
-    cpp/discretization/native_types.cc
+    cpp/pairs/types_2_2.cc
     cpp/discretization/step_one_grids.cc)
   target_include_directories(test_native_step_one_grids PRIVATE cpp)
   target_link_libraries(test_native_step_one_grids PRIVATE dealii::dealii)

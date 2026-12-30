@@ -15,9 +15,9 @@ namespace py_dealii::assembly
     return basis_update_flags(form);
   }
 
-  template <int dim, typename Evaluate>
+  template <int dim, int spacedim, typename Evaluate>
   void
-  assemble_scalar_cell(const dealii::FEValuesBase<dim> &values,
+  assemble_scalar_cell(const dealii::FEValuesBase<dim, spacedim> &values,
                        const ScalarFormLayout         &form,
                        Evaluate                      &&evaluate,
                        ScalarCellTensor              &result)

@@ -1,0 +1,46 @@
+#include "assembly/evaluation_error.h"
+
+#include <nanobind/nanobind.h>
+#include <nanobind/stl/string.h>
+
+#include <map>
+#include <string>
+#include <utility>
+
+namespace nb = nanobind;
+
+namespace py_dealii
+{
+#define PY_DEALII_PAIR(dim, spacedim) void register_pair_##dim##_##spacedim(nb::module_ &);
+#include "native_pairs.inc"
+#undef PY_DEALII_PAIR
+}
+
+NB_MODULE(_native, module)
+{
+  nb::exception<py_dealii::assembly::PointwiseEvaluationError>(
+    module, "KernelDomainError", PyExc_RuntimeError);
+
+  std::map<std::pair<int, int>, std::string> modules;
+  const auto add_pair = [&](const int dim, const int spacedim, auto register_types) {
+    // Keep the original module and Python type identities for (2, 2).
+    auto backend = module;
+    if (dim != 2 || spacedim != 2)
+      {
+        const auto name = "_pair_" + std::to_string(dim) + "_" + std::to_string(spacedim);
+        backend = module.def_submodule(name.c_str());
+      }
+    register_types(backend);
+    modules.emplace(std::pair(dim, spacedim), nb::cast<std::string>(backend.attr("__name__")));
+  };
+#define PY_DEALII_PAIR(dim, spacedim) add_pair(dim, spacedim, py_dealii::register_pair_##dim##_##spacedim);
+#include "native_pairs.inc"
+#undef PY_DEALII_PAIR
+
+  module.def("_for_dimensions", [modules = std::move(modules)](const int dim, const int spacedim) -> nb::object {
+    const auto entry = modules.find({dim, spacedim});
+    if (entry == modules.end())
+      return nb::none();
+    return nb::module_::import_(entry->second.c_str());
+  }, nb::arg("dim"), nb::arg("spacedim"));
+}

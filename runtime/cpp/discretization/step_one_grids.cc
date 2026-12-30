@@ -10,8 +10,9 @@
 
 namespace py_dealii
 {
+  template <>
   void
-  Mesh::hyper_cube(const double left, const double right, const bool colorize)
+  TriangulationHandle<2, 2>::hyper_cube(const double left, const double right, const bool colorize)
   {
     if (triangulation.n_cells() != 0)
       throw std::invalid_argument("the triangulation must be empty");
@@ -22,8 +23,9 @@ namespace py_dealii
     dealii::GridGenerator::hyper_cube(triangulation, left, right, colorize);
   }
 
+  template <>
   void
-  Mesh::hyper_shell(const std::array<double, 2> &center,
+  TriangulationHandle<2, 2>::hyper_shell(const std::array<double, 2> &center,
                    const double inner_radius,
                    const double outer_radius,
                    const unsigned int n_cells,

@@ -1,4 +1,7 @@
-#include "assembly_bindings.h"
+#ifndef PY_DEALII_ASSEMBLY_BINDINGS_TEMPLATES_H
+#define PY_DEALII_ASSEMBLY_BINDINGS_TEMPLATES_H
+
+#include <nanobind/nanobind.h>
 
 #include "action/matrix_free_action.h"
 #include "assembly/boundary_constraints.h"
@@ -24,23 +27,28 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <variant>
 
 namespace nb = nanobind;
 
-namespace py_dealii
+namespace py_dealii::detail
 {
-  namespace
+  using namespace assembly;
+
+  template <int dim, int spacedim>
+  class AssemblyBindings
   {
-    using namespace assembly;
     using DofIndex = dealii::types::global_dof_index;
-    using Mapping  = dealii::Mapping<2>;
-    using Dofs     = dealii::DoFHandler<2>;
+    using Mapping = dealii::Mapping<dim, spacedim>;
+    using Dofs = dealii::DoFHandler<dim, spacedim>;
+    using DofLayout = DofLayoutHandle<dim, spacedim>;
     using Vector   = dealii::Vector<double>;
     using Constraints = dealii::AffineConstraints<double>;
     using BoundaryValues = assembly::BoundaryConditions<Dofs::space_dimension>;
@@ -93,13 +101,13 @@ namespace py_dealii
       }
     };
 
-    std::vector<double>
+    static std::vector<double>
     to_list(const Vector &vector)
     {
       return {vector.begin(), vector.end()};
     }
 
-    Vector
+    static Vector
     to_native(const std::vector<double> &values, const DofIndex size)
     {
       if (values.size() != size)
@@ -109,7 +117,7 @@ namespace py_dealii
       return result;
     }
 
-    void
+    static void
     check_index(const DofIndex index, const DofIndex size)
     {
       if (index >= size)
@@ -120,21 +128,21 @@ namespace py_dealii
     using InputList = std::vector<std::pair<std::string, unsigned int>>;
     using ComponentInput = std::tuple<std::string, unsigned int, unsigned int>;
 
-    std::vector<BasisSlot>
+    static std::vector<BasisSlot>
     basis_slots(const std::vector<unsigned int> &codes)
     {
       std::vector<BasisSlot> slots;
       for (const auto code : codes)
         {
-          if (code > 2)
-            throw std::invalid_argument("only 2D scalar basis slots are supported");
+          if (code > spacedim)
+            throw std::invalid_argument("scalar basis slot exceeds the spatial dimension");
           slots.push_back(code == 0 ? BasisSlot::value(0) :
                                       BasisSlot::gradient(0, code - 1));
         }
       return slots;
     }
 
-    std::vector<BasisSlot>
+    static std::vector<BasisSlot>
     basis_slots(const std::vector<ReportedSlot> &reported)
     {
       std::vector<BasisSlot> slots;
@@ -143,7 +151,7 @@ namespace py_dealii
       return slots;
     }
 
-    std::vector<ComponentInput>
+    static std::vector<ComponentInput>
     component_inputs(const InputList &inputs)
     {
       std::vector<ComponentInput> expanded;
@@ -197,13 +205,14 @@ namespace py_dealii
                          true));
       }
 
-      enum class Source { constant, coordinate, value, dx, dy };
+      enum class Source { constant, coordinate, value, gradient };
 
       struct Input
       {
         Source       source;
         unsigned int index;
         unsigned int component;
+        unsigned int axis = 0;
       };
 
       CellFormLayout                   layout;
@@ -232,7 +241,7 @@ namespace py_dealii
         if (!library)
           throw std::runtime_error(std::string("could not load pointwise kernel: ") +
                                    dlerror());
-        assembly::detail::validate<2>(this->layout);
+        assembly::detail::validate<spacedim>(this->layout);
         point = symbol<Evaluate>("dealii_ufl_pointwise_v1");
         const auto input_count = symbol<Count>("dealii_ufl_input_count_v1")();
         const auto output_count = symbol<Count>("dealii_ufl_output_count_v1")();
@@ -254,8 +263,7 @@ namespace py_dealii
                 case Source::value:
                   flags |= dealii::update_values;
                   break;
-                case Source::dx:
-                case Source::dy:
+                case Source::gradient:
                   flags |= dealii::update_gradients;
                   break;
                 case Source::constant:
@@ -268,7 +276,7 @@ namespace py_dealii
       decode(const std::string &source, const unsigned int index,
              const unsigned int component) const
       {
-        if (source == "coordinate" && index < 2 && component == 0)
+        if (source == "coordinate" && index < spacedim && component == 0)
           return {Source::coordinate, index, component};
         if (source == "constant" && index < constants.size() && component == 0)
           return {Source::constant, index, component};
@@ -276,10 +284,10 @@ namespace py_dealii
           {
             if (source == "value")
               return {Source::value, index, component};
-            if (source == "dx")
-              return {Source::dx, index, component};
-            if (source == "dy")
-              return {Source::dy, index, component};
+            const std::array<std::string_view, 3> derivatives{"dx", "dy", "dz"};
+            for (unsigned int axis = 0; axis < spacedim; ++axis)
+              if (source == derivatives[axis])
+                return {Source::gradient, index, component, axis};
           }
         throw std::invalid_argument("invalid pointwise input source or index");
       }
@@ -317,7 +325,10 @@ namespace py_dealii
 
         for (std::size_t i = 0; i < form.inputs.size(); ++i)
           {
-            const auto [source, index, component] = form.inputs[i];
+            const auto &entry = form.inputs[i];
+            const auto source = entry.source;
+            const auto index = entry.index;
+            const auto component = entry.component;
             if (source == Source::constant)
               input[i] = form.constants[index];
             else if (source != Source::coordinate)
@@ -334,7 +345,7 @@ namespace py_dealii
       }
 
       void
-      prepare(const dealii::FEValues<2> &values)
+      prepare(const dealii::FEValues<dim, spacedim> &values)
       {
         this->values = &values;
         for (auto &field : fields)
@@ -357,7 +368,7 @@ namespace py_dealii
       {
         for (std::size_t i = 0; i < form.inputs.size(); ++i)
           {
-            const auto [source, index, component] = form.inputs[i];
+            const auto &[source, index, component, axis] = form.inputs[i];
             switch (source)
               {
                 case Source::coordinate:
@@ -366,10 +377,9 @@ namespace py_dealii
                 case Source::value:
                   input[i] = fields[index].component[component].values[q];
                   break;
-                case Source::dx:
-                case Source::dy:
+                case Source::gradient:
                   input[i] = fields[index].component[component]
-                               .gradients[q][source == Source::dx ? 0 : 1];
+                               .gradients[q][axis];
                   break;
                 case Source::constant:
                   break;
@@ -379,12 +389,12 @@ namespace py_dealii
       }
 
     private:
-      using Source = KernelForm::Source;
+      using Source = typename KernelForm::Source;
 
       struct Samples
       {
         std::vector<double>               values;
-        std::vector<dealii::Tensor<1, 2>> gradients;
+        std::vector<dealii::Tensor<1, spacedim>> gradients;
       };
 
       struct Field
@@ -396,12 +406,12 @@ namespace py_dealii
       const KernelForm         &form;
       std::vector<double>       input;
       std::vector<Field>        fields;
-      const dealii::FEValues<2> *values = nullptr;
+      const dealii::FEValues<dim, spacedim> *values = nullptr;
     };
 
-    template <int dim>
-    dealii::Quadrature<dim>
-    checked_rule(const dealii::ReferenceCell<dim> &integration_cell,
+    template <int qdim>
+    static dealii::Quadrature<qdim>
+    checked_rule(const dealii::ReferenceCell<qdim> &integration_cell,
                  const unsigned int n)
     {
       if (n == 0)
@@ -412,7 +422,7 @@ namespace py_dealii
     using FormResult = std::variant<double, std::vector<double>,
                                     std::shared_ptr<SparseOperator>>;
 
-    FormResult
+    static FormResult
     assemble_form(const DofLayout &layout,
                   const Mapping &mapping,
                   const unsigned int quadrature_order,
@@ -436,7 +446,7 @@ namespace py_dealii
           matrix = std::make_shared<SparseOperator>(dofs, empty);
         }
 
-      dealii::FEValues<2> values(mapping, dofs.get_fe(), quadrature,
+      dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
                                 basis_update_flags(form.layout) | form.flags);
       KernelEvaluation evaluate(form, dofs, quadrature.size());
       ScalarCellTensor cell_tensor;
@@ -468,7 +478,7 @@ namespace py_dealii
       return matrix;
     }
 
-    std::shared_ptr<SystemConstraints>
+    static std::shared_ptr<SystemConstraints>
     make_constraints(const std::shared_ptr<DofLayout> &layout,
                      const std::shared_ptr<const Mapping> &mapping,
                      const BoundaryValues &conditions)
@@ -486,7 +496,7 @@ namespace py_dealii
       return result;
     }
 
-    auto
+    static auto
     assemble_system(const std::shared_ptr<DofLayout> &layout,
                     const std::shared_ptr<const Mapping> &mapping,
                     const unsigned int quadrature_order,
@@ -509,7 +519,7 @@ namespace py_dealii
       Vector rhs(dofs.n_dofs());
       KernelEvaluation evaluate_matrix(bilinear, dofs, quadrature.size());
       KernelEvaluation evaluate_rhs(linear, dofs, quadrature.size());
-      dealii::FEValues<2> values(*mapping, dofs.get_fe(), quadrature,
+      dealii::FEValues<dim, spacedim> values(*mapping, dofs.get_fe(), quadrature,
         basis_update_flags(bilinear.layout) | basis_update_flags(linear.layout) |
         bilinear.flags | linear.flags);
       ScalarCellTensor local_matrix, local_rhs;
@@ -527,7 +537,7 @@ namespace py_dealii
         }
       return std::make_tuple(matrix, to_list(rhs), constraints);
     }
-    void
+    static void
     check_constraints(const DofLayout &layout, const SystemConstraints &constraints)
     {
       constraints.validate();
@@ -535,7 +545,7 @@ namespace py_dealii
         throw std::invalid_argument("constraints belong to another DoF handler");
     }
 
-    std::vector<double>
+    static std::vector<double>
     apply_constraints(const SystemConstraints &constraints,
                       const std::vector<double> &state)
     {
@@ -545,7 +555,7 @@ namespace py_dealii
       return to_list(result);
     }
 
-    std::vector<double>
+    static std::vector<double>
     update_constraints(const SystemConstraints &constraints,
                        const std::vector<double> &state,
                        const std::vector<double> &increment,
@@ -562,7 +572,7 @@ namespace py_dealii
       return to_list(result);
     }
 
-    FormResult
+    static FormResult
     assemble_constrained(const DofLayout &layout,
                          const Mapping &mapping,
                          const unsigned int quadrature_order,
@@ -586,7 +596,7 @@ namespace py_dealii
       std::shared_ptr<SparseOperator> matrix;
       if (rank == 2)
         matrix = std::make_shared<SparseOperator>(dofs, increments);
-      dealii::FEValues<2> values(mapping, dofs.get_fe(), quadrature,
+      dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
                                 basis_update_flags(form.layout) | form.flags);
       KernelEvaluation evaluate(form, dofs, quadrature.size());
       ScalarCellTensor tensor;
@@ -610,9 +620,9 @@ namespace py_dealii
       return matrix;
     }
 
-    #include "action_adapter.inc"
+#include "action_adapter.inc"
 
-    const char *
+    static const char *
     termination_name(const linear::LinearTermination termination)
     {
       switch (termination)
@@ -631,7 +641,7 @@ namespace py_dealii
       throw std::logic_error("unknown linear termination status");
     }
 
-    std::tuple<std::string, std::vector<double>, std::optional<double>, std::string>
+    static std::tuple<std::string, std::vector<double>, std::optional<double>, std::string>
     solve_assembled(const SparseOperator &matrix,
                     const std::vector<double> &rhs,
                     const SystemConstraints &constraints,
@@ -656,74 +666,85 @@ namespace py_dealii
                   error.report.residual_norm, error.what()};
         }
     }
-  } // namespace
 
-  void
-  register_assembly(nb::module_ &module)
-  {
-    using namespace nb::literals;
-    nb::class_<KernelForm>(module, "KernelForm")
-      .def(nb::init<const std::string &, unsigned int,
-                    const std::vector<unsigned int> &, const std::vector<unsigned int> &,
-                    InputList, std::vector<double>, std::vector<std::vector<double>>>(),
-           "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
-           "constants"_a = std::vector<double>{},
-           "coefficients"_a = std::vector<std::vector<double>>{})
-      .def_static("from_components", &KernelForm::from_components,
-                  "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
-                  "constants"_a = std::vector<double>{},
-                  "coefficients"_a = std::vector<std::vector<double>>{});
-    nb::class_<SparseOperator>(module, "SparseMatrix")
-      .def_prop_ro("shape", [](const SparseOperator &matrix) {
-        return std::make_tuple(matrix.entries.m(), matrix.entries.n());
-      })
-      .def("el", [](const SparseOperator &matrix, DofIndex i, DofIndex j) {
-        check_index(i, matrix.entries.m());
-        check_index(j, matrix.entries.n());
-        return matrix.entries.el(i, j);
-      })
-      .def("vmult", [](const SparseOperator &matrix, const std::vector<double> &src) {
-        const auto values = to_native(src, matrix.entries.n());
-        Vector result(matrix.entries.m());
-        matrix.entries.vmult(result, values);
-        return to_list(result);
-      });
-    nb::class_<SystemConstraints>(module, "AffineConstraints")
-      .def_prop_ro("_mapping", [](const SystemConstraints &system) { return system.mapping; })
-      .def("is_constrained", [](const SystemConstraints &system, DofIndex i) {
-        system.validate();
-        check_index(i, system.size);
-        return system.constraints.is_constrained(i);
-      })
-      .def("inhomogeneity", [](const SystemConstraints &system, DofIndex i) {
-        system.validate();
-        check_index(i, system.size);
-        return system.constraints.get_inhomogeneity(i);
-      })
-      .def("distribute", &apply_constraints, "values"_a)
-      .def("homogeneous", &SystemConstraints::homogeneous);
-    module.def("prepare_constraints", &make_constraints, "layout"_a, "mapping"_a, "bcs"_a);
-    module.def("apply_matrix_free", &apply_matrix_free, "layout"_a, "mapping"_a,
-               "quadrature_points_per_axis"_a, "form"_a, "constraints"_a,
-               "direction_index"_a, "direction"_a);
-    module.def("apply_constraints", &apply_constraints, "constraints"_a, "values"_a);
-    module.def("update_constraints", &update_constraints, "constraints"_a,
-               "state"_a, "increment"_a, "step"_a = 1.0);
-    module.def("assemble_residual", [](const DofLayout &layout, const Mapping &mapping,
-               unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
-      return assemble_constrained(layout, mapping, n, form, constraints, 1);
-    }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
-    module.def("assemble_tangent", [](const DofLayout &layout, const Mapping &mapping,
-               unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
-      return assemble_constrained(layout, mapping, n, form, constraints, 2);
-    }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
-    module.def("assemble_form", &assemble_form, "layout"_a, "mapping"_a,
-               "quadrature_points_per_axis"_a, "form"_a);
-    module.def("assemble_system", &assemble_system, "layout"_a, "mapping"_a,
-               "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a);
-    module.def("solve_serial", &solve_assembled, "matrix"_a, "rhs"_a,
-               "constraints"_a, "backend"_a);
-  }
-namespace nb = nanobind;
+  public:
+    static void
+    register_types(nb::module_ &module)
+    {
+      using namespace nb::literals;
+      nb::class_<KernelForm>(module, "KernelForm")
+        .def_prop_ro("dim", [](const KernelForm &) { return dim; })
+        .def_prop_ro("spacedim", [](const KernelForm &) { return spacedim; })
+        .def(nb::init<const std::string &, unsigned int,
+                      const std::vector<unsigned int> &, const std::vector<unsigned int> &,
+                      InputList, std::vector<double>, std::vector<std::vector<double>>>(),
+             "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
+             "constants"_a = std::vector<double>{},
+             "coefficients"_a = std::vector<std::vector<double>>{})
+        .def_static("from_components", &KernelForm::from_components,
+                    "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
+                    "constants"_a = std::vector<double>{},
+                    "coefficients"_a = std::vector<std::vector<double>>{});
+      nb::class_<SparseOperator>(module, "SparseMatrix")
+        .def_prop_ro("dim", [](const SparseOperator &) { return dim; })
+        .def_prop_ro("spacedim", [](const SparseOperator &) { return spacedim; })
+        .def_prop_ro("shape", [](const SparseOperator &matrix) {
+          return std::make_tuple(matrix.entries.m(), matrix.entries.n());
+        })
+        .def("el", [](const SparseOperator &matrix, DofIndex i, DofIndex j) {
+          check_index(i, matrix.entries.m());
+          check_index(j, matrix.entries.n());
+          return matrix.entries.el(i, j);
+        })
+        .def("vmult", [](const SparseOperator &matrix, const std::vector<double> &src) {
+          const auto values = to_native(src, matrix.entries.n());
+          Vector result(matrix.entries.m());
+          matrix.entries.vmult(result, values);
+          return to_list(result);
+        });
+      nb::class_<SystemConstraints>(module, "AffineConstraints")
+        .def_prop_ro("dim", [](const SystemConstraints &) { return dim; })
+        .def_prop_ro("spacedim", [](const SystemConstraints &) { return spacedim; })
+        .def_prop_ro("_mapping", [](const SystemConstraints &system) { return system.mapping; })
+        .def("is_constrained", [](const SystemConstraints &system, DofIndex i) {
+          system.validate();
+          check_index(i, system.size);
+          return system.constraints.is_constrained(i);
+        })
+        .def("inhomogeneity", [](const SystemConstraints &system, DofIndex i) {
+          system.validate();
+          check_index(i, system.size);
+          return system.constraints.get_inhomogeneity(i);
+        })
+        .def("distribute", &apply_constraints, "values"_a)
+        .def("homogeneous", &SystemConstraints::homogeneous);
+      module.def("prepare_constraints", &make_constraints, "layout"_a, "mapping"_a, "bcs"_a);
+      if constexpr (dim == 2 && spacedim == 2)
+        module.def("apply_matrix_free", &apply_matrix_free, "layout"_a, "mapping"_a,
+                   "quadrature_points_per_axis"_a, "form"_a, "constraints"_a,
+                   "direction_index"_a, "direction"_a);
+      module.def("apply_constraints", &apply_constraints, "constraints"_a, "values"_a);
+      module.def("update_constraints", &update_constraints, "constraints"_a,
+                 "state"_a, "increment"_a, "step"_a = 1.0);
+      if constexpr (dim == 2 && spacedim == 2)
+        {
+          module.def("assemble_residual", [](const DofLayout &layout, const Mapping &mapping,
+                     unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
+            return assemble_constrained(layout, mapping, n, form, constraints, 1);
+          }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
+          module.def("assemble_tangent", [](const DofLayout &layout, const Mapping &mapping,
+                     unsigned int n, const KernelForm &form, const SystemConstraints &constraints) {
+            return assemble_constrained(layout, mapping, n, form, constraints, 2);
+          }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
+        }
+      module.def("assemble_form", &assemble_form, "layout"_a, "mapping"_a,
+                 "quadrature_points_per_axis"_a, "form"_a);
+      module.def("assemble_system", &assemble_system, "layout"_a, "mapping"_a,
+                 "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a);
+      module.def("solve_serial", &solve_assembled, "matrix"_a, "rhs"_a,
+                 "constraints"_a, "backend"_a);
+    }
+  };
+} // namespace py_dealii::detail
 
-} // namespace py_dealii
+#endif

@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from importlib import import_module
 from numbers import Integral
-import sys
 
 import ufl
 from ufl.corealg.traversal import traverse_unique_terminals
@@ -91,14 +90,6 @@ def _dimension_pairs(operand):
             if owner is not None:
                 yield from _dimension_pairs(owner)
                 return
-        native = sys.modules.get(f"{__package__}._native")
-        # These native handles gain their own pair metadata in dimension-
-        # parameterized registrations. The existing types are all (2, 2).
-        for name in ("FiniteElement", "AffineConstraints"):
-            native_type = getattr(native, name, None)
-            if native_type is not None and isinstance(operand, native_type):
-                yield _DEFAULT_PAIR
-                return
 
 
 def _check_dimensions(operation, *operands, expected=_DEFAULT_PAIR):
@@ -106,6 +97,17 @@ def _check_dimensions(operation, *operands, expected=_DEFAULT_PAIR):
         for actual in _dimension_pairs(operand):
             if actual != expected:
                 raise ValueError(f"{operation} expects dimensions {expected}, got {actual}")
+
+
+def _native_backend(pair):
+    """Look up an installed native pair when an operation needs it."""
+    try:
+        native = import_module("._native", __package__)
+    except ModuleNotFoundError as error:
+        if error.name != f"{__package__}._native":
+            raise
+        return None
+    return native._for_dimensions(*pair)
 
 
 def _lookup_operation(pair, name):
@@ -116,6 +118,8 @@ def _lookup_operation(pair, name):
             __package__
         )
         return getattr(module, name, None)
+    if name in _NATIVE_EXPORTS:
+        return getattr(_native_backend(pair), name, None)
     return None
 
 

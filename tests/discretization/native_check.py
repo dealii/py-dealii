@@ -1,6 +1,7 @@
 """Exercise the native objects used to build Python function spaces."""
 
 import gc
+import importlib
 import unittest
 import weakref
 
@@ -8,6 +9,15 @@ import _native as native
 
 
 class TestDiscretization(unittest.TestCase):
+    def test_native_pair_registry(self):
+        self.assertIs(native._for_dimensions(2, 2), native)
+        triangulation = native.Triangulation
+        self.assertIs(importlib.reload(native)._for_dimensions(2, 2).Triangulation,
+                      triangulation)
+        for pair in ((1, 1), (1, 2), (1, 3), (2, 3), (3, 3)):
+            with self.subTest(pair=pair):
+                self.assertIsNone(native._for_dimensions(*pair))
+
     def test_numeric_markers_and_layout(self):
         mesh = native.Triangulation()
         mapping = native.MappingQ1()
@@ -22,6 +32,8 @@ class TestDiscretization(unittest.TestCase):
         element = native.FESystem(scalar, 2)
         self.assertEqual((element.degree, element.n_components), (2, 2))
         self.assertEqual(element.n_dofs_per_cell(), 18)
+        for handle in (layout, scalar, element):
+            self.assertEqual((handle.dim, handle.spacedim), (2, 2))
         self.assertIsNone(layout.finite_element)
         with self.assertRaises(ValueError):
             layout.n_dofs()

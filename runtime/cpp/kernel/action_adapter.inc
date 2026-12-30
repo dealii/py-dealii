@@ -1,8 +1,8 @@
-// Included in the binding translation unit to share its checked kernel loader,
+// Included in the pair-specific assembly bindings to share its checked kernel loader,
 // layout and constraint types. Scalar and two-component 2D Q spaces share the
 // batch ABI, with component-aware slots for both state and direction.
 template <int n_components>
-std::vector<double>
+static std::vector<double>
 apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
                   const unsigned int n, const KernelForm &form,
                   const SystemConstraints &constraints,
@@ -35,12 +35,12 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
           action_layout.trial_slots.push_back(
             input.source == KernelForm::Source::value ? BasisSlot::value(input.component) :
             BasisSlot::gradient(input.component,
-                                input.source == KernelForm::Source::dx ? 0 : 1));
+                                input.axis));
         }
     }
   if (action_layout.trial_slots.empty())
     throw std::invalid_argument("directional residual has no direction inputs");
-  using Action = action::MatrixFreeAction<2, n_components, BasisSlot>;
+  using Action = action::MatrixFreeAction<dim, n_components, BasisSlot>;
   Action op(dofs, mapping, quadrature, constraints.constraints,
             action_layout, form.flags);
   using Evaluation = typename Action::Evaluation;
@@ -103,11 +103,10 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
                 }
               else
                 {
-                  const auto axis = input.source == KernelForm::Source::dx ? 0 : 1;
                   if constexpr (n_components == 1)
-                    value = samples[input.index]->get_gradient(q)[axis][lane];
+                    value = samples[input.index]->get_gradient(q)[input.axis][lane];
                   else
-                    value = samples[input.index]->get_gradient(q)[input.component][axis][lane];
+                    value = samples[input.index]->get_gradient(q)[input.component][input.axis][lane];
                 }
               packed[lane * ni + i] = value;
             }
@@ -126,7 +125,7 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
   return to_list(destination);
 }
 
-std::vector<double>
+static std::vector<double>
 apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
                   const unsigned int n, const KernelForm &form,
                   const SystemConstraints &constraints,

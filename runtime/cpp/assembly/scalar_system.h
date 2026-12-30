@@ -20,10 +20,11 @@ namespace py_dealii::assembly
    * using the callback contract of assemble_scalar_cell. Discard both
    * outputs if assembly throws.
    */
-  template <int dim, typename Prepare, typename EvaluateMatrix, typename EvaluateRhs>
+  template <int dim, int spacedim, typename Prepare, typename EvaluateMatrix,
+            typename EvaluateRhs>
   void
-  assemble_scalar_system(const dealii::DoFHandler<dim>       &dofs,
-                         const dealii::Mapping<dim>          &mapping,
+  assemble_scalar_system(const dealii::DoFHandler<dim, spacedim> &dofs,
+                         const dealii::Mapping<dim, spacedim> &mapping,
                          const dealii::Quadrature<dim>        &quadrature,
                          const dealii::AffineConstraints<double> &constraints,
                          const ScalarFormLayout             &bilinear,
@@ -40,15 +41,16 @@ namespace py_dealii::assembly
       throw std::invalid_argument("Expected closed constraints and a full-size matrix");
     if (bilinear.rank != 2 || linear.rank != 1)
       throw std::invalid_argument("A system requires one bilinear and one linear form");
-    detail::validate<dim>(bilinear);
-    detail::validate<dim>(linear);
+    detail::validate<spacedim>(bilinear);
+    detail::validate<spacedim>(linear);
 
     const auto &element = dofs.get_fe();
-    dealii::FEValues<dim> values(mapping,
-                                element,
-                                quadrature,
-                                scalar_update_flags(bilinear) |
-                                  scalar_update_flags(linear) | coefficient_flags);
+    dealii::FEValues<dim, spacedim> values(mapping,
+                                          element,
+                                          quadrature,
+                                          scalar_update_flags(bilinear) |
+                                            scalar_update_flags(linear) |
+                                            coefficient_flags);
     std::vector<dealii::types::global_dof_index> indices(element.n_dofs_per_cell());
     ScalarCellTensor                            local_matrix, local_rhs;
     matrix = 0;

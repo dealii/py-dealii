@@ -132,9 +132,9 @@ The example checks equilibrium and finite-difference variations at quadrature po
 The [dimension context API](dimensions-contract.md) accepts all six pairs
 and dispatches the existing `(2, 2)` runtime. Numerical calls in the other
 pairs report that the operation is unavailable. The module shorthand and
-`Dimensions(2)` use the same implementations. D2 parameterizes native
-registration. D4–D7 add pairs incrementally and D8 records installed
-evidence. The two `(2, 2)` cell families share a context. UFL facet forms are
+`Dimensions(2)` use the same `(2, 2)` native registrations. The native registry
+has one compiled specialization. D4–D7 add pairs incrementally and D8 records
+installed evidence. The two `(2, 2)` cell families share a context. UFL facet forms are
 deferred for all rows.
 
 | Pair and reference cell | Grid and DoF layout | Field spaces | Public FEValues and facets | Standalone UFL and JIT for H¹ cell forms |
@@ -143,7 +143,7 @@ deferred for all rows.
 | `(1, 2)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | Scalar values and ambient gradient slots tested |
 | `(1, 3)` interval | D7 planned | D7 scalar and ambient vector planned | D7 checks endpoints | Scalar and singleton-vector values and ambient gradient slots tested |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Scalar and one- or two-component Q1/Q2 tested | Adaptive step-6 and T5 planned | Tested |
-| `(2, 2)` triangle | Geometry and explicit DoF layouts tested | Native P1/P2 tested, UFL spaces planned in T4 | T5 planned | P1/P2 physical slots tested |
+| `(2, 2)` triangle | Geometry and explicit DoF layouts tested | Scalar Lagrange P1/P2 tested through the UFL runtime | T5 planned | P1/P2 physical slots tested |
 | `(2, 3)` quadrilateral | D6 planned | D6 scalar, ambient vector and explicit component count planned | D6 checks surface geometry and normals | Scalar values and ambient gradient slots tested for quadrilaterals and triangles |
 | `(3, 3)` hexahedron | D5 planned | D5 scalar and three-component vector planned | D5 checks face geometry | Tested with compiler only |
 
@@ -153,7 +153,7 @@ deferred for all rows.
 | `(1, 2)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
 | `(1, 3)` interval | D7 scalar planned | Deferred | Deferred | Deferred |
 | `(2, 2)` quadrilateral | Tested through the module and context APIs | Tested for scalar and one- or two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
-| `(2, 2)` triangle | T4 and T5 scalar planned | MatrixFree in T7 follow-up, FEValues action deferred | Deferred | T6 follow-up |
+| `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues action and MatrixFree deferred | Deferred | T6 follow-up |
 | `(2, 3)` quadrilateral | D6 scalar planned | Deferred | Deferred | Deferred |
 | `(3, 3)` hexahedron | D5 scalar planned | Deferred | Deferred | Deferred |
 

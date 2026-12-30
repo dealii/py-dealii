@@ -105,9 +105,9 @@ linked issues for current status and dependency changes.
 | [VIS](https://github.com/dealii/py-dealii/issues/33) | Notebook image visualization dependencies and PyVista smoke check | |
 
 Feature owners wire their own entries in `runtime/CMakeLists.txt`,
-`runtime/cpp/discretization/native_bindings.cc` and `dealii/__init__.py`.
+`runtime/cpp/pairs/pair_2_2.cc` and `dealii/__init__.py`.
 Coordinate those edits in M6 before rebasing. P12 and P18 share the mesh
 wrapper and `model/objects.py`. P15, P16 and P23 share
-`runtime/cpp/kernel/assembly_bindings.cc` and the Python assembly or solve
+`runtime/cpp/kernel/assembly_bindings.templates.h` and the Python assembly or solve
 adapters. REF and P21b coordinate the oracle build in runtime CI. VIS owns the
 initial image plotting setup and P21b adds adaptive notebook execution.

@@ -66,6 +66,9 @@ def test_legacy_explicit_and_convenient_square_solve(tmp_path, context_api):
 def test_shared_grid_lifetime_and_pair_errors():
     pytest.importorskip("dealii._native")
     first, second = d.Dimensions(2), d.Dimensions(2, 2)
+    from dealii.dimensions import _native_backend
+
+    assert _native_backend((2, 2)).FE_Q is first.FE_Q is second.FE_Q is d.FE_Q
     tria = first.Triangulation()
     second.GridGenerator.subdivided_hyper_rectangle(tria, [1, 1], (0., 0.), (1., 1.))
     space = second.FunctionSpace(tria, "Q", 1)
@@ -83,9 +86,17 @@ def test_shared_grid_lifetime_and_pair_errors():
     d.GridGenerator.subdivided_hyper_rectangle(other, [1, 1], (0., 0.), (1., 1.))
     with pytest.raises(ValueError, match="different triangulation"):
         second.FunctionSpace(other, space.finite_element, space.dof_handler)
+    bc = d.DirichletBC(space, 2.0, "on_boundary")
+    constraints = second.prepare_constraints(space, [bc])
+    assert (constraints.dim, constraints.spacedim) == (2, 2)
+    with pytest.raises(ValueError, match=r"apply_constraints expects dimensions \(3, 3\), got \(2, 2\)"):
+        d.Dimensions(3).apply_constraints(constraints, [0.0] * space.n_dofs)
+    np.testing.assert_array_equal(constraints.distribute([0.] * space.n_dofs), 2.)
     tria.refine_global(1)
     with pytest.raises(ValueError, match="stale after a triangulation change"):
         u.snapshot()
+    with pytest.raises(ValueError, match="mesh changed after distribution"):
+        constraints.distribute([0.] * 4)
 
 
 def test_context_exposes_registered_simplex_grid_and_element():

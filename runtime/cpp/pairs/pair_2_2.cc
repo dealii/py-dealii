@@ -1,0 +1,28 @@
+#include "discretization/dof_cell_bindings.h"
+#include "discretization/dof_support_points.h"
+#include "discretization/grid_out.h"
+#include "discretization/native_bindings.templates.h"
+#include "discretization/triangulation_cell_bindings.h"
+#include "kernel/assembly_bindings.h"
+
+namespace py_dealii
+{
+  void
+  register_pair_2_2(nb::module_ &module)
+  {
+    auto [triangulation, handler] = register_discretization<2, 2>(module);
+    triangulation
+      .def("has_affine_cells", &Mesh::has_affine_cells)
+      .def("hyper_cube", &Mesh::hyper_cube,
+           nb::arg("left") = 0.0, nb::arg("right") = 1.0, nb::kw_only(),
+           nb::arg("colorize") = false)
+      .def("hyper_shell", &Mesh::hyper_shell,
+           nb::arg("center"), nb::arg("inner_radius"), nb::arg("outer_radius"),
+           nb::arg("n_cells") = 0, nb::kw_only(), nb::arg("colorize") = false);
+    register_triangulation_cells(module, triangulation);
+    register_dof_cells(module, handler);
+    register_dof_support_points(module);
+    register_assembly_2_2(module);
+    register_grid_out(module);
+  }
+} // namespace py_dealii

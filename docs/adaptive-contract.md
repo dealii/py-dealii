@@ -323,9 +323,9 @@ native lifetime constraints.
 ## Extension registration
 
 Keep one `NB_MODULE(_native, module)` in
-[`native_bindings.cc`](../runtime/cpp/discretization/native_bindings.cc).
+[`pairs/module.cc`](../runtime/cpp/pairs/module.cc).
 Use small feature-owned registration functions following the existing
-`register_assembly(module)` pattern. A translation unit extending an existing
+`register_assembly_2_2(module)` pattern. A translation unit extending an existing
 class can accept the registered `nb::class_` handle. Register prerequisite
 types before extensions and list new sources in
 [`runtime/CMakeLists.txt`](../runtime/CMakeLists.txt). Each feature registers
