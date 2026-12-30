@@ -199,10 +199,12 @@ def test_mapping_resolution_and_invalid_access(monkeypatch):
             read()
 
 
-def test_reinit_checks_mesh_element_and_layout_identity():
+@pytest.mark.parametrize("rule", [d.QGauss(2), d.Quadrature(
+    [[0.8, 0.1], [0.2, 0.7], [0.5, 0.3], [0.1, 0.1]], [0.2, 0.3, 0.4, 0.1])],
+    ids=["gauss", "custom"])
+def test_reinit_checks_mesh_element_and_layout_identity(rule):
     space = make_space("affine", 1)
     tria, element, handler = space.triangulation, space.finite_element, space.dof_handler
-    rule = d.QGauss(2)
     fe = d.FEValues(space, rule)
     explicit = d.FEValues(d.MappingQ1(), element, rule)
     foreign = make_space("affine", 1)

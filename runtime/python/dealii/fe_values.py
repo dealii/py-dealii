@@ -2,10 +2,11 @@
 
 from numbers import Integral
 
-from .assembly import QGauss, _resolve_mapping
+from .assembly import _resolve_mapping
 from .dimensions import _check_dimensions
 from .model import FunctionSpace
 from .model.objects import _native
+from .quadrature import _native_quadrature
 
 
 _UPDATE_FLAGS = (
@@ -17,9 +18,10 @@ _UPDATE_FLAGS = (
 def FEValues(space_or_mapping, element_or_rule=None, quadrature=None, *, mapping=None, flags=None):
     """Create a cell evaluator from (space, rule) or (mapping, element, rule).
 
-    Call reinit(cell) before reading data. Array results are independent,
-    read-only snapshots, with quadrature first and derivatives in physical
-    coordinates. Vector shapes place the component axis after the local DoF.
+    Call reinit(cell) to resolve the rule on the cell before reading data.
+    Array results are independent read-only snapshots, with quadrature first
+    and derivatives in physical coordinates. Vector shapes place the
+    component axis after the local DoF.
     Use evaluate(expression) to sample a real scalar UFL coordinate expression
     in quadrature order with update_quadrature_points enabled.
     """
@@ -40,7 +42,8 @@ def FESubfaceValues(space_or_mapping, element_or_rule=None, quadrature=None, *, 
     """Create a subface evaluator from (space, rule) or (mapping, element, rule).
 
     Call reinit(coarse_cell, face_no, subface_no) on an active cell bordering
-    a refined neighbor. Normals point out of the coarse cell.
+    a refined neighbor. The rule uses reference face coordinates. Normals
+    point out of the coarse cell.
     """
     return _evaluator("FESubfaceValues", space_or_mapping, element_or_rule, quadrature, mapping, flags)
 
@@ -69,8 +72,7 @@ def _evaluator(name, space_or_mapping, element_or_rule, quadrature, mapping, fla
         if not isinstance(element, native.FiniteElement):
             raise TypeError("Expected a dealii finite element")
 
-    if not isinstance(quadrature, QGauss):
-        raise TypeError(f"{name} expects a QGauss quadrature rule")
+    rule = _native_quadrature(quadrature)
     if flags is None:
         flags = (native._fe_values_default_flags if name == "FEValues"
                  else native._fe_face_values_default_flags)
@@ -78,7 +80,7 @@ def _evaluator(name, space_or_mapping, element_or_rule, quadrature, mapping, fla
         raise TypeError(f"{name} flags must be an integer combination of update flags")
     if not 0 <= flags <= 0xFFFFFFFF:
         raise ValueError(f"unsupported {name} update flags")
-    return getattr(native, f"_{name}")(mapping, element, quadrature.n, int(flags), layout, vector)
+    return getattr(native, f"_{name}")(mapping, element, rule, int(flags), layout, vector)
 
 
 def __getattr__(name):
