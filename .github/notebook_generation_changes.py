@@ -40,16 +40,22 @@ IMAGE_INPUTS = {
 }
 
 
-def affects_notebook_image_inputs(paths, repository=REPOSITORY, *, revisions=None):
-    return bool(IMAGE_INPUTS.intersection(paths)) or uses_catalog_examples(paths, repository, revisions)
+def affects_notebook_image_inputs(paths, repository=REPOSITORY, *, revisions=None, changed_examples=None):
+    if IMAGE_INPUTS.intersection(paths):
+        return True
+    if changed_examples is None:
+        changed_examples = catalog_example_changes(paths, repository, revisions)
+    return bool(changed_examples)
 
 
-def affects_notebook_generation(paths, repository=REPOSITORY, *, revisions=None):
+def affects_notebook_generation(paths, repository=REPOSITORY, *, revisions=None, changed_examples=None):
     if TOOL_FILES.intersection(paths) or any(
         path.startswith("scripts/tests/fixtures/notebook_execution/") for path in paths
     ):
         return True
-    return uses_catalog_examples(paths, repository, revisions)
+    if changed_examples is None:
+        changed_examples = catalog_example_changes(paths, repository, revisions)
+    return bool(changed_examples)
 
 
 def example_inputs(entry):
@@ -58,14 +64,14 @@ def example_inputs(entry):
             *(item["path"] for item in entry["inputs"])}
 
 
-def uses_catalog_examples(paths, repository, revisions=None):
-    examples = {path for path in paths if path.startswith("examples/")}
-    if not examples:
-        return False
+def catalog_example_changes(paths, repository=REPOSITORY, revisions=None):
+    paths = set(paths) - {""}
+    if not paths:
+        return set()
     if revisions is None:
         entries = read_effective_catalog(repository)["entries"]
     else:
         entries = (record["metadata"] for revision in revisions if revision is not None
                    for record in revision["entries"].values())
-    return any(examples & example_inputs(entry) for entry in entries
-               if entry.get("status") in {"implemented", "published"})
+    return set().union(*(paths & example_inputs(entry) for entry in entries
+                         if entry.get("status") in {"implemented", "published"}))
