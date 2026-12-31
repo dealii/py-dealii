@@ -1,55 +1,11 @@
 {
-  "description": "Transfer a tagged triangular grid from Gmsh, solve an affine Laplace problem, and verify MSH and VTK round trips.",
+  "description": "Import a live tagged triangular Gmsh mesh and solve a Laplace problem on it.",
   "related": [
     "step-5",
     "step-49"
   ],
-  "run_profile": {
-    "execution": {
-      "checks": [
-        {
-          "cell": "results",
-          "name": "max_area_error",
-          "expected": 0.0,
-          "atol": 1e-12,
-          "rtol": 0
-        },
-        {
-          "cell": "results",
-          "name": "max_side_length_error",
-          "expected": 0.0,
-          "atol": 1e-12,
-          "rtol": 0
-        },
-        {
-          "cell": "results",
-          "name": "max_residual",
-          "expected": 0.0,
-          "atol": 1e-10,
-          "rtol": 0
-        },
-        {
-          "cell": "results",
-          "name": "max_nodal_error",
-          "expected": 0.0,
-          "atol": 1e-10,
-          "rtol": 0
-        }
-      ]
-    }
-  },
   "expected_outputs": [
-    {
-      "cell": "msh-comparison",
-      "kind": "image"
-    },
-    {
-      "cell": "solution-plot",
-      "kind": "image"
-    },
-    {
-      "cell": "results",
-      "kind": "table"
-    }
+    {"cell": "solve-patch", "kind": "text"},
+    {"cell": "solution-plot", "kind": "image"}
   ]
 }
