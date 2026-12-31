@@ -37,7 +37,10 @@ test('pins the complete tutorial and Gallery inventories and reading links', () 
   assert.deepEqual(find('step-1').prerequisites, [])
   assert.equal(find('step-1').python, 'examples/step1/step1.py')
   assert.equal(find('step-1').page, null)
-  assert.equal(find('step-1').run_profile.execution.checks.length, 12)
+  assert.equal(find('step-1').run_profile.execution?.checks, undefined)
+  assert.deepEqual(find('step-1').expected_outputs,
+    ['square', 'initial-annulus', 'final-annulus'].map((cell) => ({ cell, kind: 'image' })))
+  assert.equal(find('step-2').run_profile.execution?.checks, undefined)
   const step5 = find('step-5')
   assert.equal(step5.python, 'examples/step5/step5.py')
   assert.deepEqual(step5.inputs.map(({ target }) => target), [

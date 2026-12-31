@@ -1,13 +1,14 @@
-"""Compare the runnable Python step-1 chapter against the native trace."""
+"""Compare the actual Step-1 lesson with the native mesh trace."""
 
+from contextlib import chdir
 import importlib.util
-import os
 from pathlib import Path
 import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -28,66 +29,87 @@ def boundary_radii(tria, center):
     return sorted(radii)
 
 
-def check(reference):
+def run_lesson(*, omit_first_mark=False):
+    import matplotlib.pyplot as plt
+
     import dealii as d
 
-    trace = iter(subprocess.check_output([reference], text=True).splitlines())
-    square_cells = int(next(trace))
-    os.environ["MPLBACKEND"] = "Agg"
-    with tempfile.TemporaryDirectory() as work:
-        previous = Path.cwd()
-        try:
-            os.chdir(work)
-            tutorial = runpy.run_path(str(TUTORIAL), run_name="__main__")
+    case = unittest.TestCase()
+    refine = d.Triangulation.execute_coarsening_and_refinement
+    center = np.array([1.0, 0.0])
+    checkpoints = []
+
+    def observe_refinement(mesh):
+        first = not checkpoints
+        if first and omit_first_mark:
+            next(cell for cell in mesh.active_cells() if cell.refine_flag).clear_refine_flag()
+        marks = {cell.id for cell in mesh.active_cells() if cell.refine_flag}
+        checkpoints.append((mesh.n_active_cells(), boundary_radii(mesh, center), marks))
+        if first:
+            iterator = iter(mesh.active_cells())
+            cell = next(iterator)
+            retained = cell.vertices
+            expected = retained.copy()
+            edited = cell.vertices
+            edited[0] = (1e6, 1e6)
+            np.testing.assert_array_equal(cell.vertices, expected)
+        refine(mesh)
+        if first:
+            with case.assertRaisesRegex(ValueError, "stale after a triangulation change"):
+                _ = cell.vertices
+            with case.assertRaisesRegex(ValueError, "stale after a triangulation change"):
+                next(iterator)
+            np.testing.assert_array_equal(retained, expected)
+
+    try:
+        with tempfile.TemporaryDirectory() as work, chdir(work):
+            with patch.object(d.Triangulation, "execute_coarsening_and_refinement", observe_refinement):
+                lesson = runpy.run_path(str(TUTORIAL), run_name="__main__")
             for filename in ("grid-1.svg", "grid-2.svg"):
                 grid = ET.parse(filename).getroot()
                 assert grid.tag == "{http://www.w3.org/2000/svg}svg"
                 assert len(grid) > 0
-        finally:
-            os.chdir(previous)
-    assert tutorial["square_cells"] == square_cells == 256
+            figures = [plt.figure(number) for number in plt.get_fignums()]
+            assert len(figures) == 3
+            for figure in figures:
+                assert len(figure.axes[0].collections) > 0
+                figure.canvas.draw()
+    finally:
+        plt.close("all")
 
-    center = tutorial["center"]
-    inner, outer = tutorial["inner_radius"], tutorial["outer_radius"]
-    tria = d.Triangulation()
-    d.GridGenerator.hyper_shell(tria, center, inner, outer, 10)
-    coarse_iterator = iter(tria.active_cells())
-    coarse_cell = next(coarse_iterator)
-    retained = coarse_cell.vertices
-    original_vertices = np.array(retained, copy=True)
-    edited = coarse_cell.vertices
-    edited[0] = (1e6, 1e6)
-    np.testing.assert_array_equal(coarse_cell.vertices, original_vertices)
+    annulus = lesson["annulus"]
+    checkpoints.append((annulus.n_active_cells(), boundary_radii(annulus, center), None))
+    return lesson["square"].n_active_cells(), checkpoints
 
-    case = unittest.TestCase()
-    counts = []
-    marked = 0
+
+def check_trace(lines, square_cells, checkpoints):
+    trace = iter(lines)
+    assert square_cells == int(next(trace)) == 256
+    assert len(checkpoints) == 6
     max_deviation = 0.0
-    for cycle in range(6):
-        active = int(next(trace))
-        assert tria.n_active_cells() == active
-        counts.append((cycle, marked, active))
-        radii = boundary_radii(tria, center)
+
+    for cycle, (active, radii, marks) in enumerate(checkpoints):
+        assert active == int(next(trace)), f"cycle {cycle}: active-cell count differs"
         reference_radii = sorted(map(float, next(trace).split()))
-        expected = [inner] * (20 * 2**cycle) + [outer] * (20 if cycle == 0 else 40)
+        expected = [0.5] * (20 * 2**cycle) + [1.0] * (20 if cycle == 0 else 40)
         np.testing.assert_allclose(radii, reference_radii, atol=RADIUS_ATOL, rtol=0)
         np.testing.assert_allclose(radii, expected, atol=RADIUS_ATOL, rtol=0)
         max_deviation = max(max_deviation, np.max(np.abs(np.asarray(radii) - expected)))
-        if cycle == 5:
-            break
-        marked = tutorial["mark_inner_cells"](tria, center, inner)
-        marked_ids = {cell.id for cell in tria.active_cells() if cell.refine_flag}
-        assert marked == len(marked_ids)
-        assert marked_ids == set(next(trace).split())
-        tria.execute_coarsening_and_refinement()
-        if cycle == 0:
-            with case.assertRaisesRegex(ValueError, "stale after a triangulation change"):
-                _ = coarse_cell.vertices
-            with case.assertRaisesRegex(ValueError, "stale after a triangulation change"):
-                next(coarse_iterator)
-            np.testing.assert_array_equal(retained, original_vertices)
-    assert tutorial["pass_counts"] == counts
-    print(f"Native and Python marks/counts agree for all five passes. "
+        if marks is not None:
+            assert marks == set(next(trace).split()), f"cycle {cycle}: marked cell IDs differ"
+
+    assert next(trace, None) is None
+    return max_deviation
+
+
+def check(reference):
+    trace = subprocess.check_output([reference], text=True).splitlines()
+    max_deviation = check_trace(trace, *run_lesson())
+    # A missing refinement mark still produces three figures, but the
+    # independent native trace must reject the different numerical trajectory.
+    with unittest.TestCase().assertRaisesRegex(AssertionError, "marked cell IDs differ"):
+        check_trace(trace, *run_lesson(omit_first_mark=True))
+    print("Native and Python marks/counts agree for all five passes. "
           f"Maximum boundary radius deviation: {max_deviation:.3g}.")
 
 
@@ -96,4 +118,7 @@ if __name__ == "__main__":
     if importlib.util.find_spec("dealii") is None:
         print("The step-1 Python comparison requires an installed py-dealii runtime.")
         sys.exit(77)
+    import matplotlib
+
+    matplotlib.use("Agg")
     check(sys.argv[1])
