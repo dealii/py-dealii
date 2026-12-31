@@ -169,3 +169,19 @@ def test_both_q1_interface_traces_reject_averaging(pv, tmp_path):
             grid.point_data[field][grid.points[:, 0] == 0.0] = 0.0
             with pytest.raises(AssertionError, match=f"cell-local {field}"):
                 check_interface_traces(grid, pv)
+
+
+def test_native_heat_flux_tutorial_exports_solved_fields(tmp_path, monkeypatch, pv):
+    source = SOURCE.parents[2] / "native/derived-field-export/derived_field_export.py"
+    monkeypatch.chdir(tmp_path)
+    plt = pytest.importorskip("matplotlib.pyplot")
+    chapter = runpy.run_path(str(source))
+    try:
+        vtu = pv.read(tmp_path / "fields.vtu")
+        check_pair(chapter["grid"], vtu)
+        samples = analytic_samples(vtu)
+        check_arrays(vtu, {name: samples[name] for name in ("solution", "gradient", "flux")})
+        assert vtu.n_cells == 4
+        assert (tmp_path / "derived-field-export.png").stat().st_size > 0
+    finally:
+        plt.close(chapter["figure"])
