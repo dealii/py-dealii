@@ -8,6 +8,10 @@ on:
         required: false
         type: string
         default: ''
+      full_reference:
+        description: Compare all adaptive solves and retain reference traces
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -28,7 +32,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: runtime-${{ github.ref }}
+  group: runtime-${{ inputs.full_reference && github.run_id || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -54,12 +58,17 @@ jobs:
       - name: Build and install both checkout wheels offline and run the test suites
         env:
           BASE_IMAGE: ${{ steps.dependencies.outputs.image }}
+          FULL_REFERENCE: ${{ inputs.full_reference }}
           AFFECTED_RUNTIME_PLAN: ${{ inputs.affected_runtime_plan }}
         run: |
           CANDIDATE_TREE=$(git rev-parse 'HEAD^{tree}')
           export CANDIDATE_TREE
+          output=$(mktemp -d)
+          chmod 0733 "$output"
+          echo "VERIFICATION_OUTPUT=$output" >> "$GITHUB_ENV"
           docker run --rm -i --pull never --network none --entrypoint bash \
-            -e AFFECTED_RUNTIME_PLAN -e CANDIDATE_TREE -e BASE_IMAGE \
+            -e AFFECTED_RUNTIME_PLAN -e CANDIDATE_TREE -e BASE_IMAGE -e FULL_REFERENCE \
+            -v "$output:/verification" \
             -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
           workspace=$(mktemp -d)
@@ -81,13 +90,27 @@ jobs:
           time uv build --wheel --no-build-isolation --out-dir wheels ./runtime
           time uv pip install --strict wheels/*.whl
 
+          pytest_report=()
+          if [[ "$FULL_REFERENCE" == true ]]; then
+            pytest_report=(--junitxml=/verification/runtime-pytest.xml)
+            printf '%s\n' "$BASE_IMAGE" > /verification/dependency-image.txt
+            uname -m > /verification/architecture.txt
+            python -VV > /verification/python.txt
+            c++ --version > /verification/cxx.txt
+            uv pip freeze > /verification/python-packages.txt
+          fi
+
           # Preserve the full suite's exit status even when a trial needs to
           # measure whether the proposed subset missed a required failure.
           set +e
           (
             set -e
-            PY_DEALII_REQUIRE_PYVISTA=1 PY_DEALII_REQUIRE_GMSH=1 \
-              python -m pytest -q tests examples/hyperelastic/test_acceptance.py
+            export PY_DEALII_REQUIRE_PYVISTA=1 PY_DEALII_REQUIRE_GMSH=1
+            targets=(tests examples/hyperelastic/test_acceptance.py)
+            if [[ "$FULL_REFERENCE" == true ]]; then
+              python scripts/full_pytest_inventory.py /verification/runtime-inventory.json "${targets[@]}"
+            fi
+            python -m pytest -q "${pytest_report[@]}" "${targets[@]}"
 
             python examples/hyperelastic/hyperelastic.py --cells 4 --degree 2 \
               --cache-dir build/hyperelastic-cache
@@ -121,6 +144,13 @@ jobs:
               cmake --build build/reference
               ctest --test-dir build/reference --output-on-failure --no-tests=error
             fi
+            if [[ "$FULL_REFERENCE" == true ]]; then
+              python tests/integration/step6_acceptance.py \
+                --oracle build/reference/step6_reference --full --output-dir /verification/step6
+              rm -rf /verification/step6/kernels
+              python tests/reference/step7/python_reference.py --full --json /verification/step7.json
+              python tests/reference/step7/compare.py --full /verification/step7.json
+            fi
 
             if [[ -f runtime/cpp/discretization/binding_probe.cc ]]; then
               for binding in pybind11 nanobind; do
@@ -148,3 +178,10 @@ jobs:
           fi
           exit "$full_status"
           CONTAINER
+      - name: Save runtime verification and native comparison traces
+        if: always() && inputs.full_reference
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: full-runtime-${{ github.run_attempt }}
+          path: ${{ env.VERIFICATION_OUTPUT }}
+          if-no-files-found: warn

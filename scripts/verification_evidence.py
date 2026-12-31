@@ -254,13 +254,13 @@ def case_record(context, spec, outcome, reason, attempted=False, duration=None):
     }
 
 
-def ingest_junit(context, reports):
+def ingest_junit(context, reports, *, identify=junit_id):
     planned = indexed(context["cases"], lambda case: case["id"], "inventory case")
     if context["run"]["scope"]["kind"] == "complete" and not planned:
         raise ValueError("a complete run requires a nonempty case inventory")
     if any(type(case.get("selected", True)) is not bool for case in planned.values()):
         raise ValueError("inventory selection must be boolean")
-    observed = indexed((test for path in reports for test in read_junit(path)), junit_id, "JUnit case")
+    observed = indexed((test for path in reports for test in read_junit(path)), identify, "JUnit case")
     unexpected = set(observed) - set(planned)
     if unexpected:
         raise ValueError(f"JUnit reported {len(unexpected)} case(s) outside the inventory")
