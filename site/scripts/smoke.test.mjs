@@ -123,6 +123,18 @@ test('worked links lead to the relevant tutorial and related exports keep their 
     && attributes(node).href === `${base}tutorials/step-3/#export-and-view-the-solution`))
 })
 
+test('compiler guide links to the executed standalone kernel tutorial', () => {
+  const guide = page('tutorials/compiler/index.html')
+  const tutorial = 'native-tutorials/standalone-compiler/'
+  const chapter = page(`${tutorial}index.html`)
+  const anchor = 'generate-and-evaluate-the-kernel'
+  assert.ok(guide.some((node) => attributes(node).href === `${base}${tutorial}#${anchor}`))
+  assert.ok(chapter.some((node) => attributes(node).id === anchor))
+  assert.ok(chapter.some((node) => attributes(node).href === `${base}tutorials/compiler/`))
+  assert.ok(chapter.some((node) => node.tagName === 'pre' && textOf(node).includes('Pointwise residual: (6.0, 4.0, -1.0)')))
+  assert.ok(chapter.some((node) => attributes(node).href === `${base}downloads/native/standalone-compiler/bundle.zip`))
+})
+
 test('the hyperelastic guide preserves its route, links and verified fields', () => {
   const chapter = page('tutorials/hyperelastic/index.html')
   const guides = page('guides/index.html')

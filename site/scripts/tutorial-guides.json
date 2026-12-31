@@ -36,7 +36,9 @@
       "route": "tutorials/compiler",
       "title": "Compiler and JIT",
       "status": "static",
-      "related": []
+      "related": [
+        "native/standalone-compiler#generate-and-evaluate-the-kernel"
+      ]
     },
     {
       "source": "docs/tutorials/dimensions.md",

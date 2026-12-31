@@ -1,0 +1,13 @@
+{
+  "description": "Lower a UFL reaction–diffusion residual, generate a standalone C++ header, and evaluate one point with JIT.",
+  "inputs": [
+    {
+      "path": "examples/compiler/reaction_diffusion.py",
+      "target": "reaction_diffusion.py",
+      "attribution": "py-dealii standalone compiler example"
+    }
+  ],
+  "expected_outputs": [
+    {"cell": "kernel-result", "kind": "text"}
+  ]
+}
