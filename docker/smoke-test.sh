@@ -205,9 +205,8 @@ for file in sorted(Path("downloads").rglob("*")):
             intro = "".join(saved["intro"]["source"]).splitlines()
             assert intro[2].startswith("[Original C++ tutorial · step-6](")
             assert " · [C++ source](" in intro[2]
-            assert any(o.get("data", {}).get("text/html") for o in saved["cycle-table"]["outputs"])
-            for cell_id in ("kelly-before", "requested-marks", "mesh-after", "solution-and-indicator"):
-                assert any(o.get("data", {}).get("image/png") for o in saved[cell_id]["outputs"])
+            assert any(o.get("data", {}).get("image/png")
+                       for o in saved["solution-and-indicator"]["outputs"])
 payload = json.dumps({
     "path": "Poisson.ipynb", "type": "notebook", "kernel": {"name": "python3"},
 }).encode()

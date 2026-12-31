@@ -304,7 +304,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--oracle", type=Path, required=True)
     parser.add_argument("--example", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "examples/step6/step6.py")
+                        default=Path(__file__).resolve().parents[1] / "reference/step6/python_reference.py")
     parser.add_argument("--full", action="store_true", help="Compare all eight solves")
     parser.add_argument("--output-dir", type=Path, help="Retain native traces and comparison data")
     args = parser.parse_args()

@@ -14,7 +14,9 @@ import dealii as d
 
 pytest.importorskip("dealii._native")
 
-SOURCE = Path(__file__).resolve().parents[2] / "examples/step5"
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "examples/step5"
+REFERENCE = ROOT / "tests/reference/step5/python_reference.py"
 
 # deal.II v9.8.0 Step-5 uses MatrixTools::apply_boundary_values and the same
 # bilinear mapping, QGauss(2), and CG + SSOR stopping rule. The two field
@@ -30,18 +32,22 @@ NATIVE = (
 )
 
 
+def radial_solution(radius):
+    """Analytical solution on the ideal disk with continuous normal flux."""
+    return np.where(radius < 0.5, 3 / 16 + (0.25 - radius**2) / 80, (1 - radius**2) / 4)
+
+
 def test_step5_from_colocated_bundle(tmp_path, monkeypatch):
     pytest.importorskip("matplotlib")
     pv = (importlib.import_module("pyvista") if os.environ.get("PY_DEALII_REQUIRE_PYVISTA") == "1"
           else pytest.importorskip("pyvista"))
     monkeypatch.chdir(tmp_path)
-    for name in ("step5.py", "circle-grid.inp"):
-        shutil.copyfile(SOURCE / name, name)
+    shutil.copyfile(SOURCE / "circle-grid.inp", "circle-grid.inp")
     mesh = Path("circle-grid.inp")
     assert hashlib.sha256(mesh.read_bytes()).hexdigest() == (
         "bbb5025af07093a1c0ac7bdcca51f2c832879e9fdc8e576a19e085425bc8a9f8"
     )
-    tutorial = runpy.run_path("step5.py", run_name="__main__")
+    tutorial = runpy.run_path(str(REFERENCE), run_name="__main__")
     history = tutorial["history"]
     assert len(history) == len(NATIVE)
     np.testing.assert_array_equal(history[0]["histogram"], [8, 0, 8, 0, 4])
@@ -50,6 +56,15 @@ def test_step5_from_colocated_bundle(tmp_path, monkeypatch):
     coefficient = d.SpatialFunction.from_ufl(tutorial["k"])
     np.testing.assert_array_equal(coefficient.value_list([[0.49, 0], [0.5, 0], [0.51, 0]]),
                                   [20, 1, 1])
+
+    np.testing.assert_allclose(radial_solution(np.array([0.0, 0.5, 1.0])),
+                               [61 / 320, 3 / 16, 0])
+    # The reference solution on the straight-edged numerical domain approaches
+    # the ideal-disk profile as both the boundary and interface are resolved.
+    coarse, fine = history[0], history[-1]
+    coarse_gap = np.max(np.abs(coarse["values"] - radial_solution(coarse["radii"])))
+    fine_gap = np.max(np.abs(fine["values"] - radial_solution(fine["radii"])))
+    assert fine_gap < coarse_gap
 
     # Get the ordered cell-to-DoF map independently of DataOut. A VTK_QUAD
     # follows the perimeter rather than the tensor product order of FE_Q.
@@ -97,3 +112,17 @@ def test_step5_requires_the_colocated_mesh(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError, match=r"circle-grid\.inp"):
         runpy.run_path("step5.py", run_name="__main__")
     assert not list(tmp_path.glob("solution-*.vtu"))
+
+
+def test_published_step5_from_downloaded_inputs(tmp_path, monkeypatch):
+    plt = pytest.importorskip("matplotlib.pyplot")
+    monkeypatch.setattr(plt, "show", lambda: plt.close("all"))
+    monkeypatch.chdir(tmp_path)
+    for name in ("step5.py", "circle-grid.inp"):
+        shutil.copyfile(SOURCE / name, name)
+    lesson = runpy.run_path("step5.py", run_name="__main__")
+    assert lesson["mesh"].n_active_cells() == NATIVE[2][0]
+    assert lesson["V"].n_dofs == NATIVE[2][2]
+    points = d.DoFTools.map_dofs_to_support_points(lesson["V"].dof_handler)
+    index = np.argmin(np.linalg.norm(points, axis=1))
+    assert lesson["solution"].snapshot()[1][index] == pytest.approx(NATIVE[2][3], abs=1e-6)
