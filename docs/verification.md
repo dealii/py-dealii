@@ -269,3 +269,18 @@ The run summary links to the Actions jobs and their logs. Download
 evidence, and `full-runtime-<attempt>` for the runtime manifest, JUnit
 report, toolchain details and numerical traces. The workflow can upload
 test artifacts with read-only repository and package access.
+
+The installed-runtime job records command timings in `runtime-timing.jsonl`
+alongside the full-runtime report, or in the `runtime-timing-<attempt>`
+artifact for regular runs. Each record identifies the candidate tree, run and
+attempt, phase, duration and exit code. The phases distinguish setup, wheel and
+native build commands, and test execution. Builds shared by several tests are
+measured once. Test commands can still include JIT or other setup internal to
+the test process.
+
+When a pull request supplies an advisory selection plan,
+`focused-runtime.json` records the selectors, trial outcome, wall time
+for the entire focused invocation and full-suite exit code. This invocation
+can include native setup or a build if reusable outputs are absent. A skipped trial retains its reason and has
+no duration. Compare the focused duration with the full job's recorded phases
+on the same attempt. The focused result remains advisory.
