@@ -8,6 +8,9 @@ pinned environment, [start the project’s Jupyter image](../../README.md#start-
 The [original C++ step-4 tutorial](https://dealii.org/9.8.0/doxygen/deal.II/step_4.html)
 introduces the underlying Poisson assembly.
 
+For an example with boundary IDs from an external mesher, see the
+[tagged Gmsh mesh Guide](https://dealii.github.io/py-dealii/guides/gmsh/).
+
 ## Install the two distributions
 
 Use Python 3.11 or newer, a C++17 compiler compatible with the selected
