@@ -260,7 +260,9 @@ the preflight for the new commit before publishing. Failed, skipped,
 cancelled, pending and partial runs do not satisfy preflight. If the
 evidence artifacts expired, run the suite again before releasing. This suite
 requires the installed native bridge (including 1D and 3D), C++ JIT, Gmsh,
-PyVista and CTest. Local runs can report unavailable capabilities as skips.
+PyVista and CTest. Full verification also stages a pinned pandas wheel to
+exercise DataFrame conversion in the offline container. Local runs can report
+unavailable capabilities as skips.
 
 The run summary links to the Actions jobs and their logs. Download
 `full-verification-<attempt>` for the job outcomes and normalized runtime

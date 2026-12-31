@@ -55,6 +55,13 @@ jobs:
           base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/Dockerfile)
           bash .github/dependencies/pull-image.sh "$base_image" amd64
           echo "image=$base_image" >> "$GITHUB_OUTPUT"
+      - name: Stage the pinned pandas wheel for offline full verification
+        if: inputs.full_reference
+        run: |
+          python3 -m pip download --only-binary=:all: --no-deps --require-hashes \
+            --platform manylinux_2_28_x86_64 --python-version 3.12 \
+            --implementation cp --abi cp312 --dest "$RUNNER_TEMP/full-runtime-wheels" \
+            -r <(printf '%s\n' 'pandas==3.0.0 --hash=sha256:69780c98f286076dcafca38d8b8eee1676adf220199c0a39f0ecbf976b68151a')
       - name: Build and install both checkout wheels offline and run the test suites
         env:
           BASE_IMAGE: ${{ steps.dependencies.outputs.image }}
@@ -66,9 +73,13 @@ jobs:
           output=$(mktemp -d)
           chmod 0733 "$output"
           echo "VERIFICATION_OUTPUT=$output" >> "$GITHUB_ENV"
+          full_mount=()
+          if [[ "$FULL_REFERENCE" == true ]]; then
+            full_mount=(-v "$RUNNER_TEMP/full-runtime-wheels:/full-runtime-wheels:ro")
+          fi
           docker run --rm -i --pull never --network none --entrypoint bash \
             -e AFFECTED_RUNTIME_PLAN -e CANDIDATE_TREE -e BASE_IMAGE -e FULL_REFERENCE \
-            -v "$output:/verification" \
+            "${full_mount[@]}" -v "$output:/verification" \
             -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
           workspace=$(mktemp -d)
@@ -92,6 +103,8 @@ jobs:
 
           pytest_report=()
           if [[ "$FULL_REFERENCE" == true ]]; then
+            uv pip install --strict --no-deps /full-runtime-wheels/*.whl
+            python -c "import pandas; print('pandas', pandas.__version__)"
             pytest_report=(--junitxml=/verification/runtime-pytest.xml)
             printf '%s\n' "$BASE_IMAGE" > /verification/dependency-image.txt
             uname -m > /verification/architecture.txt
