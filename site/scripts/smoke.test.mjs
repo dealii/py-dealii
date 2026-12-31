@@ -160,6 +160,19 @@ test('the hyperelastic guide preserves its route, links and verified fields', ()
   }
 })
 
+test('hyperelastic guide links to the executed native stress export', () => {
+  const guide = page('tutorials/hyperelastic/index.html')
+  const route = 'native-tutorials/hyperelastic-stress/'
+  const native = page(`${route}index.html`)
+  const anchor = 'export-the-stress-fields'
+  assert.ok(guide.some((node) => attributes(node).href === `${base}${route}#${anchor}`))
+  assert.ok(native.some((node) => attributes(node).id === anchor))
+  assert.ok(native.some((node) => attributes(node).href === `${base}tutorials/hyperelastic/`))
+  const figure = native.find((node) => attributes(node)['data-notebook-cell'] === 'stress-figure')
+  assert.ok(figure && [...elements(figure)].some((node) => node.tagName === 'img' && attributes(node).alt))
+  assert.ok(native.some((node) => attributes(node).href === `${base}downloads/native/hyperelastic-stress/bundle.zip`))
+})
+
 test('Step 5 shows the computed solution from the imported grid', () => {
   const chapter = page('tutorials/step-5/index.html')
   const cell = chapter.find((entry) => attributes(entry)['data-notebook-cell'] === 'solution')

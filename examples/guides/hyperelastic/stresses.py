@@ -22,7 +22,7 @@ import dealii as d
 import numpy as np
 import pyvista as pv
 
-from hyperelastic import finite_strain_fields, problem
+from hyperelastic import finite_strain_fields, solve_equilibrium
 from postprocessing import tensor_components
 
 
@@ -32,23 +32,10 @@ output.mkdir(exist_ok=True)
 # %% [markdown] id="potential"
 # ## Potential and boundary conditions
 #
-# Here $x=X+u(X)$, $F=I+\nabla_X u$ and $J=\det F$ is the local ratio of
-# current area to reference area. Both the reference and current coordinates
-# are two-dimensional. With unit thickness the energy density $\psi$ is
-# per unit reference volume, and integration uses the reference area.
-# It uses $\mu=1.7$ and $\lambda=2.4$.
-#
-# $$
-# \psi=\frac{\mu}{2}(F:F-2)-\mu\log J+\frac{\lambda}{2}(\log J)^2,\qquad
-# P=\mu F+(\lambda\log J-\mu)F^{-T},\qquad
-# \sigma=\frac{PF^T}{J}.
-# $$
-#
-# The first Piola–Kirchhoff stress $P$ maps a reference normal to a spatial
-# traction per unit reference area. It can be nonsymmetric. The Cauchy
-# stress $\sigma$ is spatial and measures traction per unit current area.
-# The left edge is fixed, the right edge moves by $(0.05,0)$ and the
-# remaining edges have natural boundary conditions.
+# The input is a solved, intrinsic 2D displacement. The first
+# Piola–Kirchhoff stress $P$ gives spatial traction per unit reference area.
+# The Cauchy stress $\sigma=PF^T/J$ gives traction per unit current area,
+# where $F=I+\nabla_X u$ and $J=\det F$.
 #
 # DataOut computes $J$, $P$, $\sigma$ and $\psi$ from the intrinsic 2×2
 # tensor at each patch point. Each VTU or PyVista tensor is a single
@@ -68,11 +55,7 @@ output.mkdir(exist_ok=True)
 # need not reproduce their values between points.
 
 # %% id="accepted-state"
-u, _, residual, tangent, _, bcs = problem(cells=16, degree=2)
-report = d.solve(
-    residual == 0, u, bcs=bcs, J=tangent, quadrature=d.QGauss(6),
-    atol=1e-11, rtol=1e-10,
-)
+u, report = solve_equilibrium()
 out = d.DataOut(**finite_strain_fields(u))
 out.write_vtu(output / "hyperelastic.vtu")
 reference = out.to_pyvista()

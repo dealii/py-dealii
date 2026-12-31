@@ -14,6 +14,7 @@
   ],
   "landingLabel": "Hyperelasticity guide",
   "related": [
+    "native/hyperelastic-stress#export-the-stress-fields",
     "step-44"
   ],
   "legacy_source": "docs/tutorials/hyperelastic.md",
