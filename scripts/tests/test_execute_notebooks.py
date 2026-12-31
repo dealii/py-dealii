@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import jsonschema
 from nbclient import NotebookClient
@@ -21,6 +22,9 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures/notebook_execution"
 TOOLS = ("generate_notebooks.py", "notebook_execution.py", "notebook_kernel.py", "tutorial_catalog.py", "guide_catalog.py")
 sys.path.insert(0, str(REPOSITORY))
+from scripts.generate_notebooks import build_bundle, catalog_entries
+from scripts.guide_catalog import read_effective_catalog
+from scripts.notebook_reuse import stage
 from scripts.tutorial_catalog import read_catalog
 RENDERER = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW", "vtkOSOpenGLRenderWindow")
 ATOL = 1e-12
@@ -244,6 +248,76 @@ class ExecutionTests(unittest.TestCase):
         self.write_catalog()
         self.cli("--step", "1", "--execute", failure="cell report: numerical check mean_square got 4.25")
         self.assertFalse(self.output.exists())
+
+
+LINKED_SOURCE = '''# %% [markdown] id="intro"
+# # Example lesson
+#
+# ## Show the result
+# %% id="result"
+print(42)
+'''
+
+
+class GuideLinksTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.repository = self.root / "repository"
+        self.write("site/catalog/catalog.json", '{"schema_version": 1, "entries": []}')
+        self.native = self.write("examples/native/lesson/example.py", LINKED_SOURCE)
+        self.write("examples/guides/quick-solve/guide.py", LINKED_SOURCE)
+        self.configure("native/lesson#show-the-result")
+
+    def write(self, name, contents):
+        path = self.repository / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding="utf-8")
+        return path
+
+    def configure(self, target):
+        self.write("examples/guides/quick-solve/notebook.json",
+                   json.dumps({"order": 10, "related": [target]}))
+
+    def test_requires_existing_tutorial_and_stable_section(self):
+        catalog = read_effective_catalog(self.repository)
+        guide = next(entry for entry in catalog["entries"] if entry["collection"] == "guide")
+        target, = guide["related_links"]
+        self.assertTrue(target["worked"])
+        notebook = nbformat.reads(build_bundle(guide, self.repository)["guide.ipynb"].decode(),
+                                  as_version=4)
+        self.assertIn("## See it in a tutorial", notebook.cells[0].source)
+        self.assertIn("https://dealii.github.io/py-dealii/native-tutorials/lesson/#show-the-result",
+                      notebook.cells[0].source)
+
+        self.native.write_text(LINKED_SOURCE.replace("Show the result", "Display the result"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "missing section show-the-result"):
+            read_effective_catalog(self.repository)
+        self.configure("native/lesson#notebook-result")
+        read_effective_catalog(self.repository)
+        self.native.unlink()
+        with self.assertRaisesRegex(ValueError, "unknown related chapter native/lesson"):
+            read_effective_catalog(self.repository)
+
+    def test_link_change_rebinds_prose_without_executing_either_notebook(self):
+        seed = self.root / "seed"
+        original = catalog_entries(self.repository, {"published"})
+        stage(original, self.repository, seed, runtime_id="guide-link-test")
+
+        self.configure("native/lesson#notebook-result")
+        updated = catalog_entries(self.repository, {"published"})
+        rebuilt = self.root / "rebuilt"
+        with patch("scripts.notebook_reuse.execute_bundle", side_effect=AssertionError("unexpected execution")):
+            self.assertEqual(stage(updated, self.repository, rebuilt, seed=seed, runtime_id="guide-link-test"), [])
+        relative = Path("guide/quick-solve/guide.ipynb")
+        before = nbformat.read(seed / relative, as_version=4)
+        after = nbformat.read(rebuilt / relative, as_version=4)
+        self.assertIn("#notebook-result", after.cells[0].source)
+        self.assertEqual(before.cells[1].outputs, after.cells[1].outputs)
+        native = Path("native/lesson/example.ipynb")
+        self.assertEqual((seed / native).read_bytes(), (rebuilt / native).read_bytes())
+
 
 
 if __name__ == "__main__":

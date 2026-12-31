@@ -23,7 +23,7 @@
           "inputs": { "type": "array", "uniqueItems": true },
           "related": {
             "type": "array", "uniqueItems": true,
-            "items": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$" }
+            "items": { "type": "string", "pattern": "^(?:native/)?[A-Za-z0-9_][A-Za-z0-9_-]*(?:#[A-Za-z][A-Za-z0-9_.:-]*)?$" }
           },
           "landingLabel": { "type": "string", "minLength": 1 },
           "downloads": { "type": "array", "items": { "$ref": "#/definitions/path" }, "uniqueItems": true },

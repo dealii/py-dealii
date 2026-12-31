@@ -231,9 +231,16 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
         const guideImage = result.find((node) => node.tagName === 'img' && /Blue bar/.test(attrs(node).alt))
         assert.ok(guideImage)
         assert.match((await get(attrs(guideImage).src)).headers.get('content-type'), /^image\/png/)
-        assert.ok(guidePage.some((node) => attrs(node).href === `${prefix}tutorials/step-1/`))
+        const worked = `${prefix}tutorials/step-1/#notebook-measure`
+        assert.ok(guidePage.some((node) => attrs(node).href === worked))
+        assert.ok(guidePage.some((node) => node.tagName === 'h2' && attrs(node).id === 'see-it-in-a-tutorial'))
+        const tutorialPage = [...elements(parse(await (await get(`${prefix}tutorials/step-1/`)).text()))]
+        assert.ok(tutorialPage.some((node) => attrs(node).id === 'notebook-measure'))
         const guideDownloads = `${prefix}downloads/guide/measure-integral/`
         const guideZip = unzipSync(new Uint8Array(await (await get(guideDownloads + 'bundle.zip')).arrayBuffer()))
+        const guideNotebook = JSON.parse(new TextDecoder().decode(guideZip['measure.ipynb']))
+        assert.match(guideNotebook.cells[0].source,
+          /https:\/\/dealii.github.io\/py-dealii\/tutorials\/step-1\/#notebook-measure/)
         for (const name of ['measure.py', 'measure.ipynb', 'manifest.json', 'data/value.txt', 'helper.py', 'assets/reference.svg']) {
           const bytes = readFileSync(path.join(env.PY_DEALII_NOTEBOOKS, 'guide/measure-integral', name))
           assert.deepEqual(Buffer.from(guideZip[name]), bytes)
@@ -625,8 +632,8 @@ test('one committed percent script produces a checked chapter, downloads and the
   })
   for (const { route, bundle, name } of synthetic) {
     const html = readFileSync(path.join(localDist, route, 'index.html'), 'utf8')
-    assert.match(html, /verified value 42/)
-    assert.match(html, /id="notebook-answer"/)
+    assert.match(html, /id="notebook-curve"/)
+    assert.match(html, /alt="Figure from cell curve"/)
     const folder = path.join(localDist, 'downloads', bundle)
     const zip = unzipSync(readFileSync(path.join(folder, 'bundle.zip')))
     for (const member of [name + '.py', name + '.ipynb', 'manifest.json']) {

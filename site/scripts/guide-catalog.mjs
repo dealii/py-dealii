@@ -48,7 +48,8 @@ export function guidePages(numbered, guides) {
   for (const guide of guides) {
     const { id, title, route, source, description, related, status } = guide
     if (reserved.has(route)) throw new Error(`Guide route "${route}" conflicts with a catalog page`)
-    const links = guide.related_links?.map((link) => resolvedLink(link)) ?? related.map((name) => {
+    const worked = status === 'static' ? (guide.related_links ?? []).filter(({ worked }) => worked) : []
+    const links = guide.related_links?.filter(({ worked }) => !worked).map(resolvedLink) ?? related.map((name) => {
       const entry = chapters.get(name)
       if (!entry) throw new Error(`Guide ${id}: unknown related chapter ${name}`)
       const label = entry.collection === 'tutorial' ? `${name} · ${entry.title}` : entry.title
@@ -56,7 +57,10 @@ export function guidePages(numbered, guides) {
         : sitePath(`${collections[entry.collection]}/#reading-${entry.slug}`)
       return `[${escapeMarkdown(label)}](${url})`
     })
-    const after = links.length ? `## Related chapters\n\n${links.map((link) => `- ${link}`).join('\n')}` : ''
+    const sections = []
+    if (worked.length) sections.push('## See it in a tutorial', worked.map((link) => `- ${resolvedLink(link)}`).join('\n'))
+    if (links.length) sections.push('## Related chapters', links.map((link) => `- ${link}`).join('\n'))
+    const after = sections.join('\n\n')
     if (status === 'published') {
       const entry = { collection: 'guide', slug: id, python: source, assets: [], ...guide }
       pages.push({ slug: route, title, description, entry, after, legacySource: guide.legacy_source })
@@ -64,7 +68,15 @@ export function guidePages(numbered, guides) {
       pages.push({ slug: route, source, description, downloads: guide.downloads, after })
     }
   }
-  const body = guides.filter(({ status }) => status !== 'implemented').map(listItem).join('\n')
+  const visible = guides.filter(({ status }) => status !== 'implemented')
+  const core = visible.filter(({ order = 100 }) => order < 100)
+    .sort((left, right) => left.order - right.order)
+  const specialized = visible.filter(({ order = 100 }) => order >= 100)
+  const body = core.length
+    ? ['## Core tasks', core.map(listItem).join('\n'),
+        ...(specialized.length ? ['## Specialized recipes', specialized.map(listItem).join('\n')] : [])].join('\n\n')
+    : specialized.map(listItem).join('\n')
+
   return [{ slug: 'guides', title: 'Guides', description: 'Standalone Python examples and how-to guides.', body }, ...pages]
 }
 

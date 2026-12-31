@@ -83,6 +83,8 @@ def convert(entry, source):
                     raise ValueError(f"{name}:{line + 1}: first Markdown line must be a level-one title")
                 if entry["collection"] in {"tutorial", "gallery"}:
                     add_upstream_links(entry, markdown)
+                if entry["collection"] == "guide":
+                    add_worked_tutorial_links(entry, markdown)
             cells.append(nbformat.v4.new_markdown_cell("\n".join(markdown), id=cell_id))
         else:
             if index == 0:
@@ -131,6 +133,18 @@ def add_upstream_links(entry, markdown):
         markdown[1:1] = ["", " · ".join(links)]
         if len(markdown) > 3 and markdown[3]:
             markdown.insert(3, "")
+
+
+def add_worked_tutorial_links(entry, markdown):
+    links = []
+    for target in entry.get("related_links", []):
+        if not target["worked"]:
+            continue
+        label = re.sub(r"([\\\[\]<>`*_&])", r"\\\1", target["title"])
+        url = f"https://dealii.github.io/py-dealii/{target['route']}/#{target['section']}"
+        links.append(f"[{label}](<{url}>)")
+    if links:
+        markdown[1:1] = ["", "## See it in a tutorial", "", *(f"- {link}" for link in links), ""]
 
 
 def catalog_entries(repository, statuses):
