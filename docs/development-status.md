@@ -157,8 +157,10 @@ and cache separation across all six pairs. The
 [compiler tests](../tests/jit/test_dimensions.py) check physical slot widths and
 scalar and batch results, including compiler-only surface triangles. The
 [exterior facet compiler tests](../tests/jit/test_exterior_facets.py) exercise
-scalar triangle `ds` groups with caller-supplied geometry. Public runtime
-assembly of `ds` is unavailable across the six pairs. The
+scalar triangle `ds` groups with caller-supplied geometry. In serial `(2, 2)`,
+[global exterior assembly tests](../tests/integration/test_global_exterior_assembly.py)
+verify scalar quadrilateral and triangle forms with `ds`, including boundary IDs
+and Robin terms. The other dimension pairs reject global exterior assembly. The
 [local exterior tensor tests](../tests/integration/test_local_exterior_assembly.py)
 verify `LocalAssembler.face` on planar quadrilaterals, including grouped
 `dx` and `ds` forms. Public face evaluation and Dirichlet traces are reported

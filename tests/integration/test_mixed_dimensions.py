@@ -11,7 +11,6 @@ import pytest
 import ufl
 
 import dealii as d
-from dealii_ufl.forms import FormLoweringError
 
 
 pytest.importorskip("dealii._native")
@@ -102,8 +101,14 @@ def test_mixed_contexts_keep_layouts_and_kernels_separate(tmp_path):
             api.solve(system, foreign, backend="gmres")
         np.testing.assert_array_equal(foreign.snapshot()[1], 0.)
 
-        with pytest.raises(FormLoweringError, match="exterior facets require dispatch"):
-            api.assemble(ufl.TestFunction(space) * ufl.ds(domain=tria), cache_dir=tmp_path)
+        exterior_load = ufl.TestFunction(space) * ufl.ds(domain=tria)
+        if pair == (2, 2):
+            load = api.assemble(exterior_load, cache_dir=tmp_path)
+            assert load.shape == (space.n_dofs,)
+            assert np.sum(load) == pytest.approx(4., abs=TOL)
+        else:
+            with pytest.raises(NotImplementedError, match="does not support exterior integrals"):
+                api.assemble(exterior_load, cache_dir=tmp_path)
         if pair == (2, 3):
             rejected = tmp_path / "rejected"
             with pytest.raises(NotImplementedError, match=r"apply.*\(2, 3\)"):
