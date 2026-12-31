@@ -21,25 +21,63 @@ tria.refine_global(1)
 # Each mesh change requires a new function space. After the last solve,
 # keep that mesh so the field and the plotted edges refer to the same grid.
 
+# %% [markdown] id="transfer-explanation"
+# ### Transfer and warm-start on the refined mesh
+#
+# On the first transition, mark the mesh and prepare the transfer while
+# the old field is readable. After refinement, redistribute the same
+# element on its DoF handler. Recreate the boundary conditions for the
+# new space and interpolate with those constraints. This places values
+# on the new hanging nodes and restores the zero boundary values.
+#
+# The next CG solve uses the transferred function with
+# `initial_guess="current"`. This argument chooses the starting vector
+# while the new system's right-hand side still sets the relative tolerance.
+
 # %% id="solve"
 cycles = 8
+transferred = None
 for cycle in range(cycles):
-    V = d.FunctionSpace(tria, "Q", 2)
+    if transferred is None:
+        V = d.FunctionSpace(tria, "Q", 2)
+        u = d.Function(V)
+        start = {}
+    else:
+        u = transferred
+        V = u.function_space
+        start = {"initial_guess": "current"}
+
     p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     x = ufl.SpatialCoordinate(tria)
     k = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
     a = k * ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
-    u = d.Function(V)
-    d.solve(a == v * ufl.dx, u, bcs=[d.DirichletBC(V, 0.0, 0)], quadrature=d.QGauss(3),
-            backend="cg", preconditioner="ssor", omega=1.2, rtol=1e-6,
-            atol=0.0, max_iterations=1000)
+    report = d.solve(a == v * ufl.dx, u, bcs=[d.DirichletBC(V, 0.0, 0)], quadrature=d.QGauss(3),
+                     backend="cg", preconditioner="ssor", omega=1.2, rtol=1e-6,
+                     atol=0.0, max_iterations=1000, **start)
+    if transferred is not None:
+        warm_iterations = report.iterations
+        transferred = None
     if cycle == cycles - 1:
         break
     eta = d.KellyErrorEstimator.estimate(u, quadrature=d.QGauss(3))
     d.GridRefinement.refine_and_coarsen_fixed_number(
         tria, eta, refine_fraction=0.30, coarsen_fraction=0.03,
     )
-    tria.execute_coarsening_and_refinement()
+    if cycle == 0:
+        handler, element = V.dof_handler, V.finite_element
+        transfer = d.SolutionTransfer(u)
+        tria.prepare_coarsening_and_refinement()
+        transfer.prepare()
+        tria.execute_coarsening_and_refinement()
+        handler.distribute_dofs(element)
+        new_space = d.FunctionSpace(tria, element, handler)
+        new_bcs = [d.DirichletBC(new_space, 0.0, 0)]
+        transferred = transfer.interpolate(new_space, bcs=new_bcs)
+    else:
+        tria.execute_coarsening_and_refinement()
+
+# %% id="warm-start-result"
+print(f"CG iterations from the transferred field: {warm_iterations}.")
 
 # %% id="result"
 u.plot(show_edges=True)

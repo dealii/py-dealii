@@ -1,6 +1,7 @@
 {
   "description": "Transfer a constrained field through one mesh change and use it to start CG.",
   "related": [
+    "native/adaptive-poisson#transfer-and-warm-start-on-the-refined-mesh",
     "step-6"
   ],
   "expected_outputs": [
