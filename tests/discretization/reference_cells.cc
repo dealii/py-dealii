@@ -5,6 +5,7 @@
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/fe_values.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/grid/grid_generator.h>
@@ -20,6 +21,26 @@
 
 namespace
 {
+  void
+  print_mixed_fesystem()
+  {
+    using namespace dealii;
+    Triangulation<2> tria;
+    GridGenerator::hyper_cube(tria, 0., 1.);
+    const FESystem<2> element(FE_Q<2>(2), 2, FE_Q<2>(1), 1);
+    DoFHandler<2> dofs(tria);
+    dofs.distribute_dofs(element);
+    std::cout << element.n_components() << ' ' << element.n_dofs_per_cell()
+              << ' ' << dofs.n_dofs() << '\n';
+    std::vector<types::global_dof_index> indices(element.n_dofs_per_cell());
+    dofs.begin_active()->get_dof_indices(indices);
+    for (unsigned int i = 0; i < indices.size(); ++i)
+      {
+        const auto [component, local] = element.system_to_component_index(i);
+        std::cout << indices[i] << ' ' << component << ' ' << local << '\n';
+      }
+  }
+
   void
   print_cuthill_mckee_cells()
   {
@@ -211,6 +232,11 @@ main(int argc, char **argv)
     {
       std::cout << std::setprecision(17);
       print_constraint_rows(std::string_view(argv[2]) == "2" ? 2 : 1, argv[3]);
+      return 0;
+    }
+  if (argc == 2 && std::string_view(argv[1]) == "--mixed-fesystem")
+    {
+      print_mixed_fesystem();
       return 0;
     }
   if (argc == 2 && std::string_view(argv[1]) == "--cuthill-mckee")
