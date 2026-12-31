@@ -1,5 +1,7 @@
 """Run the Step-6 manual exercises with the installed runtime."""
 
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -72,3 +74,48 @@ def test_published_step6_lesson_and_native_vtu(tmp_path, monkeypatch):
     )
     with pytest.raises(AssertionError):
         reference["check_q2_grid"](grid, 70, pv)
+
+
+def test_step6_publication_rejects_missing_inline_figure(tmp_path):
+    import nbformat
+    import pytest
+
+    from scripts.generate_notebooks import stage
+    from scripts.tutorial_catalog import example_files, local_options, notebook_options
+
+    root = Path(__file__).resolve().parents[2]
+    directory = "examples/step6"
+    source = f"{directory}/step6.py"
+    files = example_files(root)
+    options = local_options(directory, files, lambda path: (root / path).read_bytes())
+    # Runtime CI has the lesson and its options, but no site-wide catalog.
+    entry = {
+        "collection": "tutorial", "id": "step-6", "slug": "step-6",
+        "status": "published", "python": source,
+        "upstream": {
+            "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_6.html",
+            "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6",
+        },
+        **notebook_options(source, directory, options, files),
+    }
+    assert not stage([entry], tmp_path, root, check=False, all_entries=False, execute=True)
+    assert not stage([entry], tmp_path, root, check=True, all_entries=False, execute=True)
+
+    bundle = tmp_path / "tutorial" / "step-6"
+    saved = bundle / "step6.ipynb"
+    notebook = nbformat.read(saved, as_version=4)
+    figure = next(cell for cell in notebook.cells if cell.id == "solution-and-indicator")
+    assert any("image/png" in output.get("data", {}) for output in figure.outputs)
+    figure.outputs = []
+    nbformat.write(notebook, saved)
+
+    # Keep the digest valid so the publication check reaches output validation.
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["notebook"]["sha256"] = hashlib.sha256(saved.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    before = saved.read_bytes(), manifest_path.read_bytes()
+
+    with pytest.raises(ValueError, match="cell solution-and-indicator: missing expected image output"):
+        stage([entry], tmp_path, root, check=True, all_entries=False, execute=True)
+    assert (saved.read_bytes(), manifest_path.read_bytes()) == before

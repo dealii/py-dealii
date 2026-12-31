@@ -158,6 +158,13 @@ def verify_negatives(disk, square):
     rejects(wrong_boundary, lambda data: verify_square_scatter(data, "system"),
             "homogeneous constraint")
 
+    wrong_hanging_weight = deepcopy(square)
+    constraints = wrong_hanging_weight["system"]["constraints"]
+    hanging_entries = next(entries for _, _, entries in constraints if entries)
+    hanging_entries[0][1] += 0.125
+    rejects(wrong_hanging_weight, lambda data: verify_square_scatter(data, "system"),
+            "hanging node weight")
+
     transposed = deepcopy(square)
     sample = transposed["asymmetric_system"]["samples"][0]
     sample["matrix"] = list(zip(*sample["matrix"]))
