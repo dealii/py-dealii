@@ -122,8 +122,14 @@ def make_patch(degree=2):
 # receive 4 each, and the remaining fine cells receive zero.
 
 # %% id="jump-results"
-space = make_patch()
-x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
-field = d.Function(space).assign(1 + 2 * x - 3 * y + 4 * np.maximum(x - 1, 0))
-squared_jumps = flux_jump_squared(field)
-print(f"Squared jump integral: {squared_jumps.sum():.12g}")
+def main():
+    space = make_patch()
+    x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
+    field = d.Function(space).assign(1 + 2 * x - 3 * y + 4 * np.maximum(x - 1, 0))
+    squared_jumps = flux_jump_squared(field)
+    print(f"Squared jump integral: {squared_jumps.sum():.12g}")
+    return squared_jumps
+
+
+if __name__ == "__main__":
+    squared_jumps = main()

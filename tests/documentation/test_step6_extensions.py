@@ -14,7 +14,7 @@ GUIDES = Path(__file__).resolve().parents[2] / "examples" / "guides"
 
 @pytest.mark.parametrize("degree", [1, 2])
 def test_guide_measures_the_two_hanging_subfaces(degree, capsys):
-    guide = run_path(str(GUIDES / "step6-flux-jump" / "flux_jump.py"))
+    guide = run_path(str(GUIDES / "step6-flux-jump" / "flux_jump.py"), run_name="__main__")
     assert "Squared jump integral: 16" in capsys.readouterr().out
     np.testing.assert_allclose(guide["squared_jumps"].sum(), 16, atol=1e-12, rtol=0)
     space = guide["make_patch"](degree)
