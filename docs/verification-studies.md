@@ -42,8 +42,8 @@ Run the commands below the study headings in an environment with the installed
 runtime and compiler wheels. To reproduce the independent native comparison,
 first [build the C++ oracle], then run the full eight-cycle comparison.
 
-The published downloads are generated from the recorded results of scheduled
-upstream runs that pass the complete verification gate. The evidence records
+The published downloads come from scheduled or manual upstream main runs that
+pass the complete verification gate. The evidence records
 the tested revision and the runtime configuration. Measurements from an
 earlier revision carry a historical label. The dashboard can show a later
 failure or cancellation even when the most recent usable measurements are

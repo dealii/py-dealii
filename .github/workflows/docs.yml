@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       verification_plan:
-        description: Exact scheduled verification attempts selected by the Pages planner
+        description: Exact verification attempts selected by the Pages planner
         type: string
         default: '[]'
       seed_run:
@@ -219,7 +219,7 @@ jobs:
           node-version-file: site/.node-version
           cache: npm
           cache-dependency-path: site/package-lock.json
-      - name: Validate trusted scheduled verification evidence
+      - name: Validate trusted upstream verification evidence
         if: inputs.pages && inputs.verification_plan != '[]'
         env:
           GH_TOKEN: ${{ github.token }}

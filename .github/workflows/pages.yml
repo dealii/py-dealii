@@ -24,7 +24,7 @@ jobs:
     if: >-
       github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.event == 'schedule' &&
+       ((github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&
         github.event.workflow_run.head_repository.full_name == 'dealii/py-dealii'))
     runs-on: ubuntu-24.04
     permissions:

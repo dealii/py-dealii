@@ -1,4 +1,4 @@
-"""Read verification results only from completed scheduled upstream runs."""
+"""Read verification results only from completed upstream main runs."""
 
 import json
 from pathlib import Path
@@ -12,13 +12,17 @@ REPOSITORY = "dealii/py-dealii"
 WORKFLOW = ".github/workflows/full-verification.yml"
 GATE = "Require complete verification"
 RUNTIME = "runtime / runtime"
-RUNS = "actions/runs?branch=main&event=schedule&status=completed&per_page=30"
+SOURCE_EVENTS = ("schedule", "workflow_dispatch")
+RUNS_BY_EVENT = {
+    event: f"actions/runs?branch=main&event={event}&status=completed&per_page=30"
+    for event in SOURCE_EVENTS
+}
 
 
-def upstream_schedule(run):
+def upstream_verification(run):
     return (
         run.get("path") == WORKFLOW
-        and run.get("event") == "schedule"
+        and run.get("event") in SOURCE_EVENTS
         and run.get("head_branch") == "main"
         and (run.get("repository") or {}).get("full_name") == REPOSITORY
         and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
@@ -43,14 +47,15 @@ def run_identity(run):
 
 def plan(request, ancestor, revision):
     runs = [
-        run for run in request(RUNS)["workflow_runs"]
-        if upstream_schedule(run) and ancestor(run["head_sha"], revision)
+        run for endpoint in RUNS_BY_EVENT.values() for run in request(endpoint)["workflow_runs"]
+        if upstream_verification(run) and ancestor(run["head_sha"], revision)
     ]
     runs.sort(key=lambda run: (run["run_started_at"], run["id"]), reverse=True)
     if not runs:
         return []
     latest = runs[0]
-    for run in runs:
+    preferred = sorted(runs, key=lambda run: run["head_sha"] == revision, reverse=True)
+    for run in preferred:
         if run["conclusion"] != "success":
             continue
         required = {f"full-verification-{run['run_attempt']}", f"full-runtime-{run['run_attempt']}"}
@@ -70,8 +75,8 @@ def plan(request, ancestor, revision):
 
 
 def validate_identity(run, identity):
-    if not upstream_schedule(run) or run_identity(run) != {key: value for key, value in identity.items() if key != "has_evidence"}:
-        raise ValueError("Scheduled verification attempt changed or is not trusted")
+    if not upstream_verification(run) or run_identity(run) != {key: value for key, value in identity.items() if key != "has_evidence"}:
+        raise ValueError("Upstream verification attempt changed or is not trusted")
 
 
 def download(run_id, name, directory):

@@ -4,7 +4,7 @@ from copy import deepcopy
 from unittest import TestCase
 
 from pages_publication import trusted_event
-from verification_publication import GATE, REPOSITORY, RUNTIME, RUNS, WORKFLOW, plan, run_identity
+from verification_publication import GATE, REPOSITORY, RUNTIME, RUNS_BY_EVENT, WORKFLOW, plan, run_identity
 
 
 def run(number, **changes):
@@ -19,11 +19,11 @@ def run(number, **changes):
 
 
 class VerificationPublicationTests(TestCase):
-    def test_only_a_scheduled_upstream_attempt_can_trigger_the_planner(self):
+    def test_only_trusted_upstream_attempts_can_trigger_the_planner(self):
         for source, expected in (
             (run(2), True),
             (run(2, event="pull_request"), False),
-            (run(2, event="workflow_dispatch"), False),
+            (run(2, event="workflow_dispatch"), True),
             (run(2, path=".github/workflows/pr.yml"), False),
             (run(2, head_repository={"full_name": "fork/py-dealii"}), False),
             (run(2, head_branch="candidate"), False),
@@ -36,7 +36,8 @@ class VerificationPublicationTests(TestCase):
         latest = run(2, conclusion="failure")
         other = run(3)
         responses = {
-            RUNS: {"workflow_runs": [other, latest, good, run(4, event="pull_request")]},
+            RUNS_BY_EVENT["schedule"]: {"workflow_runs": [other, latest, good, run(4, event="pull_request")]},
+            RUNS_BY_EVENT["workflow_dispatch"]: {"workflow_runs": []},
             "actions/runs/1/artifacts": {
                 "artifacts": [
                     {"name": name, "expired": False}
@@ -64,6 +65,27 @@ class VerificationPublicationTests(TestCase):
         jobs[0]["conclusion"] = "failure"
         self.assertEqual(plan(responses.__getitem__, ancestor, latest["head_sha"]), [
             {**run_identity(latest), "has_evidence": False},
+        ])
+
+    def test_prefers_success_at_documented_revision_over_a_newer_historical_rerun(self):
+        same_revision = run(1, event="workflow_dispatch", head_sha=f"{3:040x}")
+        newer_historical = run(2)
+        responses = {
+            RUNS_BY_EVENT["schedule"]: {"workflow_runs": [newer_historical]},
+            RUNS_BY_EVENT["workflow_dispatch"]: {"workflow_runs": [same_revision]},
+            "actions/runs/1/artifacts": {
+                "artifacts": [
+                    {"name": name, "expired": False}
+                    for name in ("full-runtime-2", "full-verification-2")
+                ],
+            },
+            "actions/runs/1/attempts/2/jobs?per_page=100": {
+                "jobs": [{"name": name, "conclusion": "success"} for name in (GATE, RUNTIME)],
+            },
+        }
+        self.assertEqual(plan(responses.__getitem__, lambda *_: True, same_revision["head_sha"]), [
+            {**run_identity(newer_historical), "has_evidence": False},
+            {**run_identity(same_revision), "has_evidence": True},
         ])
 
 

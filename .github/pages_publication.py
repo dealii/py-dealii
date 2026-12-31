@@ -26,7 +26,7 @@ JOB_URL = re.compile(
 def trusted_event(repository, ref, event, source_run=None):
     if repository != REPOSITORY or ref != "refs/heads/main" or event not in EVENTS:
         return False
-    return event != "workflow_run" or verification.upstream_schedule(source_run or {})
+    return event != "workflow_run" or verification.upstream_verification(source_run or {})
 
 
 def api(path, *, paginate=False):
@@ -123,7 +123,7 @@ def publication(candidate, latest, baseline, *, manual, verification_changed=Fal
         return False, f"Publication inputs match the last successful deployment ({baseline})."
     reason = "Manual full rebuild." if manual else "Tutorial or API reference inputs have changed."
     if verification_changed:
-        reason = "The scheduled verification inputs have changed."
+        reason = "The verification inputs have changed."
     if previous is None:
         reason += " No comparable deployed manifest is available, so this is a full build."
     previous_tutorials = previous["tutorials"] if previous else None
@@ -194,7 +194,7 @@ def main():
         )
         if verification.plan(api, is_ancestor, latest) != plan:
             result = False
-            explanation = "Skipping stale Pages artifact because the scheduled verification inputs changed."
+            explanation = "Skipping stale Pages artifact because the verification inputs changed."
         elif args.action == "deploy":
             deployment = last_publication()
             baseline = deployment.sha if deployment else None
