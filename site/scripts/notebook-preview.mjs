@@ -140,16 +140,18 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
           assert.ok(!Object.hasOwn(attrs(summary), 'hidden'))
           assert.equal(attrs(rowLink(id))['aria-current'], 'page')
           assert.equal(attrs(rowLink(id)).href, prefix + route)
-          assert.deepEqual(mapNodes.filter((node) => node.tagName === 'button').map(text),
-            ['Tutorials · 91', 'Code Gallery · 32'])
-          const upstreamOnly = entries.find(({ id }) => id === 'step-4')
-          assert.equal(attrs(rowLink('step-4')).href, upstreamOnly.upstream.documentation)
-          assert.match(text(row('step-4')), /Upstream/)
+          assert.equal(mapNodes.filter((node) => attrs(node)['data-entry']).length,
+            id === 'step-1' ? 91 : 32)
+          if (id === 'step-1') {
+            const upstreamOnly = entries.find(({ id }) => id === 'step-4')
+            assert.equal(attrs(rowLink('step-4')).href, upstreamOnly.upstream.documentation)
+            assert.match(text(row('step-4')), /Upstream/)
+          }
           assert.ok(summaryLinks.some((node) => attrs(node).href === port.upstream.documentation))
           assert.ok(summaryLinks.some((node) => attrs(node).href ===
             (port.upstream.program ?? port.upstream.source)))
           if (id === 'MCMC-Laplace') {
-            assert.ok(summaryLinks.some((node) => attrs(node)['data-chapter'] === 'step-4'))
+            assert.ok(summaryLinks.some((node) => attrs(node).href === `${prefix}tutorials/#reading-step-4`))
           }
           assert.equal(page.filter((node) => node.tagName === 'h1').length, 1)
           const cells = page.filter((node) => attrs(node)['data-notebook-cell'])
@@ -521,7 +523,7 @@ test('one committed percent script produces a checked chapter, downloads and the
   const landing = readFileSync(path.join(dist, 'tutorials/index.html'), 'utf8')
   assert.ok(landing.includes('/py-dealii/' + chapter))
   assert.ok(landing.includes('id="reading-step-104"'))
-  assert.ok(landing.includes('href="/py-dealii/tutorials/#reading-step-64"'))
+  assert.ok(landing.includes('id="reading-step-64"'))
   const article = readFileSync(path.join(dist, chapter, 'index.html'), 'utf8')
   const curve = [...elements(parse(article))].find((node) =>
     node.tagName === 'img' && attrs(node).alt === 'Figure from cell curve')

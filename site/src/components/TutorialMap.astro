@@ -1,33 +1,46 @@
 ---
 import { mapTitle, originalLabel } from '../../catalog/tutorial-map.mjs'
 
-const { current, chapters, collections, byId } = Astro.props.map
+const { current, chapters, byId, collection, landing } = Astro.props.map
+const entries = chapters.filter((chapter) => chapter.collection === collection)
+const topics = [...new Set(entries.map(({ topic }) => topic))].sort()
 const readingLinks = [
   { title: 'Builds on', field: 'prerequisites' },
   { title: 'Follow-ups', field: 'followUps' },
 ]
+const clientEntries = entries.map((chapter) => ({
+  id: chapter.id,
+  title: mapTitle(chapter),
+  topic: chapter.topic,
+  published: chapter.published,
+  href: chapter.href,
+  reading: `#reading-${chapter.slug}`,
+  search: [chapter.id, chapter.title, chapter.topic, chapter.kind, chapter.description]
+    .filter(Boolean).join(' ').toLowerCase(),
+}))
 ---
-<tutorial-map data-current={current.id}>
-  <div class="tutorial-map-grid">
-    <details class="tutorial-map-panel" data-pagefind-ignore>
+<tutorial-map data-current={current?.id} data-landing={landing}>
+  <div class="tutorial-map-grid" data-pagefind-ignore="all">
+    <details class="tutorial-map-panel" open>
       <summary>Tutorial map</summary>
       <div class="tutorial-map-controls" hidden>
-        <div class="tutorial-map-options" role="group" aria-label="Collections">
-          {collections.map(({ collection, title, count }) => (
-            <button type="button" data-collection={collection}
-              aria-pressed={collection === current.collection}>{title} · {count}</button>
-          ))}
-        </div>
         <label>
           <span class="sr-only">Search the tutorial map</span>
           <input type="search" placeholder="Search number, title or topic" />
         </label>
-        <p class="tutorial-map-results" role="status"></p>
+        <label>
+          <span class="sr-only">Filter by topic</span>
+          <select>
+            <option value="">All topics</option>
+            {topics.map((topic) => <option value={topic}>{topic}</option>)}
+          </select>
+        </label>
+        <p class="tutorial-map-results" data-results role="status"></p>
       </div>
       <ul class="tutorial-map-list" aria-label="Chapters" tabindex="0">
-        {chapters.map((chapter) => (
-          <li data-entry={chapter.id} hidden={chapter.collection !== current.collection}>
-            <a href={chapter.href} aria-current={chapter.id === current.id ? 'page' : undefined}>
+        {entries.map((chapter) => (
+          <li id={`reading-${chapter.slug}`} data-entry={chapter.id}>
+            <a href={chapter.href} aria-current={chapter.id === current?.id ? 'page' : undefined}>
               {mapTitle(chapter)}
               {!chapter.published && <small>Upstream</small>}
             </a>
@@ -35,21 +48,15 @@ const readingLinks = [
         ))}
       </ul>
     </details>
-    <div class="tutorial-map-summaries">
-      {chapters.map((chapter) => (
+    <div class="tutorial-map-selection">
+      {entries.map((chapter) => (
         <section class="tutorial-map-panel tutorial-map-summary" data-summary={chapter.id}
-          aria-label="Selected chapter" data-pagefind-ignore={chapter.id === current.id ? undefined : "all"} hidden={chapter.id !== current.id}>
-          <p class="tutorial-map-collection">
-            {collections.find(({ collection }) => collection === chapter.collection).title}
-            {' / '}{chapter.topic}
-          </p>
-          {chapter.id === current.id ? <div data-title-home><slot /></div>
-            : <p class="tutorial-map-preview" tabindex="-1">{mapTitle(chapter)}</p>}
+          aria-label="Selected chapter" hidden={chapter.id !== current?.id}>
+          {chapter.topic && <p class="tutorial-map-collection">{chapter.topic}</p>}
           <div class="tutorial-map-links">
             <a href={chapter.original}>{originalLabel(chapter)}</a>
             <a href={chapter.source}>Pinned source</a>
             {chapter.python && <a href={chapter.python}>Python source</a>}
-            {chapter.published && chapter.id !== current.id && <a href={chapter.href}>Open Python chapter</a>}
           </div>
           {!chapter.published && <p class="tutorial-map-status">Available in the upstream deal.II documentation.</p>}
           {(chapter.description || chapter.profile) && (
@@ -61,7 +68,8 @@ const readingLinks = [
               <ul>
                 {chapter[field].map((id) => {
                   const link = byId.get(id)
-                  return <li><a href={link.href} data-chapter={id} title={mapTitle(link)}>
+                  return <li><a href={link.collection === collection ? link.href : link.reading}
+                    data-chapter={link.collection === collection ? id : undefined} title={mapTitle(link)}>
                     {link.collection === 'tutorial' ? link.id : link.title}
                   </a></li>
                 })}
@@ -72,16 +80,14 @@ const readingLinks = [
       ))}
     </div>
   </div>
-  <div data-chapter-title></div>
-  <script type="application/json" set:html={JSON.stringify(chapters.map(({ id, collection, title, topic, kind, description }) =>
-    ({ id, collection, search: [id, title, topic, kind, description].filter(Boolean).join(' ').toLowerCase() })))
-    .replaceAll('<', '\\u003c')} />
+  <div class="tutorial-map-title" data-chapter-title><slot /></div>
+  <p class="tutorial-map-message" data-chapter-message role="status" hidden></p>
+  <script type="application/json" set:html={JSON.stringify(clientEntries).replaceAll('<', '\u003c')} />
 </tutorial-map>
 
 <script>
   import './tutorial-map'
 </script>
-
 <style is:global>
   body:has(tutorial-map) {
     --sl-content-width: 74rem;
@@ -117,6 +123,10 @@ const readingLinks = [
     gap: 1rem;
   }
 
+  .tutorial-map-selection:not(:has(.tutorial-map-summary:not([hidden]))) {
+    display: none;
+  }
+
   .tutorial-map-panel {
     border: 1px solid var(--map-border);
     border-radius: .875rem;
@@ -138,14 +148,14 @@ const readingLinks = [
     margin-block: .75rem .375rem;
   }
 
-  .tutorial-map-options, .tutorial-map-links, .tutorial-map-reading ul {
+  .tutorial-map-links, .tutorial-map-reading ul {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: .375rem .625rem;
   }
 
-  .tutorial-map-options button, .tutorial-map-controls input {
+  .tutorial-map-controls input, .tutorial-map-controls select {
     font: inherit;
     font-size: .875rem;
     color: inherit;
@@ -155,11 +165,7 @@ const readingLinks = [
     padding: .375rem .625rem;
   }
 
-  .tutorial-map-options button {
-    cursor: pointer;
-  }
-
-  .tutorial-map-controls input {
+  .tutorial-map-controls input, .tutorial-map-controls select {
     width: 100%;
   }
 
@@ -201,11 +207,11 @@ const readingLinks = [
     font-size: .75rem;
   }
 
-  .tutorial-map-list a:hover, .tutorial-map-options button:hover {
+  .tutorial-map-list a:hover {
     background: var(--map-highlight);
   }
 
-  .tutorial-map-list a[aria-current], .tutorial-map-options button[aria-pressed='true'] {
+  .tutorial-map-list a[aria-current] {
     color: #fff;
     background: var(--map-active);
   }
@@ -223,7 +229,7 @@ const readingLinks = [
     text-transform: uppercase;
   }
 
-  .tutorial-map-summary h1, .tutorial-map-preview {
+  .tutorial-map-title h1 {
     margin: 0;
     font-family: var(--font-display);
     font-size: clamp(1.75rem, 3.2vw, 2.4rem);
@@ -258,12 +264,12 @@ const readingLinks = [
     padding: .125rem .375rem;
   }
 
-  tutorial-map [data-chapter-title]:not(:empty) {
+  .tutorial-map-title, .tutorial-map-message {
     margin-top: 1rem;
   }
 
   @media (min-width: 58rem) {
-    .tutorial-map-grid {
+    .tutorial-map-grid:has(.tutorial-map-summary:not([hidden])) {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
     }
     .tutorial-map-list {

@@ -7,6 +7,7 @@ import { parse } from 'parse5'
 import { sitePath } from '../scripts/site-base.mjs'
 import { guideCatalog } from '../scripts/guide-catalog.mjs'
 import { catalogPages } from './pages.mjs'
+import { tutorialMap } from './tutorial-map.mjs'
 import { readCatalog, validateCatalog } from './validate.mjs'
 import minimal from './fixtures/minimal.json' with { type: 'json' }
 
@@ -100,13 +101,14 @@ test('checks canonical Python, shared inputs, published assets and real path bou
     assets: ['docs/tutorials/assets/step-1.txt'],
   }
   const check = (overrides) => validateCatalog({ schema_version: 1, entries: [{ ...port, ...overrides }] }, root)
-  const landing = catalogPages(check({})).find((page) => page.collection === 'tutorial')
-  assert.ok(landing.body.includes(sitePath('tutorials/step-1/')))
+  const landing = tutorialMap(check({}), 'tutorials')
+  assert.equal(landing.byId.get(port.id).href, sitePath('tutorials/step-1/'))
   const chapter = catalogPages(check({})).find(({ source }) => source)
   assert.equal(chapter.source, port.page)
   assert.ok(chapter.before.startsWith('[Original C++ tutorial]'))
-  assert.match(catalogPages(check({ status: 'implemented', page: null }))[0].body,
-    /Runnable Python source/)
+  const sourceOnly = tutorialMap(check({ status: 'implemented', page: null }), 'tutorials').byId.get(port.id)
+  assert.equal(sourceOnly.published, false)
+  assert.match(sourceOnly.python, /examples\/step1\/step1\.py$/)
 
   assert.throws(() => check({ python: null }), /python/)
   assert.throws(() => check({ python: 'examples/other.py' }), /invalid canonical Python/)
@@ -135,16 +137,17 @@ test('build emits both browsable catalogs, valid reading links and existing guid
 
   const tutorials = page('tutorials')
   const gallery = page('code-gallery')
-  const tutorialNodes = attributes(tutorials, 'a', 'id').filter((id) => /^reading-step-/.test(id))
+  const tutorialNodes = attributes(tutorials, 'li', 'id').filter((id) => /^reading-step-/.test(id))
   const galleryNodes = attributes(gallery, 'a', 'id').filter((id) => /^reading-/.test(id))
   assert.equal(tutorialNodes.length, 91)
   assert.equal(galleryNodes.length, 32)
   assert.deepEqual(tutorialNodes.slice(0, 3), ['reading-step-1', 'reading-step-2', 'reading-step-3'])
-  for (const elements of [tutorials, gallery]) {
-    const headings = attributes(elements, 'h2', 'id')
-    assert.ok(headings.includes('browse-by-topic'))
-    assert.ok(headings.includes('reading-dependency-graph'))
-  }
+  const tutorialHeadings = attributes(tutorials, 'h2', 'id')
+  assert.ok(!tutorialHeadings.includes('browse-by-topic'))
+  assert.ok(!tutorialHeadings.includes('reading-dependency-graph'))
+  const galleryHeadings = attributes(gallery, 'h2', 'id')
+  assert.ok(galleryHeadings.includes('browse-by-topic'))
+  assert.ok(galleryHeadings.includes('reading-dependency-graph'))
   const galleryLinks = attributes(gallery, 'a', 'href')
   assert.ok(galleryLinks.includes(sitePath('tutorials/#reading-step-4')))
   assert.ok(galleryLinks.includes(sitePath('code-gallery/#reading-quasi-static-finite-strain-compressible-elasticity')))
@@ -179,9 +182,8 @@ test('build emits both browsable catalogs, valid reading links and existing guid
     assert.equal([...elements(table)].filter(({ tagName }) => tagName === 'tr').length, 3)
     assert.ok(attributes(chapter, 'a', 'href').includes(sitePath(`downloads/guide/${id}/${notebook}`)))
   }
-  for (const { route, status, landingLabel, related } of registry) {
+  for (const { route, status, related } of registry) {
     if (status === 'implemented') continue
-    if (landingLabel) assert.ok(tutorialLinks.includes(sitePath(`${route}/`)), `landing link for ${route}`)
     assert.ok(guides.includes(sitePath(`${route}/`)), `Guide index link for ${route}`)
     const guide = page(route)
     assert.ok(guide.length)
