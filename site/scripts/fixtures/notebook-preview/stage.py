@@ -124,6 +124,7 @@ def stage(root, *, published_fixture=False):
 
     write(root, SCHEMA, (REPOSITORY / SCHEMA).read_bytes())
     standalone = json.loads((REPOSITORY / GUIDES).read_bytes())
+    standalone["entries"] = [entry for entry in standalone["entries"] if entry["status"] == "static"]
     if not published_fixture:
         guide = {"id": "measure-integral", "route": "guides/measure-integral", "status": "published",
                  "title": "Measure an integral", "description": "A synthetic verified integral.",
