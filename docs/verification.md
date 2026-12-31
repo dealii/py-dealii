@@ -2,7 +2,91 @@
 
 [Plan](plan.md) · [Contracts](contracts.md) · [Work packages](work-packages.md)
 
-These are proposed acceptance tests. No project build, execution or CI result is claimed here.
+## Run contributor checks
+
+Run these commands from the checkout with pytest installed. The compiler-only
+selection needs the standalone compiler and its Python dependencies. Native
+cases need CMake, CTest, a C++ compiler and a compatible deal.II installation.
+The runtime and tutorial comparisons also need the installed py-dealii wheel
+and the dependencies for the selected example. Building the runtime tests or
+the binding probes requires nanobind and, for the pybind11 probe, pybind11.
+Set `deal.II_DIR` through a
+CMake argument when the SDK is outside the default CMake search path.
+
+```sh
+# One compiler unit or the compiler-only suite.
+python -m pytest -q tests/forms/test_lowering.py::test_asymmetric_and_rectangular_blocks
+python -m pytest -q tests/fixtures tests/forms tests/jit
+
+# List native node IDs without CMake, deal.II or the runtime package.
+python -m pytest --collect-only -q tests/native_cases.py
+
+# One native assembly case and one installed tutorial reference.
+python -m pytest -q 'tests/native_cases.py::test_native[assembly_scalar_cell]' \
+  --native-cmake-arg="-Ddeal.II_DIR=/path/to/deal.II/cmake"
+python -m pytest -q 'tests/native_cases.py::test_native[reference_step6_runtime]' \
+  --native-cmake-arg="-Ddeal.II_DIR=/path/to/deal.II/cmake"
+
+# Installed Python suite, including the hyperelastic acceptance case.
+python -m pytest -q tests examples/hyperelastic/test_acceptance.py
+
+# The same installed suite plus all native adapters.
+python -m pytest -q tests examples/hyperelastic/test_acceptance.py tests/native_cases.py
+```
+
+The native adapter is selected explicitly. It builds the union of targets for
+the chosen cases once per suite and runs the exact CTest registration for each
+case. Builds default to `build/pytest-native/<suite>`. Use
+`--native-build-root` to separate SDKs or toolchains, or
+`--native-build-dir reference=/path/to/build/reference` to reuse an existing
+CMake directory for the same source and toolchain. Configuration and building
+are incremental. Use separate trees when running different configurations
+concurrently. Use `--native-build-timeout` and `--native-test-timeout` to change
+the default 1800- and 180-second limits.
+
+Pass `-rP` to see captured successful runs. Failed commands show the working
+directory, copyable command, exit status, duration, stdout and stderr. The
+adapter fails on missing dependencies, a missing executable, an empty
+selection or a timeout. An explicit CTest skip for the optional local Step-1
+reference can be honored with `--native-allow-optional-skip`. Required CI
+should leave that option unset.
+
+CTest remains available directly. For example, after configuring and building
+the `tests/reference` project, run:
+
+```sh
+ctest --test-dir build/pytest-native/reference --no-tests=error \
+  -R '^reference_step6_runtime$' --output-on-failure
+```
+
+### Test ownership and reporting
+
+| Existing checks | Pytest route |
+| --- | --- |
+| Compiler pointwise, lowering, and generated-kernel tests | `tests/fixtures`, `tests/forms` and `tests/jit` |
+| Installed runtime, bindings, numerical integrations and hyperelastic acceptance | The normal `tests` collection and `examples/hyperelastic/test_acceptance.py` |
+| Native assembly, action, linear, runtime and reference CTest cases | Individually selectable in `tests/native_cases.py` |
+| Generated-header and conditional consumers, and both binding-probe configurations | The same native adapter, with separate CMake suites |
+| `reference_oracles` CTest wrapper | Direct Python collection of `tests/reference/test_oracles.py`, once |
+| Notebook, Docker download and CI-selection unittest runners | Select `scripts/tests`, `docker/test_notebook_downloads.py` or `.github/test_tutorial_ci.py` explicitly with their own prerequisites |
+
+The invocation path is pytest → CMake/CTest → native executable or its
+existing Python reference driver. The adapter leaves CI workflow selection to
+the workflow owner. Collecting its module does not configure or build anything.
+The independent Step-7 C++ reference also remains directly buildable through
+`tests/reference/step7`. Its checked Python lesson comparison is in the
+installed integration suite.
+
+Independent reference authors can use `scripts.native_test.run_process` for
+a command that returns structured data on stdout. Its process record has
+`command`, `cwd`, `status`, `returncode`, `duration_seconds`, `stdout`
+and `stderr`, and exposes a copyable `reproducer`. The process status is
+`passed`, `failed`, `timeout` or `unavailable`. Keep the parsed measurements
+and numerical acceptance criteria in the reference code. The CTest adapter
+also records `native_status`, `native_returncode`, `native_duration_seconds`
+and `native_reproducer` as pytest item properties.
+
+The sections below describe the numerical acceptance plan.
 
 ## Binding selection and Python object tests
 
