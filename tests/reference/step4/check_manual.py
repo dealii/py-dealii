@@ -3,6 +3,7 @@
 from io import StringIO
 from math import fsum
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -13,25 +14,23 @@ import ufl
 import dealii as d
 
 
+CHAPTER = Path(__file__).resolve().parents[3] / "examples/step4/step4.py"
+solve_poisson = runpy.run_path(str(CHAPTER))["solve_poisson"]
+
+
 def check_run(dim, counts, oracle, cache):
     s = d.Dimensions(dim)
-    tria = s.Triangulation()
-    s.GridGenerator.hyper_cube(tria, -1., 1.)
-    tria.refine_global(4)
-    V = s.FunctionSpace(tria, "Q", 1)
+    field, manual, manual_report = solve_poisson(s)
+    V = field.function_space
+    tria = V.triangulation
     points = s.DoFTools.map_dofs_to_support_points(V.dof_handler)
     boundary = np.any(np.abs(points) == 1., axis=1)
     assert (tria.n_active_cells(), sum(1 for _ in tria.cells()),
             V.n_dofs, np.count_nonzero(boundary)) == counts
 
-    def g(x):
-        return x @ x
-
-    bc = s.DirichletBC(V, g, "on_boundary")
     rule = s.QGauss(2)
     fe = s.FEValues(V, rule)
     exact = s.FEValues(V, s.QGauss(3), flags=s.update_quadrature_points | s.update_JxW_values)
-    builder = s.SystemAssembler(V, bcs=[bc])
     raw_loads, exact_loads = [], []
     for cell in V.active_cells():
         fe.reinit(cell)
@@ -39,16 +38,17 @@ def check_run(dim, counts, oracle, cache):
         assert gradients.shape == (2**dim, 2**dim, dim)
         assert tuple(fe.quadrature_point_indices()) == tuple(range(2**dim))
         weights = fe.JxW
-        A = np.einsum("q,qid,qjd->ij", weights, gradients, gradients)
-        b = fe.shape_values.T @ (4 * np.sum(fe.quadrature_points**4, axis=1) * weights)
-        builder.add(cell, A, b)
+        forcing = 4 * np.sum(fe.quadrature_points**4, axis=1)
+        pointwise = [4 * np.sum(np.asarray(fe.quadrature_point(q))**4)
+                     for q in fe.quadrature_point_indices()]
+        np.testing.assert_allclose(forcing, pointwise, rtol=0, atol=1e-13)
+        b = fe.shape_values.T @ (forcing * weights)
         raw_loads.append(b.sum())
         exact.reinit(cell)
         exact_loads.append((4 * np.sum(exact.quadrature_points**4, axis=1)) @ exact.JxW)
 
     raw_sum, exact_sum = fsum(raw_loads), fsum(exact_loads)
 
-    manual = builder.finalize()
     x = ufl.SpatialCoordinate(tria)
     u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     f = 4 * sum(x[axis]**4 for axis in range(dim))
@@ -75,10 +75,11 @@ def check_run(dim, counts, oracle, cache):
     assert sorted(reference) == sorted(map(tuple, points))
     expected = np.array([reference[tuple(p)] for p in points])
 
-    for label, system in (("manual", manual), ("UFL", symbolic)):
-        solution = s.Function(V)
-        result = s.solve(system, solution, backend="cg", preconditioner="identity",
+    ufl_u = s.Function(V)
+    ufl_report = s.solve(symbolic, ufl_u, backend="cg", preconditioner="identity",
                          rtol=0., atol=1e-12)
+    cases = (("Chapter", manual, field, manual_report), ("UFL", symbolic, ufl_u, ufl_report))
+    for label, system, solution, result in cases:
         _, values = solution.snapshot()
         assert result.converged
         np.testing.assert_array_equal(values[boundary], np.sum(points[boundary]**2, axis=1))
