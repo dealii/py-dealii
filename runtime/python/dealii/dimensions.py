@@ -18,6 +18,7 @@ _NATIVE_EXPORTS = {
     "AffineConstraints",
     "SphericalManifold",
     "Mapping", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
+    "FE_Nothing",
     "TriangulationCell", "TriangulationFace", "DoFCell",
     "DynamicSparsityPattern", "SparsityPattern",
     "SparseMatrix",

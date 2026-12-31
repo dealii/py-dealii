@@ -162,6 +162,15 @@ if(BUILD_TESTING)
   endforeach()
   add_library(test_point_moment MODULE ../tests/kernel/native_fixture.cc)
   target_compile_definitions(test_point_moment PRIVATE FIXTURE_RANK=0 FIXTURE_MOMENT)
+  add_executable(test_reference_fe_nothing ../tests/discretization/reference_fe_nothing.cc)
+  target_link_libraries(test_reference_fe_nothing PRIVATE dealii::dealii)
+  add_test(
+    NAME native_fe_nothing
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_fe_nothing_check.py"
+            "$<TARGET_FILE:test_reference_fe_nothing>"
+  )
   add_executable(test_reference_fe_values ../tests/discretization/reference_fe_values.cc)
   target_link_libraries(test_reference_fe_values PRIVATE dealii::dealii)
   add_test(

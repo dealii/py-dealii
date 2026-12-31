@@ -85,6 +85,7 @@ CASES = {
         "native_kelly": ("_native", "test_reference_kelly"),
         "native_error_norms": ("_native", "test_reference_error_norms"),
         "native_discretization": ("_native",),
+        "native_fe_nothing": ("_native", "test_reference_fe_nothing"),
         "native_fe_values": ("_native", "test_reference_fe_values"),
         "native_face_values": ("_native", "test_reference_face_values"),
         "native_affine_constraints": ("_native", "test_reference_cells"),

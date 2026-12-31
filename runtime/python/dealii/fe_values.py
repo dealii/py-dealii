@@ -55,6 +55,7 @@ def _evaluator(name, space_or_mapping, element_or_rule, quadrature, mapping, fla
     _check_dimensions(name, space_or_mapping, element_or_rule, mapping)
     native = _native()
     layout = vector = None
+    geometry_only = False
     if isinstance(space_or_mapping, FunctionSpace):
         space = space_or_mapping
         if element_or_rule is not None:
@@ -72,13 +73,24 @@ def _evaluator(name, space_or_mapping, element_or_rule, quadrature, mapping, fla
         mapping, element = space_or_mapping, element_or_rule
         if not isinstance(mapping, native.Mapping):
             raise TypeError("Expected a dealii Mapping or FunctionSpace")
+        if name != "FESubfaceValues":
+            if element is None:
+                element = native.FE_Nothing()
+            elif quadrature is None and not isinstance(element, native.FiniteElement):
+                quadrature, element = element, native.FE_Nothing()
+        geometry_only = isinstance(element, native.FE_Nothing)
         if not isinstance(element, native.FiniteElement):
             raise TypeError("Expected a dealii finite element")
 
     rule = _native_quadrature(quadrature)
     if flags is None:
-        flags = (native._fe_values_default_flags if name == "FEValues"
-                 else native._fe_face_values_default_flags)
+        if geometry_only:
+            flags = native.update_quadrature_points | native.update_JxW_values
+            if name != "FEValues":
+                flags |= native.update_normal_vectors
+        else:
+            flags = (native._fe_values_default_flags if name == "FEValues"
+                     else native._fe_face_values_default_flags)
     elif isinstance(flags, bool) or not isinstance(flags, Integral):
         raise TypeError(f"{name} flags must be an integer combination of update flags")
     if not 0 <= flags <= 0xFFFFFFFF:
