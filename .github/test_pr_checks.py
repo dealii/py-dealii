@@ -49,6 +49,16 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(any("reference_step2_runtime" in name for name in plan["selectors"]))
         self.assertNotIn("tests/integration/test_step7_tutorial.py", plan["selectors"])
 
+    def test_step8_source_and_reference_select_the_lesson(self):
+        for path in ("examples/step8/step8.py", "tests/reference/step8/step8_reference.cc"):
+            with self.subTest(path=path):
+                _, plan = self.plan([path], tutorials=path.startswith("examples/"))
+                self.assertEqual(plan["mode"], "focused")
+                self.assertEqual(set(plan["selectors"]), {
+                    "tests/integration/test_step8_tutorial.py",
+                    "tests/native_cases.py::test_native[reference_step8_runtime]",
+                })
+
     def test_removed_declared_input_still_selects_affected_consumers(self):
         path = "data/removed.csv"
         before = {"entries": {"tutorials/step-2": {"metadata": {
