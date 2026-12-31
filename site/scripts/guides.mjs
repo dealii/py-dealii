@@ -6,12 +6,12 @@ import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
 import { catalogPages, chapterPath } from '../catalog/pages.mjs'
-import { readCatalog } from '../catalog/validate.mjs'
+import { readEffectiveCatalog } from '../catalog/validate.mjs'
 import { guideDownloadFile, guides, standaloneGuides } from './manual.mjs'
 import { notebookChapter, publicationRepository } from './notebook-site.mjs'
 import { sha256 } from './notebook-artifacts.mjs'
 import { renderCacheEnabled, renderPagePart } from './page-render-cache.mjs'
-import { guideCatalog, guidePages } from './guide-catalog.mjs'
+import { guideCatalog, guidePages, nativePages } from './guide-catalog.mjs'
 import { github, sitePath } from './site-base.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
@@ -97,12 +97,8 @@ function rewriteGuideLinks(tree, source, images) {
         node.url = sitePath(target)
         return
       }
-      publishedChapters ??= new Set([
-        ...readCatalog(publicationRepository).entries
-          .filter(({ status }) => status === 'published').map(chapterPath),
-        ...guideCatalog(publicationRepository)
-          .filter(({ status }) => status === 'published').map(({ route }) => route),
-      ])
+      publishedChapters ??= new Set(readEffectiveCatalog(publicationRepository).entries
+        .filter(({ status }) => status === 'published').map((entry) => entry.route ?? chapterPath(entry)))
       if (publishedChapters.has(slug)) node.url = sitePath(target)
       return
     }
@@ -204,9 +200,12 @@ export function withGuides(local) {
       const guideSlugs = new Set(guides.map(({ slug }) => slug))
       let previousCatalogPages = new Map()
       async function loadCatalog() {
-        const catalog = readCatalog(publicationRepository)
-        const standalone = guideCatalog(publicationRepository)
-        const pages = [...catalogPages(catalog, standalone),
+        const effective = readEffectiveCatalog(publicationRepository)
+        const native = effective.entries.filter(({ collection }) => collection === 'native')
+        const standalone = effective.entries.filter(({ collection }) => collection === 'guide')
+        const catalog = { ...effective, entries: effective.entries.filter(({ collection }) =>
+          collection === 'tutorial' || collection === 'gallery') }
+        const pages = [...catalogPages(catalog, standalone), ...nativePages(native, standalone),
           ...guidePages(catalog, standalone).filter(({ source }) => !source)]
         const previousSources = new Set([...previousCatalogPages.values()].map(linkedSource))
         const sources = new Set()

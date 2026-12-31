@@ -148,45 +148,23 @@ Add numbered tutorials as `examples/stepN/stepN.py` and Gallery projects as
 generates its links, chapter and downloads from the pinned upstream inventory.
 See the [catalog authoring contract](catalog/README.md).
 
-### Add a standalone Guide
+### Add a native tutorial or a guide
 
-Create one English UTF-8 percent script at `examples/guides/<id>/<name>.py`.
-Begin with a Markdown cell containing an H1 title. Assign every cell a stable
-`id`, for example `# %% [markdown] id="intro"` or `# %% id="results"`.
-Use `$...$` for inline math and `$$` for display math. Keep images and other
-local files under `examples/` and declare them as inputs. Relative references
-within the notebook use the staged target path.
+Create one English UTF-8 percent script at
+`examples/native/<slug>/<module>.py` or `examples/guides/<slug>/<module>.py`.
+Begin with a Markdown cell containing an H1 title. Discovery derives the
+title, publication state and route from the script and its directory. Name
+helpers without percent cells or give private helpers a leading underscore.
 
-Add one entry to [`scripts/tutorial-guides.json`](scripts/tutorial-guides.json).
-For example, a guide named `my-guide` with one numerical table can use this entry.
+An optional adjacent `notebook.json` can set a description, native lesson order,
+or links such as `"related": ["step-6", "native/adaptive-poisson#notebook-result"]`.
+Use a stable explicit cell ID `# %% id="result"` for links to a cell. Declare
+shared inputs with repository-relative `path`, bundle-relative `target`,
+and `attribution`. The catalog discovers adjacent `assets/` files.
 
-```json
-{
-  "id": "my-guide",
-  "route": "guides/my-guide",
-  "title": "My guide",
-  "description": "Compute a result and check it against a known value.",
-  "source": "examples/guides/my-guide/example.py",
-  "status": "published",
-  "inputs": [],
-  "related": ["step-1"],
-  "run_profile": {
-    "command": "python example.py",
-    "execution": {
-      "checks": [{"cell": "results", "name": "value", "expected": 2.5, "atol": 1e-12, "rtol": 0}]
-    }
-  },
-  "expected_outputs": [{"cell": "results", "kind": "table"}]
-}
-```
-
-Each input has `path` in the repository, `target` in the bundle and
-`attribution`. `related` takes existing numbered or Code Gallery IDs. Use
-`implemented` while a guide is available for local execution and the notebook
-image only, then use `published` to add it to the Pages Guides index. Existing
-Markdown guides use `static`. When a guide begins to execute, keep its existing
-route and use `legacy_source` to retain links from its previous Markdown source.
-The same catalog preserves the Poisson, compiler and hyperelasticity URLs.
+The existing registry describes static Markdown guides. A guide replacing
+one of those pages can retain its previous route through `route` and
+`legacy_source` in its local annotation.
 
 Run the following from the repository root with the pinned notebook conversion
 toolchain. Install `scripts/requirements-notebook-execution.txt` and the guide's

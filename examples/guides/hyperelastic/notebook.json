@@ -1,0 +1,81 @@
+{
+  "description": "Solve intrinsic 2D hyperelastic equilibrium and verify reference energy, Piola and Cauchy stresses in VTU and PyVista.",
+  "inputs": [
+    {
+      "path": "examples/hyperelastic/hyperelastic.py",
+      "target": "hyperelastic.py",
+      "attribution": "Supplied with the py-dealii example"
+    },
+    {
+      "path": "examples/hyperelastic/postprocessing.py",
+      "target": "postprocessing.py",
+      "attribution": "Supplied with the py-dealii example"
+    }
+  ],
+  "landingLabel": "Hyperelasticity guide",
+  "related": [
+    "step-44"
+  ],
+  "legacy_source": "docs/tutorials/hyperelastic.md",
+  "run_profile": {
+    "execution": {
+      "timeout_seconds": 180,
+      "checks": [
+        {
+          "cell": "accepted-state",
+          "name": "undeformed_J",
+          "expected": 1.0,
+          "atol": 0.0,
+          "rtol": 0.0
+        },
+        {
+          "cell": "accepted-state",
+          "name": "affine_J",
+          "expected": 1.08,
+          "atol": 2e-06,
+          "rtol": 0.0
+        },
+        {
+          "cell": "accepted-state",
+          "name": "piola_difference",
+          "expected": 0.0,
+          "atol": 2e-06,
+          "rtol": 0.0
+        },
+        {
+          "cell": "accepted-state",
+          "name": "cauchy_asymmetry",
+          "expected": 0.0,
+          "atol": 2e-06,
+          "rtol": 0.0
+        },
+        {
+          "cell": "invalid-state",
+          "name": "invalid_points",
+          "expected": 3,
+          "atol": 0.0,
+          "rtol": 0.0
+        }
+      ]
+    }
+  },
+  "expected_outputs": [
+    {
+      "cell": "accepted-state",
+      "kind": "table"
+    },
+    {
+      "cell": "figures",
+      "kind": "image"
+    },
+    {
+      "cell": "invalid-state",
+      "kind": "text"
+    },
+    {
+      "cell": "invalid-state",
+      "kind": "image"
+    }
+  ],
+  "route": "tutorials/hyperelastic"
+}

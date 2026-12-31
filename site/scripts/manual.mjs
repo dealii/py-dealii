@@ -1,10 +1,14 @@
 import { posix } from 'node:path'
 import { catalogLandings } from '../catalog/pages.mjs'
-import { readCatalog } from '../catalog/validate.mjs'
-import { guideCatalog, guidePages } from './guide-catalog.mjs'
+import { readEffectiveCatalog } from '../catalog/validate.mjs'
+import { guidePages } from './guide-catalog.mjs'
 import { publicationRepository } from './notebook-site.mjs'
 
-export const standaloneGuides = guidePages(readCatalog(publicationRepository), guideCatalog(publicationRepository))
+const { entries } = readEffectiveCatalog(publicationRepository)
+export const standaloneGuides = guidePages(
+  { entries: entries.filter(({ collection }) => ['tutorial', 'gallery'].includes(collection)) },
+  entries.filter(({ collection }) => collection === 'guide'),
+)
 
 export const sections = [
   {

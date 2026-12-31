@@ -1,0 +1,50 @@
+{
+  "description": "Transfer a constrained field through one mesh change and compare two CG starts.",
+  "related": [
+    "step-6"
+  ],
+  "run_profile": {
+    "execution": {
+      "checks": [
+        {
+          "cell": "transfer-results",
+          "name": "polynomial_error",
+          "expected": 0,
+          "atol": 1e-13,
+          "rtol": 0
+        },
+        {
+          "cell": "transfer-results",
+          "name": "old_cells",
+          "expected": 20,
+          "atol": 0,
+          "rtol": 0
+        },
+        {
+          "cell": "transfer-results",
+          "name": "adapted_cells",
+          "expected": 38,
+          "atol": 0,
+          "rtol": 0
+        },
+        {
+          "cell": "transfer-results",
+          "name": "same_target",
+          "expected": 1,
+          "atol": 0,
+          "rtol": 0
+        }
+      ]
+    }
+  },
+  "expected_outputs": [
+    {
+      "cell": "transfer-results",
+      "kind": "table"
+    },
+    {
+      "cell": "transfer-results",
+      "kind": "text"
+    }
+  ]
+}

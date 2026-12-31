@@ -9,12 +9,12 @@ import sys
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.guide_catalog import GUIDES, registered_guides
-from scripts.tutorial_catalog import CATALOG, effective_catalog, read_catalog
+from scripts.guide_catalog import GUIDES, discovered_lessons, read_effective_catalog, registered_guides, related_links
+from scripts.tutorial_catalog import CATALOG, effective_catalog
 
 
 CONTENT_ROOTS = ("docs/tutorials/", "docs/code-gallery/")
-COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery", "guide": "guides"}
+COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery", "guide": "guides", "native": "native-tutorials"}
 EXECUTION_ROOTS = ("compiler/src/", "runtime/cpp/", "runtime/python/")
 PUBLICATION_FILES = {
     "compiler/pyproject.toml",
@@ -61,16 +61,15 @@ def guide_paths(guide):
 
 def catalog_paths(entry):
     paths = {*entry["assets"], *(source["path"] for source in entry["inputs"])}
-    paths.update(path for path in (entry["python"], entry["page"]) if path)
+    paths.update(path for path in (entry.get("python"), entry.get("page")) if path)
     return paths
 
 
 def registered_paths():
     root = Path(__file__).resolve().parents[1]
-    guides = registered_guides((root / GUIDES).read_bytes())
-    catalog = read_catalog(root)
-    return set().union(*(guide_paths(guide) for guide in guides),
-                       *(catalog_paths(entry) for entry in catalog["entries"]))
+    catalog = read_effective_catalog(root)
+    return set().union(*(guide_paths(entry) if entry["collection"] == "guide"
+                         else catalog_paths(entry) for entry in catalog["entries"]))
 
 
 def catalog_entries(catalog):
@@ -119,19 +118,28 @@ def snapshot(revision):
             "files": {path: files.get(path) for path in sorted(paths)},
         }
 
-    catalog = {"entries": []}
-    if CATALOG in files:
-        def read(path):
-            return git("show", f"{revision}:{path}")
+    def read(path):
+        return git("show", f"{revision}:{path}")
 
-        regular_files = {path for path, info in files.items() if info.startswith(("100644 ", "100755 "))}
-        catalog = effective_catalog(json.loads(read(CATALOG)), regular_files, read)
+    regular_files = {path for path, info in files.items() if info.startswith(("100644 ", "100755 "))}
+    catalog = effective_catalog(json.loads(read(CATALOG)), regular_files, read) if CATALOG in files else {"entries": []}
+    registered = registered_guides(read(GUIDES)) if GUIDES in files else []
+    local = list(discovered_lessons(regular_files, read, [guide for guide in registered if "source" in guide]))
+    chapters = {entry["id"]: entry for entry in [*catalog["entries"], *local]
+                if entry["collection"] != "guide"}
     related_chapters = {entry["id"]: [entry["title"], entry["status"], entry["collection"], entry["slug"]]
                         for entry in catalog["entries"]}
     for slug, metadata, paths in catalog_entries(catalog):
         add_entry(slug, metadata, paths)
-    if GUIDES in files:
-        for guide in registered_guides(git("show", f"{revision}:{GUIDES}")):
+    for lesson in local:
+        group = "Native tutorials" if lesson["collection"] == "native" else "Guides"
+        groups.setdefault(group, []).append((lesson["order"], lesson["route"]))
+        if lesson.get("landingLabel"):
+            guide_links.append([lesson["route"], lesson["landingLabel"]])
+        paths = guide_paths(lesson) if lesson["collection"] == "guide" else catalog_paths(lesson)
+        add_entry(lesson["route"], {**lesson, "related_links": related_links(lesson, chapters)}, paths)
+    if registered:
+        for guide in registered:
             slug = guide["route"] if "route" in guide else guide["slug"]
             public = guide.get("status") != "implemented"
             if public:

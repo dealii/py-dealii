@@ -13,6 +13,7 @@ import nbformat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import generate_notebooks as generator
+from tutorial_catalog import read_catalog
 
 
 STEP = '''# %% [markdown] id="introduction"
@@ -63,7 +64,7 @@ class GeneratorTests(unittest.TestCase):
         shutil.copyfile(generator.REPOSITORY / "scripts/guide_catalog.py", self.script.with_name("guide_catalog.py"))
         shutil.copyfile(Path(generator.__file__).with_name("tutorial_catalog.py"),
                         self.script.with_name("tutorial_catalog.py"))
-        catalog = generator.read_catalog(generator.REPOSITORY)
+        catalog = read_catalog(generator.REPOSITORY)
         by_id = {entry["id"]: entry for entry in catalog["entries"]}
         self.step = self.runnable(by_id["step-1"], "examples/step1/step1.py", STEP)
         self.gallery = self.runnable(
@@ -158,6 +159,53 @@ class GeneratorTests(unittest.TestCase):
         self.assertIn("missing file", self.cli("--guide", "measure", success=False).stderr)
         source.write_text(source.read_text().replace('# %% id="value"', '# %%'))
         self.assertIn("guide cells require an explicit ID", self.cli("--guide", "measure", success=False).stderr)
+
+    def test_discover_native_and_guide_without_registry(self):
+        source = '# %% [markdown]\n# # One-file lesson\n# %%\nprint("verified value", 42)\n'
+        native = self.write("examples/native/lesson/solve.py", source)
+        guide = self.write("examples/guides/lesson/use.py", source)
+        self.write("examples/guides/lesson/helper.py", "raise RuntimeError('not a percent script')\n")
+        self.cli("--native", "lesson")
+        self.cli("--guide", "lesson")
+        notebook = nbformat.read(self.output / "native/lesson/solve.ipynb", as_version=4)
+        self.assertEqual(notebook.cells[0].source, "# One-file lesson")
+        self.assertTrue((self.output / "guide/lesson/use.ipynb").is_file())
+        self.cli("--all")
+        self.cli("--all", "--check")
+
+        native.write_text(source.replace("One-file lesson", "Edited lesson"))
+        self.cli("--all", "--check", success=False)
+        self.cli("--all")
+        self.cli("--all", "--check")
+        self.write("examples/guides/lesson/duplicate.py", source)
+        self.assertIn("multiple primary percent scripts", self.cli("--all", success=False).stderr)
+        (guide.parent / "duplicate.py").unlink()
+        guide.rename(guide.with_name("renamed.py"))
+        native.unlink()
+        self.cli("--all", "--check", success=False)
+        self.cli("--all", output=self.root / "fresh")
+        self.assertFalse((self.root / "fresh/native/lesson").exists())
+        self.assertTrue((self.root / "fresh/guide/lesson/renamed.ipynb").is_file())
+
+    def test_detect_unsafe_inputs_and_resolve_related_sections(self):
+        source = '# %% [markdown]\n# # Local lesson\n# %% id="result"\nprint(42)\n'
+        self.write("examples/native/lesson/solve.py", source)
+        self.write("examples/guides/guide/use.py", source)
+        options = "examples/guides/guide/notebook.json"
+        self.write(options, json.dumps({"related": ["native/lesson#notebook-result"],
+                                        "legacy_source": "docs/tutorials/guide.md",
+                                        "route": "tutorials/guide"}))
+        entry = next(entry for entry in generator.catalog_entries(self.repository, None)
+                     if entry["collection"] == "guide")
+        self.assertEqual(entry["related_links"][0]["route"], "native-tutorials/lesson")
+        self.assertEqual(entry["related_links"][0]["section"], "notebook-result")
+        self.assertEqual(entry["route"], "tutorials/guide")
+        self.assertFalse((self.repository / entry["legacy_source"]).exists())
+        self.cli("--guide", "guide")
+        self.write(options, json.dumps({"inputs": [
+            {"path": "examples/shared/../mesh.txt", "target": "mesh.txt", "attribution": "Fixture"},
+        ]}))
+        self.assertIn("invalid input", self.cli("--guide", "guide", success=False).stderr)
 
     def test_select_convert_reproduce_and_run_staged_source(self):
         self.cli("--step", "1")

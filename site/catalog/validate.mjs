@@ -128,3 +128,13 @@ export function readCatalog(root = catalogRepository) {
   ], { encoding: 'utf8' })
   return validateCatalog(JSON.parse(catalog), root)
 }
+
+export function readEffectiveCatalog(root = catalogRepository) {
+  const raw = execFileSync('python3', [
+    path.join(catalogRepository, 'scripts/guide_catalog.py'), '--repository', root,
+  ], { encoding: 'utf8' })
+  const catalog = JSON.parse(raw)
+  validateCatalog({ ...catalog, entries: catalog.entries.filter(({ collection }) =>
+    collection === 'tutorial' || collection === 'gallery') }, root)
+  return catalog
+}

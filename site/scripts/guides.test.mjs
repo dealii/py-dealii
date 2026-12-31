@@ -98,12 +98,19 @@ test('routes guide links to the site and preserves source files and images', () 
 })
 
 
+function registryRecord(guide) {
+  const keys = ['id', 'route', 'title', 'description', 'status', 'source', 'legacy_source',
+    'inputs', 'related', 'landingLabel', 'downloads', 'run_profile', 'expected_outputs']
+  return Object.fromEntries(keys.filter((key) => Object.hasOwn(guide, key))
+    .map((key) => [key, guide[key]]))
+}
+
 test('standalone guide registration rejects duplicate routes and unknown chapters', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'guides-catalog-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const file = path.join(root, 'site/scripts/tutorial-guides.json')
   mkdirSync(path.dirname(file), { recursive: true })
-  const original = tutorials.find(({ status }) => status === 'static')
+  const original = registryRecord(tutorials.find(({ status }) => status === 'static'))
   const write = (...entries) => writeFileSync(file, JSON.stringify({ schema_version: 1, entries }))
   write(original, { ...original, id: 'copy' })
   assert.throws(() => guideCatalog(root), /Duplicate guide ID or route/)
@@ -122,7 +129,7 @@ test('a runnable guide can preserve a legacy tutorial route and its authored lin
   mkdirSync(path.dirname(file), { recursive: true })
   const chapter = { collection: 'tutorial', id: 'step-44', slug: 'step-44', title: 'Hyperelasticity', status: 'planned' }
   const catalog = { entries: [chapter] }
-  const original = tutorials.find(({ id }) => id === 'hyperelastic')
+  const original = registryRecord(tutorials.find(({ id }) => id === 'hyperelastic'))
   const write = (route) => writeFileSync(file, JSON.stringify({ schema_version: 1, entries: [{ ...original, route }] }))
   write('tutorials/hyperelastic')
   const [index, page] = guidePages(catalog, guideCatalog(root))

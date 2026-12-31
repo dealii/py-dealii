@@ -1,19 +1,23 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Ajv from 'ajv'
 import schema from '../catalog/guides.schema.json' with { type: 'json' }
+import { readEffectiveCatalog } from '../catalog/validate.mjs'
 import { sitePath } from './site-base.mjs'
 
 export const guideCatalogFile = 'site/scripts/tutorial-guides.json'
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 const validate = new Ajv({ strict: false }).compile(schema)
-const collections = { tutorial: 'tutorials', gallery: 'code-gallery' }
+const collections = { tutorial: 'tutorials', gallery: 'code-gallery', native: 'native-tutorials' }
 const chapterRoute = (entry) => `${collections[entry.collection]}/${entry.slug}`
 const safePath = (filename) => filename.split('/').every((part) => part !== '.' && part !== '..')
 const escapeMarkdown = (label) => label.replace(/[\\`*_\[\]<>|&]/g, '\\$&')
 
 export function guideCatalog(root = repository) {
+  if (existsSync(path.join(root, 'site/catalog/catalog.json'))) {
+    return readEffectiveCatalog(root).entries.filter(({ collection }) => collection === 'guide')
+  }
   const filename = path.join(root, guideCatalogFile)
   const catalog = JSON.parse(readFileSync(filename))
   if (!validate(catalog)) {
@@ -44,7 +48,7 @@ export function guidePages(numbered, guides) {
   for (const guide of guides) {
     const { id, title, route, source, description, related, status } = guide
     if (reserved.has(route)) throw new Error(`Guide route "${route}" conflicts with a catalog page`)
-    const links = related.map((name) => {
+    const links = guide.related_links?.map((link) => resolvedLink(link)) ?? related.map((name) => {
       const entry = chapters.get(name)
       if (!entry) throw new Error(`Guide ${id}: unknown related chapter ${name}`)
       const label = entry.collection === 'tutorial' ? `${name} · ${entry.title}` : entry.title
@@ -54,14 +58,43 @@ export function guidePages(numbered, guides) {
     })
     const after = links.length ? `## Related chapters\n\n${links.map((link) => `- ${link}`).join('\n')}` : ''
     if (status === 'published') {
-      const entry = { ...guide, collection: 'guide', slug: id, python: source, assets: [] }
+      const entry = { collection: 'guide', slug: id, python: source, assets: [], ...guide }
       pages.push({ slug: route, title, description, entry, after, legacySource: guide.legacy_source })
     } else if (status === 'static') {
       pages.push({ slug: route, source, description, downloads: guide.downloads, after })
     }
   }
-  const body = guides.filter(({ status }) => status !== 'implemented')
-    .map(({ route, title, description }) => `- [${escapeMarkdown(title)}](${sitePath(`${route}/`)}) · ${escapeMarkdown(description)}`)
-    .join('\n')
+  const body = guides.filter(({ status }) => status !== 'implemented').map(listItem).join('\n')
   return [{ slug: 'guides', title: 'Guides', description: 'Standalone Python examples and how-to guides.', body }, ...pages]
+}
+
+
+function resolvedLink({ id, title, route, section }) {
+  const label = id.startsWith('step-') ? `${id} · ${title}` : title
+  return `[${escapeMarkdown(label)}](${sitePath(`${route}/`)}${section ? '#' + section : ''})`
+}
+
+function listItem({ route, title, description }) {
+  const link = `- [${escapeMarkdown(title)}](${sitePath(`${route}/`)})`
+  return description ? `${link} · ${escapeMarkdown(description)}` : link
+}
+
+export function nativePages(entries, guides) {
+  if (!entries.length) return []
+  return [
+    { slug: 'native-tutorials', title: 'Native tutorials',
+      description: 'Original examples for learning py-dealii.',
+      body: entries.map(listItem).join('\n') },
+    ...entries.map((entry) => {
+      const links = entry.related_links.map(resolvedLink)
+      const relatedGuides = guides
+        .filter((guide) => guide.related_links?.some(({ id }) => id === entry.id))
+        .map(({ title, route }) => resolvedLink({ title, route, id: '' }))
+      const sections = []
+      if (links.length) sections.push('## Related chapters', links.map((link) => `- ${link}`).join('\n'))
+      if (relatedGuides.length) sections.push('## Related guides', relatedGuides.map((link) => `- ${link}`).join('\n'))
+      return { slug: entry.route, title: entry.title, description: entry.description, entry,
+        after: sections.join('\n\n') }
+    }),
+  ]
 }
