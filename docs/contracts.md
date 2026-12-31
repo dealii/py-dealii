@@ -184,3 +184,14 @@ index, optional boundary ID and pointwise kernel.
 against the active cell or exterior face and passes each matching group
 tensor to the caller's accumulation callback. The point samples, basis
 values and physical weights share the evaluator's quadrature order.
+
+`LocalAssembler.assemble_workstream` takes a compiled rank-(2, 1) pair and
+closed constraints for its exact DoF layout and mapping. Keep Python's GIL
+on the calling thread from native validation through the join. The mesh,
+layouts and mapping are read-only during that interval. Native workers use
+private `GlobalCellIntegrals` scratch and read immutable kernel and coefficient
+snapshots. They never acquire the GIL or call Python. Each active cell's copy
+data contains its summed volume and exterior contributions and native DoF
+indices. A serial copier scatters into a private system with the supplied
+constraints. Record worker and copier errors in the native loop and propagate
+them after the join. Publish the completed system only after validation.

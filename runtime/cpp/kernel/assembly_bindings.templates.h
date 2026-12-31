@@ -786,7 +786,10 @@ namespace py_dealii::detail
                           std::vector<unsigned int>, typename LocalCellAssembly::VolumeRules,
                           typename LocalCellAssembly::ExteriorRules, bool>())
             .def("cell", &LocalCellAssembly::cell, "cell"_a)
-            .def("face", &LocalCellAssembly::face, "cell"_a, "face_no"_a);
+            .def("face", &LocalCellAssembly::face, "cell"_a, "face_no"_a)
+            // Keep the calling thread's GIL while workers read native mesh/input state.
+            .def("assemble_workstream", &LocalCellAssembly::assemble_workstream,
+                 "constraints"_a);
         }
     }
   };

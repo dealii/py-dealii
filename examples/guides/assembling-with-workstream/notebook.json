@@ -1,0 +1,6 @@
+{
+  "description": "Assemble compiled UFL forms on native WorkStream workers with hanging-node and Dirichlet constraints.",
+  "expected_outputs": [
+    {"cell": "solve", "kind": "text"}
+  ]
+}
