@@ -135,6 +135,31 @@ that were skipped or never reported. The measurement summary distinguishes
 received quantities from expected quantities and names the missing ones.
 Code coverage is an independent list of instrumented counts.
 
+### Instrumented code coverage
+
+The [Code coverage workflow](https://github.com/dealii/py-dealii/actions/workflows/coverage.yml)
+runs independent Python and C++ jobs. On main it runs the installed-wheel
+suite and the native runtime CTest suite. Pull requests run a smaller pilot
+covering assembly, discretization, output, forms and native quadrature,
+plus Python test files mapped by the PR runtime planner.
+Each job reports the selected workload, tool, dependency image digest,
+revision, build and execution times, and covered and eligible line counts.
+The required PR and Pages checks run independently of coverage.
+
+Python coverage includes both installed packages, including eligible lines
+in modules the tests never import. C++ coverage combines the line counters
+from the instrumented installed extension and CTest in the same GCC build.
+A line covered by either suite counts once. The reports exclude tests,
+examples, third-party code and generated JIT sources.
+
+Open the workflow summary for changed-line counts and the source artifact
+for per-file uncovered lines. A base comparison requires an instrumented
+report from the latest attempt for the PR candidate's exact main parent
+and matching tools and image. The artifact includes machine-readable
+measurement, evidence, and badge data with the run and attempt IDs.
+An unavailable measurement has an explicit error and carries no percentage.
+No minimum coverage or coverage delta is enforced.
+
 ## Binding selection and Python object tests
 
 The [completed comparison](../runtime/cpp/discretization/README.md) records the equivalent probe extensions and their build results. The runtime uses nanobind. Keep the tests for construction, deletion, garbage collection and retention of a handler after dropping Python references to its dependencies.

@@ -1,0 +1,137 @@
+name: Code coverage
+
+on:
+  pull_request:
+    paths: &coverage_paths
+      - compiler/**
+      - runtime/**
+      - tests/**
+      - examples/**
+      - .github/coverage/**
+      - .github/workflows/coverage.yml
+      - .github/dependencies/pull-image.sh
+      - docker/Dockerfile
+      - scripts/code_coverage.py
+      - scripts/verification_evidence.py
+  push:
+    branches: [main]
+    paths: *coverage_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    if: github.repository == 'dealii/py-dealii'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    name: ${{ matrix.job }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            job: Python coverage
+          - language: cpp
+            job: C++ coverage
+    env:
+      LANGUAGE: ${{ matrix.language }}
+      JOB_NAME: ${{ matrix.job }}
+      WORKLOAD: ${{ github.event_name == 'pull_request' && 'pilot' || 'full' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Prepare source manifest and reporter
+        run: |
+          mkdir -m 0777 "$RUNNER_TEMP/coverage"
+          mkdir "$RUNNER_TEMP/coverage-tools" "$RUNNER_TEMP/coverage-report"
+          python -m pip install 'jsonschema==4.26.0'
+          if [[ "$LANGUAGE" == python ]]; then
+            python -m pip download --only-binary=:all: --no-deps -d "$RUNNER_TEMP/coverage-tools" 'coverage==7.13.5'
+          fi
+          python scripts/code_coverage.py manifest --revision "$GITHUB_SHA" --output "$RUNNER_TEMP/coverage/manifest.json"
+      - name: Read the exact trusted base measurement
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(git rev-parse HEAD^1)
+          echo "BASE_REVISION=$base" >> "$GITHUB_ENV"
+          git diff --name-only --no-renames -z "$base" HEAD |
+            python .github/pr_checks.py --summary "$RUNNER_TEMP/coverage/selection.md" |
+            sed -n 's/^runtime_plan=//p' > "$RUNNER_TEMP/coverage/selection.json"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/coverage.yml/runs" \
+            -f branch=main -f head_sha="$base" -F per_page=30 |
+            jq -e --arg repository "$GITHUB_REPOSITORY" '
+              [.workflow_runs[] | select(.head_repository.full_name == $repository and
+                (.event == "push" or .event == "workflow_dispatch"))] | max_by(.id)
+            ' > "$RUNNER_TEMP/coverage/latest.json" || exit 0
+          if jq -e '.status == "completed" and .conclusion == "success"' "$RUNNER_TEMP/coverage/latest.json"; then
+            read -r run attempt < <(jq -r '[.id, .run_attempt] | @tsv' "$RUNNER_TEMP/coverage/latest.json")
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "coverage-$LANGUAGE-$attempt" \
+              -D "$RUNNER_TEMP/coverage/baseline" || echo 'Exact trusted coverage artifact unavailable.'
+          fi
+      - name: Pull the pinned dependency image with read access
+        id: dependencies
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          image=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/Dockerfile)
+          bash .github/dependencies/pull-image.sh "$image" amd64
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Run instrumented installed packages offline
+        id: measurement
+        env:
+          IMAGE: ${{ steps.dependencies.outputs.image }}
+        run: |
+          docker run --rm --pull never --network none --entrypoint bash \
+            -v "$PWD:/source:ro" -v "$RUNNER_TEMP/coverage:/coverage" \
+            -v "$RUNNER_TEMP/coverage-tools:/tools:ro" "$IMAGE" \
+            /source/.github/coverage/run.sh "$LANGUAGE" "$WORKLOAD"
+      - name: Publish measurement or explicit error
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.dependencies.outputs.image }}
+          OUTCOME: ${{ steps.measurement.outcome }}
+        run: |
+          job_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == env.JOB_NAME) | .id')
+          baseline=()
+          if [[ -n "${BASE_REVISION:-}" ]]; then
+            baseline=(--base "$BASE_REVISION" --latest "$RUNNER_TEMP/coverage/latest.json"
+              --baseline "$RUNNER_TEMP/coverage/baseline/measurement.json")
+          fi
+          python scripts/code_coverage.py publish --job-id "$job_id" --image "$IMAGE" \
+            --outcome "$OUTCOME" --language "$LANGUAGE" --workload "$WORKLOAD" \
+            --manifest "$RUNNER_TEMP/coverage/manifest.json" --raw "$RUNNER_TEMP/coverage/raw.json" \
+            --output "$RUNNER_TEMP/coverage-report" "${baseline[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload source report, evidence, and badge
+        if: always()
+        id: artifact
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: ${{ github.event_name == 'pull_request' && 'pr-coverage' || 'coverage' }}-${{ matrix.language }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coverage-report
+          if-no-files-found: error
+      - name: Link source report
+        if: always() && steps.artifact.outcome == 'success'
+        env:
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: echo "[Coverage artifact with per-file source report]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
