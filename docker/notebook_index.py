@@ -19,11 +19,14 @@ def render(template, notebooks):
     for collection, heading in (("native", "Native tutorials"), ("tutorial", "Porting of deal.II tutorials"),
                                 ("gallery", "Code Gallery"), ("guide", "Guides")):
         lines.extend([f"## {heading}", ""])
+        if collection == "tutorial":
+            lines.extend(["[Open the tutorial map](https://dealii.github.io/py-dealii/tutorials/)", ""])
+        first = len(lines)
         for entry, name in notebooks:
             if entry["collection"] == collection:
                 title = re.sub(r"([\\\[\]<>`*_&])", r"\\\1", " ".join(entry["title"].split()))
                 lines.append(f"- [{title}](downloads/{bundle_path(entry) / name})")
-        if lines[-1] == "":
+        if len(lines) == first:
             lines.append("No notebooks available yet.")
         lines.append("")
     cells[0].source = "\n".join(lines).rstrip()

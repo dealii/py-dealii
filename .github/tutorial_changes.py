@@ -36,6 +36,7 @@ PUBLICATION_FILES = {
     "site/catalog/tutorial-map.mjs",
     "site/catalog/validate.mjs",
     "site/scripts/guide-catalog.mjs",
+    "site/scripts/manual.mjs",
     "site/scripts/guides.mjs",
     "site/scripts/notebook-artifacts.mjs",
     "site/scripts/notebook-chapters.mjs",
@@ -43,9 +44,12 @@ PUBLICATION_FILES = {
     "site/scripts/notebook-site.mjs",
     "site/scripts/page-render-cache.mjs",
     "site/src/components/TutorialMap.astro",
+    "site/src/components/Hero.astro",
+    "site/src/components/SiteTitle.astro",
     "site/src/components/TutorialPageTitle.astro",
     "site/src/components/tutorial-map.ts",
     "site/src/styles/site.css",
+    "site/src/content/docs/index.mdx",
 }
 
 

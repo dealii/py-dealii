@@ -4,7 +4,7 @@ import starlight from '@astrojs/starlight'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { linkFromGuide } from './scripts/guides.mjs'
-import { guideDownloadFile, guides, sections } from './scripts/manual.mjs'
+import { guideDownloadFile, guides, sections, tutorialNavigation } from './scripts/manual.mjs'
 import { publicationRepository } from './scripts/notebook-site.mjs'
 import { notebookDownloads } from './scripts/notebook-downloads.mjs'
 import { base, github } from './scripts/site-base.mjs'
@@ -23,6 +23,7 @@ export default defineConfig({
     // The prerender bundle lives outside the repository source tree.
     define: {
       __PY_DEALII_GUIDE_DOWNLOADS__: JSON.stringify(guideDownloads),
+      __PY_DEALII_TUTORIAL_NAVIGATION__: JSON.stringify(tutorialNavigation),
       __PY_DEALII_CATALOG__: JSON.stringify({
         root: publicationRepository,
         loader: new URL('./catalog/validate.mjs', import.meta.url).href,
@@ -52,10 +53,8 @@ export default defineConfig({
         Footer: './src/components/Footer.astro',
       },
       social: [{ icon: 'github', label: 'GitHub', href: github }],
-      sidebar: sections.map(({ label, guides }) => ({
-        label,
-        items: guides.map(({ slug }) => ({ slug })),
-      })),
+      sidebar: sections.map(({ label, slug, guides }) =>
+        slug ? { label, slug } : { label, items: guides.map(({ slug }) => ({ slug })) }),
     }),
     notebookDownloads(),
   ],

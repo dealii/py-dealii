@@ -2,7 +2,7 @@ import { github, sitePath } from '../scripts/site-base.mjs'
 import { guideCatalog } from '../scripts/guide-catalog.mjs'
 
 export const catalogLandings = [
-  { collection: 'tutorial', slug: 'tutorials', title: 'Tutorials',
+  { collection: 'tutorial', slug: 'tutorials', title: 'Porting of deal.II tutorials',
     description: 'Browse the numbered deal.II tutorials, topics and reading prerequisites.' },
   { collection: 'gallery', slug: 'code-gallery', title: 'Code Gallery',
     description: 'Browse contributed deal.II projects, topics and reading prerequisites.' },

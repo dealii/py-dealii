@@ -39,7 +39,7 @@ class TutorialMap extends HTMLElement {
     const title = this.querySelector<HTMLHeadingElement>(titleSelector)!
     const body = document.querySelector<HTMLElement>(contentSelector)!
     const original: Chapter = { title: title.textContent!, documentTitle: document.title, body: body.cloneNode(true) as Element }
-    const landingTitle = 'Tutorials'
+    const landingTitle = this.dataset.landingTitle!
     let active = current
     let pending: AbortController | undefined
 

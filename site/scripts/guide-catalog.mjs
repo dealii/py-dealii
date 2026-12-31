@@ -92,17 +92,16 @@ function listItem({ route, title, description }) {
 }
 
 export function nativePages(entries, guides) {
-  if (!entries.length) return []
   return [
     { slug: 'native-tutorials', title: 'Native tutorials',
       description: 'Original examples for learning py-dealii.',
-      body: entries.map(listItem).join('\n') },
+      body: entries.length ? entries.map(listItem).join('\n') : 'No native tutorials have been published yet.' },
     ...entries.map((entry) => {
       const links = entry.related_links.map(resolvedLink)
       const relatedGuides = guides
-        .filter((guide) => guide.related_links?.some(({ id }) => id === entry.id))
+        .filter((guide) => guide.status !== 'implemented' && guide.related_links?.some(({ id }) => id === entry.id))
         .map(({ title, route }) => resolvedLink({ title, route, id: '' }))
-      const sections = []
+      const sections = [`[All native tutorials](${sitePath('native-tutorials/')})`]
       if (links.length) sections.push('## Related chapters', links.map((link) => `- ${link}`).join('\n'))
       if (relatedGuides.length) sections.push('## Related guides', relatedGuides.map((link) => `- ${link}`).join('\n'))
       return { slug: entry.route, title: entry.title, description: entry.description, entry,

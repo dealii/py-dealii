@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { preview } from 'astro'
 import { unzipSync } from 'fflate'
 import { parse } from 'parse5'
+import { chromium } from 'playwright-core'
 import sharp from 'sharp'
 import { readExecutedBundle, sha256 } from './notebook-artifacts.mjs'
 import { readCatalog } from '../catalog/validate.mjs'
@@ -527,6 +528,13 @@ test('one committed percent script produces a checked chapter, downloads and the
   })
   const prefix = 'tutorial/step-104'
   const chapter = 'tutorials/step-104/'
+  const findLink = (html, title, href) => [...elements(parse(html))].some((node) =>
+    node.tagName === 'a' && text(node).trim() === title && attrs(node).href === href)
+  const home = readFileSync(path.join(dist, 'index.html'), 'utf8')
+  assert.ok(findLink(home, 'Native tutorials', '/py-dealii/native-tutorials/'))
+  assert.ok(findLink(home, 'Porting of deal.II tutorials', '/py-dealii/tutorials/'))
+  const emptyNative = readFileSync(path.join(dist, 'native-tutorials/index.html'), 'utf8')
+  assert.match(emptyNative, /No native tutorials have been published yet/)
   const landing = readFileSync(path.join(dist, 'tutorials/index.html'), 'utf8')
   assert.ok(landing.includes('/py-dealii/' + chapter))
   assert.ok(landing.includes('id="reading-step-104"'))
@@ -626,18 +634,85 @@ test('one committed percent script produces a checked chapter, downloads and the
   const localRuns = path.join(root, 'local-executions')
   assert.match(produce(localRuns, clean), /Execution summary: 1 reused, 2 executed/)
   const localDist = path.join(root, 'local-dist')
-  execFileSync(process.execPath, [astro, 'build', '--outDir', localDist], {
-    cwd: site, env: { ...env, PY_DEALII_NOTEBOOKS: localRuns, PY_DEALII_CATALOG_ROOT: repository,
-      ASTRO_TELEMETRY_DISABLED: '1' },
-  })
-  for (const { route, bundle, name } of synthetic) {
-    const html = readFileSync(path.join(localDist, route, 'index.html'), 'utf8')
-    assert.match(html, /id="notebook-curve"/)
-    assert.match(html, /alt="Figure from cell curve"/)
-    const folder = path.join(localDist, 'downloads', bundle)
-    const zip = unzipSync(readFileSync(path.join(folder, 'bundle.zip')))
-    for (const member of [name + '.py', name + '.ipynb', 'manifest.json']) {
-      assert.deepEqual(Buffer.from(zip[member]), readFileSync(path.join(folder, member)))
+  for (const [prefix, directory] of [['/py-dealii/', localDist],
+    ['/alternate/manual/', path.join(root, 'local-alternate')]]) {
+    execFileSync(process.execPath, [astro, 'build', '--outDir', directory], {
+      cwd: site, env: { ...env, PY_DEALII_BASE: prefix, PY_DEALII_NOTEBOOKS: localRuns,
+        PY_DEALII_CATALOG_ROOT: repository, ASTRO_TELEMETRY_DISABLED: '1' },
+    })
+    const home = readFileSync(path.join(directory, 'index.html'), 'utf8')
+    for (const [label, route] of [['Native tutorials', 'native-tutorials/lesson/'],
+      ['Porting of deal.II tutorials', 'tutorials/'], ['Guides', 'guides/'], ['Code Gallery', 'code-gallery/']]) {
+      assert.ok(findLink(home, label, prefix + route), `${prefix} home link for ${label}`)
+    }
+    const browserBinary = process.env.PY_DEALII_CHROMIUM
+      ?? ['/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync)
+    await t.test(`collection navigation at ${prefix}`, {
+      skip: !browserBinary && !process.env.GITHUB_ACTIONS && 'Set PY_DEALII_CHROMIUM to a Chromium executable',
+    }, async () => {
+      assert.ok(browserBinary, 'Chromium executable for the navigation regression')
+      const server = await preview({
+        root: site, outDir: directory, base: prefix, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
+      })
+      const origin = `http://${server.host}:${server.port}${prefix}`
+      let browser
+      try {
+        browser = await chromium.launch({ executablePath: browserBinary, headless: true })
+        for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) {
+          const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: theme })
+          try {
+            await page.goto(origin)
+            const hero = page.locator('.hero')
+            const native = hero.getByRole('link', { name: 'Native tutorials', exact: true })
+            assert.equal(await native.getAttribute('href'), prefix + 'native-tutorials/lesson/')
+            await native.press('Enter')
+            await page.waitForURL(origin + 'native-tutorials/lesson/')
+            await page.getByRole('heading', { name: 'Plot a quadratic', level: 1 }).waitFor()
+            assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
+            assert.ok(await page.locator(`main a[href="${prefix}downloads/native/lesson/teach.ipynb"]`).count())
+            await page.reload()
+            await page.getByRole('heading', { name: 'Plot a quadratic', level: 1 }).waitFor()
+            await page.goBack()
+            await page.waitForURL(origin)
+            await hero.getByRole('link', { name: 'Porting of deal.II tutorials', exact: true }).press('Enter')
+            await page.waitForURL(origin + 'tutorials/')
+            await page.getByRole('heading', { name: 'Porting of deal.II tutorials', level: 1 }).waitFor()
+            assert.ok(await page.locator('tutorial-map').count())
+            const sidebar = page.locator('#starlight__sidebar')
+            assert.equal(await sidebar.count(), 1)
+            assert.equal(await sidebar.locator('a[href*="/tutorials/step-"]').count(), 0)
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+            await page.goBack()
+            await page.goForward()
+            await page.waitForURL(origin + 'tutorials/')
+            for (const [name, route] of [['Guides', 'guides/'], ['Code Gallery', 'code-gallery/']]) {
+              await page.goto(origin)
+              await page.locator('main').getByRole('link', { name, exact: true }).click()
+              await page.waitForURL(origin + route)
+              await page.getByRole('heading', { name, level: 1 }).waitFor()
+            }
+          } finally {
+            await page.close()
+          }
+        }
+      } finally {
+        await browser?.close()
+        await server.stop()
+      }
+    })
+    const native = readFileSync(path.join(directory, 'native-tutorials/lesson/index.html'), 'utf8')
+    assert.ok(findLink(native, 'All native tutorials', prefix + 'native-tutorials/'))
+    assert.ok(findLink(native, 'Porting of deal.II tutorials', prefix + 'tutorials/'))
+    assert.doesNotMatch(native, /<tutorial-map/)
+    for (const { route, bundle, name } of synthetic) {
+      const html = readFileSync(path.join(directory, route, 'index.html'), 'utf8')
+      assert.match(html, /id="notebook-curve"/)
+      assert.match(html, /alt="Figure from cell curve"/)
+      const folder = path.join(directory, 'downloads', bundle)
+      const zip = unzipSync(readFileSync(path.join(folder, 'bundle.zip')))
+      for (const member of [name + '.py', name + '.ipynb', 'manifest.json']) {
+        assert.deepEqual(Buffer.from(zip[member]), readFileSync(path.join(folder, member)))
+      }
     }
   }
 
@@ -652,6 +727,10 @@ test('one committed percent script produces a checked chapter, downloads and the
     'assert len(verify_downloads(root, image)) == 3',
   ].join('\n'), project, repository, localImage, localRuns]), /Execution summary: 3 reused, 0 executed/)
   const start = readFileSync(path.join(localImage, 'Start.ipynb'), 'utf8')
+  const startIndex = JSON.parse(start).cells.find(({ id }) => id === 'catalog-index').source
+  const startText = Array.isArray(startIndex) ? startIndex.join('') : startIndex
+  assert.match(startText, /^## Native tutorials\s+- .*downloads\/native\/lesson\/teach\.ipynb/)
+  assert.match(startText, /## Porting of deal\.II tutorials\s+\[Open the tutorial map\]/)
   for (const { bundle, name } of synthetic) {
     assert.ok(start.includes(`downloads/${bundle}/${name}.ipynb`))
     assert.deepEqual(readFileSync(path.join(localImage, 'downloads', bundle, name + '.ipynb')),
