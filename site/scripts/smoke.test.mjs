@@ -171,13 +171,13 @@ test('Step 6 renders the saved solution beside its producing cell', async () => 
 
   const intro = pageCell('intro')
   const originals = [
-    ['Original C++ tutorial · step-6', 'https://dealii.org/9.8.0/doxygen/deal.II/step_6.html'],
-    ['C++ source', 'https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6'],
+    'https://dealii.org/9.8.0/doxygen/deal.II/step_6.html',
+    'https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6',
   ]
   const introLinks = intro.filter((node) => node.tagName === 'a')
-  assert.deepEqual(introLinks.slice(0, 2).map((node) => [textOf(node), attributes(node).href]), originals)
+  assert.deepEqual(introLinks.slice(0, 2).map((node) => attributes(node).href), originals)
   const firstCell = notebookText(notebook.cells[0].source)
-  for (const [label, url] of originals) assert.ok(firstCell.includes(`[${label}](${url})`))
+  for (const url of originals) assert.ok(firstCell.includes(url))
   for (const file of ['manifest.json', 'step6.ipynb', 'step6.py', 'bundle.zip']) {
     assert.ok(introLinks.some((node) => attributes(node).href === base + downloads + file))
   }

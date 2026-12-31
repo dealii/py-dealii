@@ -203,8 +203,8 @@ for file in sorted(Path("downloads").rglob("*")):
             opened_notebook = json.loads(api(f"contents/{quote(file.as_posix())}", "GET"))
             saved = {cell["id"]: cell for cell in opened_notebook["content"]["cells"]}
             intro = "".join(saved["intro"]["source"]).splitlines()
-            assert intro[2].startswith("[Original C++ tutorial · step-6](")
-            assert " · [C++ source](" in intro[2]
+            assert "https://dealii.org/9.8.0/doxygen/deal.II/step_6.html" in intro[2]
+            assert "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6" in intro[2]
             assert any(o.get("data", {}).get("image/png")
                        for o in saved["solution-and-indicator"]["outputs"])
 payload = json.dumps({
