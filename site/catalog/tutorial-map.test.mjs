@@ -21,7 +21,7 @@ test('the map follows catalog publication and upstream relationships', () => {
   step.description = 'Pinned chapter tooltip'
   step.kind = 'basic'
   const pages = catalogPages(catalog)
-  const { current, byId, collections } = tutorialMap(catalog, 'tutorials/step-2')
+  const { current, byId, chapters } = tutorialMap(catalog, 'tutorials/step-2')
   assert.equal(current.href, sitePath('tutorials/step-2/'))
   assert.ok(pages.some(({ slug, entry }) => slug === 'tutorials/step-2' && entry === step))
   assert.equal(current.description, 'Pinned chapter tooltip')
@@ -29,5 +29,11 @@ test('the map follows catalog publication and upstream relationships', () => {
   assert.equal(current.original, step.upstream.documentation)
   assert.equal(byId.get('MCMC-Laplace').href,
     'https://dealii.org/9.8.0/doxygen/deal.II/code_gallery_MCMC_Laplace.html')
-  assert.deepEqual(collections.map(({ count }) => count), [91, 32])
+  const landing = tutorialMap(catalog, 'tutorials')
+  assert.equal(landing.collection, 'tutorial')
+  assert.equal(landing.landing, sitePath('tutorials/'))
+  assert.equal(landing.current, undefined)
+  assert.equal(landing.byId.get(step.id).reading, sitePath('tutorials/#reading-step-2'))
+  assert.deepEqual(['tutorial', 'gallery'].map((group) =>
+    chapters.filter(({ collection }) => collection === group).length), [91, 32])
 })

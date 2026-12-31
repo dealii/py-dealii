@@ -29,7 +29,7 @@ function label(entry) {
   return startsWithStep.test(entry.title) ? entry.title : `${entry.id} · ${entry.title}`
 }
 
-function readingURL(entry) {
+export function readingURL(entry) {
   return sitePath(`${collections.get(entry.collection).slug}/#reading-${entry.slug}`)
 }
 
@@ -84,7 +84,8 @@ function catalogGraph(entries) {
   ]]))
 }
 
-function landingPage(landing, entries, graph, guides) {
+function landingPage(landing, entries, graph) {
+  if (landing.collection === 'tutorial') return ''
   const topics = new Map()
   for (const entry of entries) {
     if (!topics.has(entry.topic)) topics.set(entry.topic, [])
@@ -92,12 +93,8 @@ function landingPage(landing, entries, graph, guides) {
   }
 
   return [
-    landing.collection === 'tutorial'
-      ? guides.filter(({ landingLabel, status }) => landingLabel && status !== 'implemented')
-        .map(({ landingLabel, route }) => link(landingLabel, sitePath(`${route}/`))).join(' · ')
-      : '',
     'Planned entries link to the original deal.II documentation.',
-    landing.collection === 'tutorial' ? '## Browse by number' : '## Browse by title',
+    '## Browse by title',
     entries.map(browseEntry).join('\n'),
     '## Browse by topic',
     ...[...topics.keys()].sort().flatMap((topic) => [
@@ -125,7 +122,7 @@ export function catalogPages(catalog, guides = guideCatalog()) {
     group.sort(landing.collection === 'tutorial'
       ? (left, right) => Number(left.id.slice(5)) - Number(right.id.slice(5))
       : (left, right) => left.title.localeCompare(right.title, 'en'))
-    return { ...landing, body: landingPage(landing, group, graph, guides), tableOfContents: { maxHeadingLevel: 2 } }
+    return { ...landing, body: landingPage(landing, group, graph), tableOfContents: { maxHeadingLevel: 2 } }
   })
   const published = entries.filter((entry) => entry.status === 'published').map((entry) => {
     const related = guides.filter((guide) => guide.status !== 'implemented' && guide.related.includes(entry.id))

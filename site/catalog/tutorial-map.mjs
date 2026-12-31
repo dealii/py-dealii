@@ -1,4 +1,4 @@
-import { catalogLandings, chapterPath } from './pages.mjs'
+import { catalogLandings, chapterPath, readingURL } from './pages.mjs'
 import { github, sitePath } from '../scripts/site-base.mjs'
 
 export function tutorialMap(catalog, currentRoute) {
@@ -10,6 +10,7 @@ export function tutorialMap(catalog, currentRoute) {
       id, collection, title, slug, topic, kind, description, prerequisites, route,
       published,
       href: published ? sitePath(route + '/') : upstream.documentation,
+      reading: readingURL(entry),
       original: upstream.documentation,
       source: upstream.program ?? upstream.source,
       python: !published && entry.python ? `${github}/blob/main/${entry.python}` : null,
@@ -28,10 +29,13 @@ export function tutorialMap(catalog, currentRoute) {
     for (const id of chapter.prerequisites) byId.get(id).followUps.push(chapter.id)
   }
   const current = chapters.find((chapter) => chapter.route === currentRoute && chapter.published)
-  const collections = catalogLandings.map(({ collection, title }) => ({
-    collection, title, count: chapters.filter((chapter) => chapter.collection === collection).length,
-  }))
-  return { current, chapters, collections, byId }
+  const activeLanding = catalogLandings.find(({ slug }) => slug === currentRoute)
+    ?? catalogLandings.find(({ collection }) => collection === current?.collection)
+  return {
+    current, chapters, byId,
+    collection: activeLanding?.collection,
+    landing: activeLanding && sitePath(activeLanding.slug + '/'),
+  }
 }
 
 export function mapTitle(chapter) {

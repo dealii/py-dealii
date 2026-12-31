@@ -6,7 +6,7 @@ import TutorialMap from './TutorialMap.astro'
 declare const __PY_DEALII_CATALOG__: { root: string; loader: string }
 
 const { id } = Astro.locals.starlightRoute.entry
-const catalogRoute = /^(tutorials|code-gallery)\//.test(id)
+const catalogRoute = id === 'tutorials' || /^(tutorials|code-gallery)\//.test(id)
 let map
 if (catalogRoute) {
   const { root, loader } = __PY_DEALII_CATALOG__
@@ -14,4 +14,4 @@ if (catalogRoute) {
   map = tutorialMap(readCatalog(root), id)
 }
 ---
-{map?.current ? <TutorialMap map={map}><DefaultPageTitle /></TutorialMap> : <DefaultPageTitle />}
+{map?.collection ? <TutorialMap map={map}><DefaultPageTitle /></TutorialMap> : <DefaultPageTitle />}
