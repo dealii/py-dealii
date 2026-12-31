@@ -1,0 +1,49 @@
+{
+  "run_profile": {
+    "command": "python step4.py",
+    "description": "Full deal.II 9.8.0 Step-4 square and cube with four global refinements, manual and UFL assembly.",
+    "execution": {
+      "timeout_seconds": 120,
+      "memory_mib": 6144,
+      "args": ["--refinements", "4"],
+      "checks": [
+        {"cell": "results", "name": "active_2d", "expected": 256, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "total_2d", "expected": 341, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "dofs_2d", "expected": 289, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "boundary_2d", "expected": 64, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "integral_2d", "expected": 6.4, "atol": 1e-12, "rtol": 0},
+        {"cell": "results", "name": "center_2d", "expected": 1.321362237062308, "atol": 2e-11, "rtol": 0},
+        {"cell": "results", "name": "active_3d", "expected": 4096, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "total_3d", "expected": 4681, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "dofs_3d", "expected": 4913, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "boundary_3d", "expected": 1538, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "integral_3d", "expected": 19.2, "atol": 1e-12, "rtol": 0},
+        {"cell": "results", "name": "center_3d", "expected": 1.50141905006056, "atol": 2e-11, "rtol": 0}
+      ]
+    },
+    "full": {
+      "timeout_seconds": 120,
+      "memory_mib": 6144,
+      "args": ["--refinements", "4"],
+      "checks": [
+        {"cell": "results", "name": "active_2d", "expected": 256, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "total_2d", "expected": 341, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "dofs_2d", "expected": 289, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "boundary_2d", "expected": 64, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "integral_2d", "expected": 6.4, "atol": 1e-12, "rtol": 0},
+        {"cell": "results", "name": "center_2d", "expected": 1.321362237062308, "atol": 2e-11, "rtol": 0},
+        {"cell": "results", "name": "active_3d", "expected": 4096, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "total_3d", "expected": 4681, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "dofs_3d", "expected": 4913, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "boundary_3d", "expected": 1538, "atol": 0, "rtol": 0},
+        {"cell": "results", "name": "integral_3d", "expected": 19.2, "atol": 1e-12, "rtol": 0},
+        {"cell": "results", "name": "center_3d", "expected": 1.50141905006056, "atol": 2e-11, "rtol": 0}
+      ]
+    }
+  },
+  "expected_outputs": [
+    {"cell": "results", "kind": "text"},
+    {"cell": "solution-2d", "kind": "image"},
+    {"cell": "solution-3d", "kind": "image"}
+  ]
+}
