@@ -13,7 +13,7 @@ from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
 from .grid_out import GridOut
 from .kelly_estimator import KellyErrorEstimator
-from .linear import LinearSolveError, PreconditionJacobi, SolverControl, SolverGMRES, solve
+from .linear import LinearSolveError, solve
 from .local_assembly import LocalAssembler
 from .matrix_tools import MatrixTools
 from .nonlinear import SolveReport
@@ -26,6 +26,7 @@ from .vector_tools import VectorTools, errornorm, errornorms
 from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, QTrapezoid, Quadrature
 from .solution_transfer import SolutionTransfer
 from .spatial_function import SpatialFunction, vectorized
+from .linear import PreconditionJacobi, SolverControl, SolverGMRES
 
 __all__ = [
     "AssembledSystem",
