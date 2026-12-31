@@ -62,7 +62,7 @@ def _evaluator(name, space_or_mapping, element_or_rule, quadrature, mapping, fla
                 raise TypeError(f"{name} expects one quadrature argument")
             quadrature = element_or_rule
         space.validate_layout()
-        mapping = _resolve_mapping(space.triangulation, mapping)
+        mapping = _resolve_mapping(space.triangulation, mapping, allow_curved=True)
         element = space.finite_element
         layout = space.dof_handler._handle
         vector = bool(space.ufl_element().reference_value_shape)

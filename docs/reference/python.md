@@ -102,14 +102,23 @@ d.TriangulationFace
 d.TriangulationFace.set_boundary_id(boundary_id)
 d.DoFCell
 d.Mapping
+d.MappingQ(degree)
 d.MappingQ1()
 d.FE_Q(degree)
 d.FE_SimplexP(degree)
 d.FESystem(base_element, multiplicity)
 ```
 
-`Mapping` is the native mapping base type, and `MappingQ1` supplies its
-concrete quadrilateral Q1 implementation. `FE_SimplexP` creates a scalar P1
+`Mapping` is the native mapping base type. `MappingQ(degree)` supplies a
+tensor-product polynomial geometry map with a positive integer `degree`.
+On planar quadrilaterals pass it explicitly to
+`FEValues(V, rule, mapping=mapping)` or `FEFaceValues(V, rule, mapping=mapping)`
+to sample manifold geometry independently of the field degree. The evaluator
+retains the mapping. The triangulation still selects its default map
+independently, and `MappingQ1()` remains the degree-one constructor.
+Compiled UFL assembly continues to require a degree-one map.
+
+`FE_SimplexP` creates a scalar P1
 or P2 triangle element handle. With the explicit space construction path, distribute the selected element with `dh.distribute_dofs(fe)` and
 inspect the layout with `dh.n_dofs()`. The handler and space retain the same
 triangulation. The space checks the identity of the triangulation and the

@@ -180,6 +180,15 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_face_values_check.py"
             "$<TARGET_FILE:test_reference_face_values>"
   )
+  add_executable(test_reference_mapping_q ../tests/discretization/reference_mapping_q.cc)
+  target_link_libraries(test_reference_mapping_q PRIVATE dealii::dealii)
+  add_test(
+    NAME native_mapping_q
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_mapping_q_check.py"
+            "$<TARGET_FILE:test_reference_mapping_q>"
+  )
   add_executable(test_reference_cells ../tests/discretization/reference_cells.cc)
   target_link_libraries(test_reference_cells PRIVATE dealii::dealii)
   add_test(

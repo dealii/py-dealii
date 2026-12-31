@@ -98,12 +98,21 @@ namespace py_dealii
 
   template <int dim, int spacedim>
   void
-  TriangulationHandle<dim, spacedim>::validate_mapping(const dealii::Mapping<dim, spacedim> &mapping) const
+  TriangulationHandle<dim, spacedim>::validate_mapping_compatibility(
+    const dealii::Mapping<dim, spacedim> &mapping) const
   {
     if (!mapping.is_compatible_with(native_reference_cell()))
       throw std::invalid_argument("the mapping does not match the triangulation reference cell");
     if (!mapping.preserves_vertex_locations())
       throw std::invalid_argument("the mapping must preserve the triangulation vertices");
+  }
+
+  template <int dim, int spacedim>
+  void
+  TriangulationHandle<dim, spacedim>::validate_mapping(
+    const dealii::Mapping<dim, spacedim> &mapping) const
+  {
+    validate_mapping_compatibility(mapping);
     const auto *tensor = dynamic_cast<const dealii::MappingQ<dim, spacedim> *>(&mapping);
     const auto *finite_element = dynamic_cast<const dealii::MappingFE<dim, spacedim> *>(&mapping);
     if ((tensor != nullptr && tensor->get_degree() == 1) ||

@@ -6,6 +6,7 @@
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/mapping_q1.h>
 
 #include <nanobind/nanobind.h>
@@ -17,6 +18,7 @@
 #include <nanobind/stl/vector.h>
 
 #include <memory>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -33,6 +35,7 @@ namespace py_dealii
     using DofLayout = DofLayoutHandle<dim, spacedim>;
     using Element = dealii::FiniteElement<dim, spacedim>;
     using Mapping = dealii::Mapping<dim, spacedim>;
+    using PolynomialMapping = dealii::MappingQ<dim, spacedim>;
     using LinearQuadMapping = dealii::MappingQ1<dim, spacedim>;
     using ScalarElement = dealii::FE_Q<dim, spacedim>;
     using SystemElement = dealii::FESystem<dim, spacedim>;
@@ -49,6 +52,8 @@ namespace py_dealii
         return dealii::get_default_linear_mapping(mesh.native());
       }, nb::rv_policy::reference)
       .def("validate_mapping", &Mesh::validate_mapping, nb::arg("mapping"))
+      .def("validate_mapping_compatibility", &Mesh::validate_mapping_compatibility,
+           nb::arg("mapping"))
       .def("refine_global", &Mesh::refine_global)
       .def("n_active_cells", [](const Mesh &mesh) {
         return mesh.native().n_active_cells();
@@ -77,7 +82,23 @@ namespace py_dealii
       .def_prop_ro("dim", [](const Mapping &) { return dim; })
       .def_prop_ro("spacedim", [](const Mapping &) { return spacedim; });
 
-    nb::class_<LinearQuadMapping, Mapping>(module, "MappingQ1")
+    nb::class_<PolynomialMapping, Mapping>(module, "MappingQ")
+      .def(nb::new_([](const nb::handle degree) {
+        if (PyBool_Check(degree.ptr()) || !PyIndex_Check(degree.ptr()))
+          throw nb::type_error("MappingQ degree must be a positive integer");
+        const auto integer = nb::steal<nb::object>(PyNumber_Index(degree.ptr()));
+        if (!integer.is_valid())
+          nb::raise_python_error();
+        const auto value = PyLong_AsUnsignedLong(integer.ptr());
+        if (PyErr_Occurred())
+          nb::raise_python_error();
+        if (value == 0 || value > std::numeric_limits<unsigned int>::max())
+          throw nb::value_error("MappingQ degree is outside the positive native range");
+        return std::make_unique<PolynomialMapping>(static_cast<unsigned int>(value));
+      }), nb::arg("degree"))
+      .def_prop_ro("degree", &PolynomialMapping::get_degree);
+
+    nb::class_<LinearQuadMapping, PolynomialMapping>(module, "MappingQ1")
       .def(nb::init<>());
 
     nb::class_<Element>(module, "FiniteElement", nb::is_weak_referenceable())

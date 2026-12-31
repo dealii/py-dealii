@@ -233,12 +233,15 @@ def _check_spaces(prepared, reference_space, *, allow_vector=False):
             raise ValueError("All fields and form arguments must use the same DoF handler")
 
 
-def _resolve_mapping(triangulation, mapping=None):
+def _resolve_mapping(triangulation, mapping=None, *, allow_curved=False):
     if mapping is None:
         mapping = triangulation.get_default_mapping()
     if not isinstance(mapping, _native().Mapping):
         raise TypeError("Expected a dealii Mapping")
-    triangulation._handle.validate_mapping(mapping)
+    if allow_curved:
+        triangulation._handle.validate_mapping_compatibility(mapping)
+    else:
+        triangulation._handle.validate_mapping(mapping)
     return mapping
 
 
