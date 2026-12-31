@@ -26,7 +26,7 @@ const clientEntries = entries.map((chapter) => ({
       <div class="tutorial-map-controls" hidden>
         <label>
           <span class="sr-only">Search the tutorial map</span>
-          <input type="search" placeholder="Search number, title or topic" />
+          <input type="search" placeholder="Search tutorials" />
         </label>
         <label>
           <span class="sr-only">Filter by topic</span>
@@ -100,6 +100,7 @@ const clientEntries = entries.map((chapter) => ({
     --map-highlight: #e8f5f3;
     --map-active: #123d66;
     --map-link: #174c95;
+    container: tutorial-map / inline-size;
     display: block;
   }
 
@@ -123,6 +124,11 @@ const clientEntries = entries.map((chapter) => ({
     gap: 1rem;
   }
 
+  .tutorial-map-selection {
+    display: grid;
+    min-width: 0;
+  }
+
   .tutorial-map-selection:not(:has(.tutorial-map-summary:not([hidden]))) {
     display: none;
   }
@@ -132,7 +138,7 @@ const clientEntries = entries.map((chapter) => ({
     border-radius: .875rem;
     background: var(--map-panel);
     min-width: 0;
-    padding: .875rem 1rem;
+    padding: .75rem .875rem;
     overflow-wrap: anywhere;
   }
 
@@ -144,8 +150,8 @@ const clientEntries = entries.map((chapter) => ({
 
   .tutorial-map-controls {
     display: grid;
-    gap: .625rem;
-    margin-block: .75rem .375rem;
+    gap: .5rem;
+    margin-block: .5rem .375rem;
   }
 
   .tutorial-map-links, .tutorial-map-reading ul {
@@ -163,9 +169,7 @@ const clientEntries = entries.map((chapter) => ({
     border: 1px solid var(--map-border);
     border-radius: .5rem;
     padding: .375rem .625rem;
-  }
-
-  .tutorial-map-controls input, .tutorial-map-controls select {
+    min-width: 0;
     width: 100%;
   }
 
@@ -181,7 +185,7 @@ const clientEntries = entries.map((chapter) => ({
   }
 
   .tutorial-map-list {
-    max-height: min(32vh, 15rem);
+    max-block-size: min(21vh, 10.5rem);
     overflow: auto;
   }
 
@@ -218,7 +222,8 @@ const clientEntries = entries.map((chapter) => ({
 
   .tutorial-map-summary {
     display: grid;
-    gap: .65rem;
+    align-content: start;
+    gap: .625rem;
   }
 
   .tutorial-map-collection {
@@ -268,12 +273,20 @@ const clientEntries = entries.map((chapter) => ({
     margin-top: 1rem;
   }
 
-  @media (min-width: 58rem) {
-    .tutorial-map-grid:has(.tutorial-map-summary:not([hidden])) {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  @container tutorial-map (min-width: 29rem) {
+    .tutorial-map-grid:has(> details[open]):has(.tutorial-map-summary:not([hidden])) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
     }
-    .tutorial-map-list {
-      max-height: 13.5rem;
+  }
+
+  @container tutorial-map (min-width: 42rem) {
+    .tutorial-map-controls {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0.6fr);
+    }
+
+    .tutorial-map-results {
+      grid-column: 1 / -1;
     }
   }
 </style>
