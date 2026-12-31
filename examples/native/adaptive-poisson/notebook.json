@@ -1,0 +1,9 @@
+{
+  "order": 0,
+  "expected_outputs": [
+    {
+      "cell": "result",
+      "kind": "image"
+    }
+  ]
+}
