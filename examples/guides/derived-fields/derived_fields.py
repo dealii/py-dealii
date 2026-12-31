@@ -23,6 +23,7 @@ u = d.Function(V).assign(x*x + 2*x*y + 3*y*y)
 # evaluates $\nabla u$ and $-k\nabla u$ at the patch points. It does not
 # project either expression into a new finite-element space. The VTU file
 # names the arrays `solution`, `gradient` and `flux`.
+# [Step 3 exports the scalar field to VTU](https://dealii.github.io/py-dealii/tutorials/step-3/#export-and-view-the-solution).
 
 # %% id="export"
 coordinate = ufl.SpatialCoordinate(mesh)

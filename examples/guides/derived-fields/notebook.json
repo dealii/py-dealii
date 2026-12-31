@@ -1,7 +1,7 @@
 {
   "description": "Export a scalar solution, its gradient, and a conductivity-weighted flux.",
   "related": [
-    "step-3#export-and-view-the-solution",
+    "step-3",
     "step-5"
   ],
   "expected_outputs": [

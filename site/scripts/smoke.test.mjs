@@ -103,6 +103,26 @@ test('the Poisson guide serves the executed notebook and displays its saved resu
   assert.ok(renderedImage.equals(savedImage), 'expected the exact saved field PNG')
 })
 
+test('worked links lead to the relevant tutorial and related exports keep their context', () => {
+  for (const [guide, tutorial, anchor] of [
+    ['tutorials/poisson', 'tutorials/step-7', 'error-under-refinement'],
+    ['tutorials/dimensions', 'tutorials/step-4', 'compare-the-square-and-cube'],
+    ['guides/assembling-ufl', 'tutorials/step-7', 'error-under-refinement'],
+  ]) {
+    const chapter = page(`${guide}/index.html`)
+    assert.ok(chapter.some((node) => attributes(node).id === 'see-it-in-a-tutorial'), guide)
+    assert.ok(chapter.some((node) => attributes(node).href === `${base}${tutorial}/#${anchor}`), guide)
+    const worked = page(`${tutorial}/index.html`)
+    assert.ok(worked.some((node) => attributes(node).id === anchor), tutorial)
+    assert.ok(worked.some((node) => attributes(node).href === `${base}${guide}/`), tutorial)
+  }
+  const derived = page('guides/derived-fields/index.html')
+  assert.ok(derived.some((node) => attributes(node).id === 'related-chapters'))
+  assert.ok(!derived.some((node) => attributes(node).id === 'see-it-in-a-tutorial'))
+  assert.ok(derived.some((node) => textOf(node) === 'Step 3 exports the scalar field to VTU'
+    && attributes(node).href === `${base}tutorials/step-3/#export-and-view-the-solution`))
+})
+
 test('the hyperelastic guide preserves its route, links and verified fields', () => {
   const chapter = page('tutorials/hyperelastic/index.html')
   const guides = page('guides/index.html')

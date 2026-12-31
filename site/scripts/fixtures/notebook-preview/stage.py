@@ -124,7 +124,10 @@ def stage(root, *, published_fixture=False):
 
     write(root, SCHEMA, (REPOSITORY / SCHEMA).read_bytes())
     standalone = json.loads((REPOSITORY / GUIDES).read_bytes())
-    standalone["entries"] = [entry for entry in standalone["entries"] if entry["status"] == "static"]
+    # Published tutorial targets are outside this reduced fixture.
+    standalone["entries"] = [
+        {**entry, "related": []} for entry in standalone["entries"] if entry["status"] == "static"
+    ]
     if not published_fixture:
         directory = "examples/guides/measure-integral"
         guide = {"description": "A synthetic verified integral.", "order": 20,
