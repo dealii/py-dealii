@@ -24,8 +24,16 @@ def test_dimensions_guide(tmp_path):
     blocks = re.findall(r"^```python\n(.*?)^```$", guide.read_text(encoding="utf-8"),
                         flags=re.MULTILINE | re.DOTALL)
     assert len(blocks) == 2
+    check = """
+import numpy as np
+assert surface_report.converged and planar_report.converged and reused_report.converged
+np.testing.assert_allclose(area, np.sqrt(2.), atol=1e-13, rtol=0)
+np.testing.assert_allclose(np.sort(w.snapshot()[1]), [0.] * 8 + [3 / 32], atol=1e-13, rtol=0)
+points = another_surface.DoFTools.map_dofs_to_support_points(V.dof_handler)
+np.testing.assert_allclose(u.snapshot()[1], 1 + points[:, 0] + points[:, 1], atol=1e-12, rtol=0)
+"""
     subprocess.run(
-        [sys.executable, "-I", "-c", "\n".join(blocks)],
+        [sys.executable, "-I", "-c", "\n".join([*blocks, check])],
         check=True,
         cwd=tmp_path,
         env=dict(os.environ, XDG_CACHE_HOME=str(tmp_path)),
