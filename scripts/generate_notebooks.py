@@ -15,15 +15,15 @@ import nbformat
 
 
 if __package__:
-    from .guide_catalog import GUIDES, runnable_guides
-    from .tutorial_catalog import CATALOG, MARKER, read_catalog
+    from .guide_catalog import GUIDES, read_effective_catalog
+    from .tutorial_catalog import CATALOG, MARKER
 else:
-    from guide_catalog import GUIDES, runnable_guides
-    from tutorial_catalog import CATALOG, MARKER, read_catalog
+    from guide_catalog import GUIDES, read_effective_catalog
+    from tutorial_catalog import CATALOG, MARKER
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-COLLECTIONS = ("tutorial", "gallery", "guide")
+COLLECTIONS = ("tutorial", "gallery", "guide", "native")
 RUNNABLE = {"implemented", "published"}
 SEGMENT = r"[A-Za-z0-9_.-]+"
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -64,7 +64,7 @@ def convert(entry, source):
     for index, (line, marker) in enumerate(markers):
         end = markers[index + 1][0] - 1 if index + 1 < len(markers) else len(lines)
         contents = lines[line:end]
-        if entry["collection"] == "guide" and not marker["id"]:
+        if entry["collection"] == "guide" and entry.get("require_cell_ids", True) and not marker["id"]:
             raise ValueError(f"{name}:{line}: guide cells require an explicit ID")
         cell_id = marker["id"] or f"cell-{index + 1}"
         if cell_id in ids:
@@ -81,7 +81,7 @@ def convert(entry, source):
             if index == 0:
                 if not markdown or not re.fullmatch(r"# +\S.*", markdown[0]):
                     raise ValueError(f"{name}:{line + 1}: first Markdown line must be a level-one title")
-                if entry["collection"] != "guide":
+                if entry["collection"] in {"tutorial", "gallery"}:
                     add_upstream_links(entry, markdown)
             cells.append(nbformat.v4.new_markdown_cell("\n".join(markdown), id=cell_id))
         else:
@@ -135,12 +135,11 @@ def add_upstream_links(entry, markdown):
 
 def catalog_entries(repository, statuses):
     """Select bundles from the numbered, Gallery and standalone guide catalogs."""
-    catalog = read_catalog(repository)
+    catalog = read_effective_catalog(repository, validate_registry=True)
     if catalog["schema_version"] != 1:
         raise ValueError("unsupported tutorial catalog version")
     entries = catalog["entries"]
-    entries.extend(runnable_guides(repository, entries))
-    selected = [entry for entry in entries if statuses is None or entry["status"] in statuses]
+    selected = [entry for entry in entries if entry["status"] != "static" and (statuses is None or entry["status"] in statuses)]
     if len({bundle_path(entry) for entry in selected}) != len(selected):
         raise ValueError("duplicate notebook bundle")
     return selected
@@ -196,6 +195,11 @@ def build_bundle(entry, repository=REPOSITORY):
         source_dir = f"examples/{stem}"
         if source_path != f"{source_dir}/{stem}.py":
             raise ValueError(f"{entry_id}: expected the canonical source {source_dir}/{stem}.py")
+    elif collection == "native":
+        slug = entry["slug"]
+        source_dir = f"examples/native/{slug}"
+        if entry_id != f"native/{slug}" or not source_path.endswith(".py"):
+            raise ValueError(f"{entry_id}: invalid native tutorial ID or Python source")
     elif collection == "guide":
         source_dir = f"examples/guides/{entry_id}"
         if entry_id != entry["slug"] or not source_path.endswith(".py"):
@@ -343,6 +347,7 @@ def main():
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--step", type=int, metavar="N", help="convert numbered tutorial N")
     selection.add_argument("--gallery", metavar="ID", help="convert a case-sensitive Gallery project ID")
+    selection.add_argument("--native", metavar="SLUG", help="convert a native tutorial")
     selection.add_argument("--guide", metavar="ID", help="convert a standalone guide ID")
     selection.add_argument("--all", action="store_true", help="convert all implemented and published entries")
     parser.add_argument("--output", type=Path, required=True, help="directory for generated downloads")
@@ -359,6 +364,8 @@ def main():
                 collection, entry_id = "tutorial", f"step-{args.step}"
             elif args.gallery is not None:
                 collection, entry_id = "gallery", args.gallery
+            elif args.native is not None:
+                collection, entry_id = "native", f"native/{args.native}"
             else:
                 collection, entry_id = "guide", args.guide
             entries = [entry for entry in entries

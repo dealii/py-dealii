@@ -128,7 +128,7 @@ export function catalogPages(catalog, guides = guideCatalog()) {
     return { ...landing, body: landingPage(landing, group, graph, guides), tableOfContents: { maxHeadingLevel: 2 } }
   })
   const published = entries.filter((entry) => entry.status === 'published').map((entry) => {
-    const related = guides.filter((guide) => guide.status !== 'implemented' && guide.related.includes(entry.id))
+    const related = guides.filter((guide) => guide.status !== 'implemented' && guide.related.some((target) => target.split('#', 1)[0] === entry.id))
       .map((guide) => `- ${link(guide.title, sitePath(`${guide.route}/`))}`)
     const readingLinks = ['## Reading links', ...graph.get(entry.id)]
     if (related.length) readingLinks.push('## Related guides', related.join('\n'))

@@ -6,8 +6,8 @@ import sys
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY))
-from scripts.guide_catalog import GUIDES, SCHEMA as GUIDE_SCHEMA, read_registered_guides
-from scripts.tutorial_catalog import CATALOG, read_catalog
+from scripts.guide_catalog import GUIDES, SCHEMA as GUIDE_SCHEMA, read_effective_catalog
+from scripts.tutorial_catalog import CATALOG
 TOOL_FILES = {
     ".github/notebook_generation_changes.py",
     ".github/workflows/notebook-generation.yml",
@@ -53,9 +53,7 @@ def affects_notebook_generation(paths, repository=REPOSITORY, *, revisions=None)
 
 
 def example_inputs(entry):
-    if entry.get("collection") == "guide":
-        return {entry["source"], *(item["path"] for item in entry["inputs"])}
-    source = PurePosixPath(entry["python"])
+    source = PurePosixPath(entry.get("python") or entry["source"])
     return {source.as_posix(), source.with_name("notebook.json").as_posix(),
             *(item["path"] for item in entry["inputs"])}
 
@@ -65,8 +63,7 @@ def uses_catalog_examples(paths, repository, revisions=None):
     if not examples:
         return False
     if revisions is None:
-        entries = [*read_catalog(repository)["entries"],
-                   *({**guide, "collection": "guide"} for guide in read_registered_guides(repository))]
+        entries = read_effective_catalog(repository)["entries"]
     else:
         entries = (record["metadata"] for revision in revisions if revision is not None
                    for record in revision["entries"].values())

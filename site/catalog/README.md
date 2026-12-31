@@ -19,11 +19,19 @@ where to start and have no effect on execution or publication.
 
 `python3 scripts/tutorial_catalog.py` combines the inventory with the source
 tree. It derives Python paths, titles, status and reverse reading links.
-Pages, notebook generation, the image and the PR/Pages planners all use that
-projection. The planners read Git tree contents when comparing revisions and
+The effective catalog also adds original lessons and guides. Pages, notebook
+generation, the image and the PR/Pages planners use those same records. The planners read Git tree contents when comparing revisions and
 never import or run a chapter. A local percent script supplies the chapter
 title. Other entries retain their original upstream links. The plain Step-6
 driver, support modules and input-only directories do not define chapters.
+
+For an original lesson or a guide, add one percent script in
+`examples/native/<slug>/` or `examples/guides/<slug>/`. The catalog exposes the
+lesson as `native/<slug>` and publishes it at `/native-tutorials/<slug>/`.
+Guides keep their standalone URLs. Plain helpers and underscore-prefixed
+modules are ignored. Two candidate percent scripts in one directory are an
+error. Optional adjacent metadata controls description, order and related
+chapter links. See [Add a native tutorial or a guide](../README.md#add-a-native-tutorial-or-a-guide).
 
 ## Refresh the pinned inventory
 
@@ -91,7 +99,7 @@ python scripts/generate_notebooks.py --all --output build/downloads
 python scripts/generate_notebooks.py --all --output build/downloads --check
 ```
 
-Use `--gallery ID` to select an individual runnable Gallery example. `--all` includes
+Use `--gallery ID`, `--native SLUG` or `--guide SLUG` to select an individual example. `--all` includes
 entries with status `implemented` or `published`, and an all-planned catalog
 produces zero bundles. Conversion works with nbformat alone. Run the staged
 script separately to validate its behavior with the declared dependencies.
@@ -100,14 +108,14 @@ The repository ignores `build/`.
 Check mode compares the expected bundle bytes and reports missing, changed and
 unexpected files. Any difference yields exit status 1. A single-entry check
 inspects that bundle. An all-entry check also finds obsolete bundles under
-`tutorial/` and `gallery/`. Use a fresh output directory for a clean rebuild
+`tutorial/`, `gallery/`, `native/` and `guide/`. Use a fresh output directory for a clean rebuild
 after removing entries or changing staged filenames. Regular generation
 updates the expected files and preserves other files.
 
 ### Bundle contract
 
 The conversion output root contains `<collection>/<slug>/`. Collection
-directory names are the literal catalog values `tutorial` and `gallery`.
+directory names are the literal catalog values `tutorial`, `gallery`, `native` and `guide`.
 They are independent of chapter routes. A Pages download root can mount the
 same tree at `/downloads/<collection>/<slug>/`, and the notebook image can
 stage the same bundle without rebasing relative paths.

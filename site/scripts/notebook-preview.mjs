@@ -571,4 +571,59 @@ test('one committed percent script produces a checked chapter, downloads and the
   const clean = path.join(root, 'removed')
   assert.match(produce(clean, executions), /Execution summary: 1 reused, 0 executed/)
   assert.ok(!existsSync(path.join(clean, prefix)))
+  const synthetic = [
+    { file: 'examples/native/lesson/teach.py', route: 'native-tutorials/lesson', bundle: 'native/lesson',
+      name: 'teach' },
+    { file: 'examples/guides/lesson/answer.py', route: 'guides/lesson', bundle: 'guide/lesson',
+      name: 'answer' },
+  ]
+  for (const { file } of synthetic) put(file, source)
+  const localHead = commit('Add two independent one-file lessons')
+  assert.deepEqual(git('diff', '--name-only', deleted, localHead).split('\n').sort(),
+    synthetic.map(({ file }) => file).sort())
+  for (const { file } of synthetic) {
+    const selection = py([path.join(project, '.github/pr_checks.py'), '--revisions', deleted, localHead],
+      { input: Buffer.from(file + '\0'), stdio: ['pipe', 'pipe', 'pipe'] })
+    for (const suite of ['notebook_generation', 'notebook', 'docs']) {
+      assert.match(selection, new RegExp(suite + '=true'))
+    }
+  }
+
+  const localRuns = path.join(root, 'local-executions')
+  assert.match(produce(localRuns, clean), /Execution summary: 1 reused, 2 executed/)
+  const localDist = path.join(root, 'local-dist')
+  execFileSync(process.execPath, [astro, 'build', '--outDir', localDist], {
+    cwd: site, env: { ...env, PY_DEALII_NOTEBOOKS: localRuns, PY_DEALII_CATALOG_ROOT: repository,
+      ASTRO_TELEMETRY_DISABLED: '1' },
+  })
+  for (const { route, bundle, name } of synthetic) {
+    const html = readFileSync(path.join(localDist, route, 'index.html'), 'utf8')
+    assert.match(html, /verified value 42/)
+    assert.match(html, /id="notebook-answer"/)
+    const folder = path.join(localDist, 'downloads', bundle)
+    const zip = unzipSync(readFileSync(path.join(folder, 'bundle.zip')))
+    for (const member of [name + '.py', name + '.ipynb', 'manifest.json']) {
+      assert.deepEqual(Buffer.from(zip[member]), readFileSync(path.join(folder, member)))
+    }
+  }
+
+  const localImage = path.join(root, 'local-image')
+  assert.match(py(['-c', [
+    'import sys',
+    'from pathlib import Path',
+    'sys.path[:0] = [sys.argv[1], sys.argv[1] + "/docker"]',
+    'from notebook_downloads import stage_downloads, verify_downloads',
+    'root, image, seed = map(Path, sys.argv[2:])',
+    'stage_downloads(root, image, seed, runtime_id="one-file-test")',
+    'assert len(verify_downloads(root, image)) == 3',
+  ].join('\n'), project, repository, localImage, localRuns]), /Execution summary: 3 reused, 0 executed/)
+  const start = readFileSync(path.join(localImage, 'Start.ipynb'), 'utf8')
+  for (const { bundle, name } of synthetic) {
+    assert.ok(start.includes(`downloads/${bundle}/${name}.ipynb`))
+    assert.deepEqual(readFileSync(path.join(localImage, 'downloads', bundle, name + '.ipynb')),
+      readFileSync(path.join(localDist, 'downloads', bundle, name + '.ipynb')))
+  }
+  put('examples/native/lesson/notebook.json', JSON.stringify({ order: 0 }))
+  assert.match(produce(path.join(root, 'local-reordered'), localRuns), /Execution summary: 3 reused, 0 executed/)
+
 })

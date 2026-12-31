@@ -277,8 +277,9 @@ export async function renderNotebookChapter(entry, bundle, repository, slug, not
         }
       }
       if (kinds.size) outputs.push({ cell: cell.id, kinds: [...kinds].sort() })
-      const anchor = index === 1 ? ' id="rendered-notebook"' : ''
-      sections.push([`<div${anchor} class="notebook-cell" data-notebook-cell="${cell.id}">`,
+      const id = index === 1 ? 'rendered-notebook' : `notebook-${cell.id}`
+      if (index === 1) parts.unshift(`<span id="notebook-${cell.id}"></span>`)
+      sections.push([`<div id="${id}" class="notebook-cell" data-notebook-cell="${cell.id}">`,
         ...parts, '</div>'].join('\n\n'))
     } catch (error) {
       throw new Error(`${entry.id} cell ${cell.id}: ${error.message}`, { cause: error })

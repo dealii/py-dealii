@@ -49,11 +49,9 @@ jobs:
         id: catalog
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          from pathlib import Path
-          from scripts.guide_catalog import read_registered_guides
-          from scripts.tutorial_catalog import read_catalog
+          from scripts.guide_catalog import read_effective_catalog
 
-          entries = [*read_catalog()['entries'], *read_registered_guides(Path.cwd())]
+          entries = read_effective_catalog()['entries']
           published = any(entry['status'] == 'published' for entry in entries)
           print(f'execute={str(published).lower()}')
           PY

@@ -380,16 +380,20 @@ class PullRequestSelectionTest(unittest.TestCase):
             catalog = repository / CATALOG
             catalog.parent.mkdir(parents=True)
             catalog.write_text(json.dumps({"entries": [
-                {"status": "published", "python": "examples/gallery/demo/run.py",
+                {"id": "demo", "slug": "demo", "collection": "gallery",
+                 "status": "published", "python": "examples/gallery/demo/run.py",
                  "inputs": [{"path": "examples/shared/mesh.msh"}]},
-                {"status": "planned", "python": "examples/step2/step2.py", "inputs": []},
+                {"id": "step-2", "slug": "step-2", "collection": "tutorial",
+                 "status": "planned", "python": "examples/step2/step2.py", "inputs": []},
             ]}))
             guides = repository / GUIDES
             guides.parent.mkdir(parents=True)
             guides.write_text(json.dumps({"schema_version": 1, "entries": [
-                {"status": "published", "source": "examples/guides/one/guide.py",
+                {"id": "one", "route": "guides/one", "related": [],
+                 "status": "published", "source": "examples/guides/one/guide.py",
                  "inputs": [{"path": "examples/guides/one/data.txt"}]},
-                {"status": "static", "source": "docs/tutorials/legacy.md", "inputs": ["examples/helper.py"]},
+                {"id": "legacy", "route": "tutorials/legacy", "related": [],
+                 "status": "static", "source": "docs/tutorials/legacy.md", "inputs": ["examples/helper.py"]},
             ]}))
             for path in ("examples/gallery/demo/run.py", "examples/shared/mesh.msh",
                          "examples/guides/one/guide.py", "examples/guides/one/data.txt"):

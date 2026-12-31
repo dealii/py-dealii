@@ -48,11 +48,11 @@ def safe_relative(value):
     )
 
 
-def local_options(directory, files, read):
+def local_options(directory, files, read, *, fields=()):
     filename = directory + "/notebook.json"
     options = json.loads(read(filename)) if filename in files else {}
-    if not isinstance(options, dict) or options.keys() - {"inputs", "run_profile", "expected_outputs"}:
-        raise ValueError(f"{filename}: expected only inputs, run_profile or expected_outputs")
+    if not isinstance(options, dict) or options.keys() - {"inputs", "run_profile", "expected_outputs", *fields}:
+        raise ValueError(f"{filename}: unknown notebook options")
     inputs = options.get("inputs", [])
     if not isinstance(inputs, list):
         raise ValueError(f"{filename}: inputs must be a list")
@@ -66,6 +66,21 @@ def local_options(directory, files, read):
             or "expected_outputs" in options and not isinstance(options["expected_outputs"], list)):
         raise ValueError(f"{filename}: expected a run profile object and a list of output checks")
     return options
+
+
+def notebook_options(source, directory, options, files):
+    options = dict(options)
+    profile = {"command": f"python {PurePosixPath(source).name}", **options.pop("run_profile", {})}
+    inputs = list(options.pop("inputs", []))
+    declared = {item["path"] for item in inputs}
+    asset_root = directory + "/assets/"
+    for asset in sorted(path for path in files if path.startswith(asset_root)):
+        if asset not in declared:
+            if not safe_relative(asset):
+                raise ValueError(f"{asset}: invalid conventional asset path")
+            inputs.append({"path": asset, "target": asset.removeprefix(directory + "/"),
+                           "attribution": "Distributed with the Python example"})
+    return dict(options, inputs=inputs, run_profile=profile)
 
 
 def effective_catalog(inventory, files, read):
@@ -117,41 +132,29 @@ def effective_catalog(inventory, files, read):
             directory = "examples/gallery/" + identifier
         options = local_options(directory, files, read)
         if entry["python"] is not None:
-            source = PurePosixPath(entry["python"])
-            profile = {"command": f"python {source.name}", **options.pop("run_profile", {})}
-            inputs = list(options.pop("inputs", []))
-            declared = {item["path"] for item in inputs}
-            asset_root = directory + "/assets/"
-            for asset in sorted(path for path in files if path.startswith(asset_root)):
-                if asset not in declared:
-                    if not safe_relative(asset):
-                        raise ValueError(f"{asset}: invalid conventional asset path")
-                    inputs.append({"path": asset, "target": asset.removeprefix(directory + "/"),
-                                   "attribution": "Distributed with the Python example"})
-            entry.update(options, inputs=inputs, run_profile=profile)
+            entry.update(notebook_options(entry["python"], directory, options, files))
         else:
             entry["inputs"] = options.get("inputs", [])
     return {"schema_version": 1, "entries": list(entries.values())}
 
 
+def example_files(repository):
+    examples = repository / "examples"
+    files = set()
+    for path in examples.rglob("*"):
+        relative = path.relative_to(repository)
+        if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
+            continue
+        if path.is_file() and not path.is_symlink() and path.resolve() == path:
+            files.add(relative.as_posix())
+    return files
+
+
 def read_catalog(repository=REPOSITORY):
     repository = Path(repository).resolve()
     inventory = json.loads((repository / CATALOG).read_bytes())
-    # Only conventional source paths, metadata and assets affect discovery.
-    examples = repository / "examples"
-    files = {}
-    if examples.is_dir():
-        for path in examples.rglob("*"):
-            relative = path.relative_to(repository)
-            if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
-                continue
-            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(examples):
-                files[relative.as_posix()] = path
-
-    def read(path):
-        return (repository / PINS if path == PINS else files[path]).read_bytes()
-
-    return effective_catalog(inventory, files, read)
+    return effective_catalog(inventory, example_files(repository),
+                             lambda path: (repository / path).read_bytes())
 
 
 if __name__ == "__main__":

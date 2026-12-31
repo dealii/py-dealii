@@ -1,12 +1,16 @@
 """Read standalone Guides as shared notebook entry records."""
 
+import argparse
 import json
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+import re
 
 if __package__:
-    from .tutorial_catalog import safe_relative
+    from .tutorial_catalog import (REPOSITORY, example_files, local_options, notebook_options,
+                                   read_catalog, safe_relative, source_title)
 else:
-    from tutorial_catalog import safe_relative
+    from tutorial_catalog import (REPOSITORY, example_files, local_options, notebook_options,
+                                   read_catalog, safe_relative, source_title)
 
 
 GUIDES = "site/scripts/tutorial-guides.json"
@@ -68,3 +72,134 @@ def runnable_guides(repository, chapters):
         if not PurePosixPath(source).is_relative_to(PurePosixPath("examples", "guides", entry_id)):
             raise ValueError(f"{entry_id}: expected its source under examples/guides/{entry_id}/")
         yield {**guide, "collection": "guide", "slug": entry_id, "python": source, "assets": []}
+
+
+LOCAL_SOURCE = re.compile(
+    r"examples/(?P<folder>native|guides)/(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)/"
+    r"[A-Za-z_][A-Za-z0-9_]*\.py"
+)
+LOCAL_RELATION = re.compile(r"(?:native/)?[A-Za-z0-9_][A-Za-z0-9_-]*(?:#[A-Za-z][A-Za-z0-9_.:-]*)?")
+ROUTE_ROOTS = {"native": "native-tutorials", "guide": "guides", **CHAPTER_ROUTES}
+LOCAL_FIELDS = {"description", "order", "related", "route", "legacy_source", "landingLabel"}
+
+
+def discovered_lessons(files, read, registered):
+    candidates = {}
+    registered_sources = {guide["source"] for guide in registered if guide.get("status") != "static"}
+    for path in sorted(files):
+        match = LOCAL_SOURCE.fullmatch(path)
+        if not match or any(part.startswith("_") for part in PurePosixPath(path).parts[2:]):
+            continue
+        title = source_title(read(path), path)
+        if title is None:
+            continue
+        key = match["folder"], match["slug"]
+        if key in candidates:
+            raise ValueError(f"multiple primary percent scripts for {key[1]}: {candidates[key][0]}, {path}")
+        candidates[key] = path, title
+
+    for (folder, slug), (source, title) in candidates.items():
+        # Keep older trees and pre-migration registry rows readable.
+        if source in registered_sources:
+            continue
+        collection = "native" if folder == "native" else "guide"
+        identifier = f"native/{slug}" if collection == "native" else slug
+        directory = f"examples/{folder}/{slug}"
+        options = local_options(directory, files, read, fields=LOCAL_FIELDS)
+        options = notebook_options(source, directory, options, files)
+        default_route = f"{ROUTE_ROOTS[collection]}/{slug}"
+        route = options.get("route", default_route)
+        legacy = options.get("legacy_source")
+        description = options.get("description", "")
+        order = options.get("order", 100)
+        related = options.get("related", [])
+        landing_label = options.get("landingLabel")
+        if route != default_route and (collection != "guide" or route != f"tutorials/{slug}"):
+            raise ValueError(f"{identifier}: invalid route {route!r}")
+        if legacy is not None and (collection != "guide" or not safe_relative(legacy)
+                                   or not legacy.startswith("docs/tutorials/")
+                                   or not legacy.endswith(".md") or legacy not in files):
+            raise ValueError(f"{identifier}: invalid legacy source {legacy!r}")
+        if (not isinstance(description, str)
+                or type(order) is not int or order < 0
+                or landing_label is not None and (not isinstance(landing_label, str) or not landing_label.strip())
+                or not isinstance(related, list)
+                or any(not isinstance(item, str) or not LOCAL_RELATION.fullmatch(item) for item in related)
+                or len(set(related)) != len(related)):
+            raise ValueError(f"{identifier}: invalid description, order, landing label or related lesson")
+        yield {
+            "expected_outputs": [], **options, "title": title, "description": description,
+            "id": identifier, "collection": collection, "slug": slug, "route": route,
+            "source": source, "python": source, "status": "published", "assets": [],
+            "related": related, "order": order, "require_cell_ids": False,
+        }
+
+
+def related_links(entry, chapters):
+    links = []
+    for relation in entry.get("related", []):
+        name, _, section = relation.partition("#")
+        chapter = chapters.get(name)
+        if chapter is None:
+            raise ValueError(f"{entry['id']}: unknown related chapter {name}")
+        root = ROUTE_ROOTS[chapter["collection"]]
+        route = chapter.get("route", f"{root}/{chapter['slug']}")
+        if chapter["status"] != "published":
+            if section:
+                raise ValueError(f"{entry['id']}: section {section} targets unpublished chapter {name}")
+            route, section = root, f"reading-{chapter['slug']}"
+        links.append({
+            "id": name, "title": chapter["title"], "route": route,
+            "section": section or None, "published": chapter["status"] == "published",
+        })
+    return links
+
+
+def catalog_with_lessons(upstream, files, read, registered):
+    existing = [
+        {**entry, "collection": "guide", "slug": entry["id"], "assets": [],
+         "python": entry["source"] if entry["status"] != "static" else None}
+        for entry in registered
+    ]
+    discovered = sorted(discovered_lessons(files, read, registered),
+                        key=lambda entry: (entry["collection"], entry["order"], entry["slug"]))
+    chapters = {
+        entry["id"]: entry for entry in [*upstream["entries"], *discovered]
+        if entry["collection"] != "guide"
+    }
+    guide_ids = set()
+    routes = set(ROUTE_ROOTS.values())
+    routes.update(f"{ROUTE_ROOTS[entry['collection']]}/{entry['slug']}" for entry in upstream["entries"])
+    for entry in [*existing, *discovered]:
+        identifier, route = entry["id"], entry["route"]
+        if route in routes or (entry["collection"] == "guide" and identifier in guide_ids):
+            raise ValueError(f"duplicate guide ID or route: {identifier} ({route})")
+        if entry["collection"] == "guide":
+            guide_ids.add(identifier)
+        routes.add(route)
+        entry["related_links"] = related_links(entry, chapters)
+    return {**upstream, "entries": [*upstream["entries"], *discovered, *existing]}
+
+
+def read_effective_catalog(repository=REPOSITORY, *, validate_registry=False):
+    repository = Path(repository).resolve()
+    upstream = read_catalog(repository)
+    registered = read_registered_guides(repository)
+    if validate_registry and registered:
+        # Keep validating the legacy registry while static pages still use it.
+        list(runnable_guides(repository, upstream["entries"]))
+    files = example_files(repository)
+    files.update(path.relative_to(repository).as_posix()
+                 for path in (repository / "docs/tutorials").glob("*.md")
+                 if path.is_file() and not path.is_symlink())
+    return catalog_with_lessons(upstream, files, lambda path: (repository / path).read_bytes(), registered)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repository", type=Path, default=REPOSITORY)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(read_effective_catalog(args.repository), ensure_ascii=False))
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        parser.exit(1, f"{error}\n")

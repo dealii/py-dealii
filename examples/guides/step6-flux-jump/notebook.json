@@ -1,0 +1,32 @@
+{
+  "description": "Integrate squared normal derivative jumps across a hanging interface.",
+  "related": [
+    "step-6"
+  ],
+  "run_profile": {
+    "execution": {
+      "checks": [
+        {
+          "cell": "jump-results",
+          "name": "affine_integral",
+          "expected": 0,
+          "atol": 1e-12,
+          "rtol": 0
+        },
+        {
+          "cell": "jump-results",
+          "name": "manufactured_integral",
+          "expected": 16,
+          "atol": 1e-12,
+          "rtol": 0
+        }
+      ]
+    }
+  },
+  "expected_outputs": [
+    {
+      "cell": "jump-results",
+      "kind": "table"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "description": "Check UFL-derived point samples and cell-local traces in VTU and PyVista.",
+  "related": [
+    "step-3",
+    "step-5"
+  ],
+  "expected_outputs": [
+    {
+      "cell": "readback",
+      "kind": "text"
+    },
+    {
+      "cell": "interface",
+      "kind": "text"
+    },
+    {
+      "cell": "figure",
+      "kind": "image"
+    }
+  ]
+}
