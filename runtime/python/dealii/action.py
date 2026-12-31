@@ -4,12 +4,13 @@ import numpy as np
 import ufl
 
 from .assembly import (
-    QGauss, _bind, _check_spaces, _native_kernel, _quadrature_size, _resolve_mapping,
+    _bind, _check_spaces, _common_cell_quadrature, _native_kernel, _resolve_mapping,
     _require_cell_integrals, assemble_residual, prepare_constraints,
 )
 from .dimensions import _check_dimensions
 from .model import Function
 from .model.objects import _native
+from .quadrature import QGauss
 
 
 def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadrature=None,
@@ -24,11 +25,15 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     Cell forms on scalar P1/P2 triangles and scalar or one- or two-component
     Q1/Q2 quadrilaterals are supported. Physical state coefficients must
     already carry their prescribed boundary values.
+    MatrixFree accepts QGauss rules. FEValues also accepts other compatible
+    quadrature prescriptions.
     """
     bcs = tuple(bcs)
     _check_dimensions("apply", form, direction, bcs, mapping)
     if method not in ("matrix_free", "fe_values"):
         raise ValueError("Expected method='matrix_free' or method='fe_values'")
+    if method == "matrix_free" and quadrature is not None and not isinstance(quadrature, QGauss):
+        raise TypeError("apply(method='matrix_free') requires QGauss quadrature")
     if not isinstance(direction, Function):
         raise TypeError("direction must be a dealii Function")
     arguments = form.arguments()
@@ -56,16 +61,16 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     increment.assign(constraints.homogeneous().distribute(direction.snapshot()[1].tolist()))
     bound = _bind(ufl.action(form, increment), cache_dir, "c++")
     _require_cell_integrals(f"apply(method={method!r})", bound)
+    if method == "fe_values":
+        return assemble_residual(bound, constraints, quadrature=quadrature, mapping=mapping)
     prepared = bound.prepare()
     _check_spaces(prepared, space, allow_vector=True)
-    n = _quadrature_size((bound,), space, quadrature)
-    if method == "fe_values":
-        return assemble_residual(bound, constraints, quadrature=QGauss(n), mapping=mapping)
+    rule = _common_cell_quadrature((bound,), space, quadrature)
     direction_index = next(i for i, c in enumerate(bound.lowered.coefficients)
                            if c is increment)
     kernel = _native_kernel(prepared, component_aware=bool(shape))
     prepared.validate_layout()
     return np.asarray(_native().apply_matrix_free(
-        space.dof_handler._handle, mapping, n, kernel, constraints,
+        space.dof_handler._handle, mapping, rule.n, kernel, constraints,
         direction_index, prepared.coefficients[direction_index].values.tolist(),
     ))

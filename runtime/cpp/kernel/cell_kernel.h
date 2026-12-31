@@ -1,6 +1,8 @@
 #ifndef PY_DEALII_CELL_KERNEL_H
 #define PY_DEALII_CELL_KERNEL_H
 
+#include "discretization/quadrature_rule.h"
+
 #include "assembly/cell_assembly.h"
 
 #include <deal.II/base/quadrature.h>
@@ -167,7 +169,8 @@ namespace py_dealii::assembly
   {
     if (n == 0)
       throw std::invalid_argument("quadrature order must be positive");
-    return integration_cell.get_gauss_type_quadrature(n);
+    return resolve_quadrature(
+      integration_cell, {QuadratureRule::Named{QuadratureRule::Kind::gauss, n}});
   }
 } // namespace py_dealii::assembly
 
