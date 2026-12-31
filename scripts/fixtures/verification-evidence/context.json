@@ -1,0 +1,30 @@
+{
+  "run": {
+    "repository": "dealii/py-dealii",
+    "revision": "df6d25a7cff5ebf73a327d87c490e9e36fcf663f",
+    "id": 52900000,
+    "attempt": 1,
+    "timestamp": "2026-12-31T04:00:00Z",
+    "scope": {"kind": "complete", "selector": "All verification cases"}
+  },
+  "environment": {
+    "id": "linux-amd64-stable",
+    "toolchain": {"python": "3.12.3", "gcc": "13.3.0", "deal.II": "9.8.0"},
+    "image_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "source": {
+    "job_id": 163700000000,
+    "url": "https://github.com/dealii/py-dealii/actions/runs/52900000/job/163700000000"
+  },
+  "suite": "runtime",
+  "cases": [
+    {"id": "tests.integration.test_step7::test_tracking", "tutorial": "step-7",
+     "expected_measurements": ["Q1 adaptive L2", "one missing diagnostic"]},
+    {"id": "tests.native_cases::test_native[native_action]", "feature": "action"},
+    {"id": "tests.integration.test_plot::test_optional"},
+    {"id": "tests.integration.test_vector::test_load"},
+    {"id": "tests.integration.test_vector::test_geometry"},
+    {"id": "tests.integration.test_vector::test_terminal"},
+    {"id": "tests.integration.test_plot::test_missing"}
+  ]
+}

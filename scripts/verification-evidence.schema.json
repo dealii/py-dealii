@@ -1,0 +1,156 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "py-dealii verification evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run", "environments", "cases", "measurements", "coverage"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run": {"$ref": "#/definitions/run"},
+    "environments": {"type": "array", "items": {"$ref": "#/definitions/environment"}},
+    "cases": {"type": "array", "items": {"$ref": "#/definitions/case"}},
+    "measurements": {"type": "array", "items": {"$ref": "#/definitions/measurement"}},
+    "coverage": {"$ref": "#/definitions/coverage"}
+  },
+  "definitions": {
+    "text": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^<>\\u0000-\\u001f]+$"},
+    "label": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"},
+    "sha": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+    "duration": {"type": ["number", "null"], "minimum": 0},
+    "counter": {"type": "integer", "minimum": 0},
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["job_id", "url"],
+      "properties": {
+        "job_id": {"type": "integer", "minimum": 1},
+        "url": {"type": "string", "pattern": "^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+/job/[0-9]+$"}
+      }
+    },
+    "run": {
+      "type": "object", "additionalProperties": false,
+      "required": ["repository", "revision", "id", "attempt", "timestamp", "scope"],
+      "properties": {
+        "repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+        "revision": {"$ref": "#/definitions/sha"},
+        "id": {"type": "integer", "minimum": 1},
+        "attempt": {"type": "integer", "minimum": 1},
+        "timestamp": {"type": "string", "format": "date-time", "pattern": "Z$"},
+        "scope": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "selector"],
+          "properties": {
+            "kind": {"enum": ["complete", "partial"]},
+            "selector": {"$ref": "#/definitions/text"}
+          }
+        }
+      }
+    },
+    "environment": {
+      "type": "object", "additionalProperties": false, "required": ["id", "toolchain", "image_digest"],
+      "properties": {
+        "id": {"$ref": "#/definitions/label"},
+        "toolchain": {"type": "object", "minProperties": 1,
+                      "propertyNames": {"$ref": "#/definitions/label"},
+                      "additionalProperties": {"$ref": "#/definitions/text"}},
+        "image_digest": {"type": ["string", "null"], "pattern": "^sha256:[a-f0-9]{64}$"}
+      }
+    },
+    "timings": {
+      "type": "object", "additionalProperties": false, "required": ["build_seconds", "execution_seconds"],
+      "properties": {
+        "build_seconds": {"$ref": "#/definitions/duration"},
+        "execution_seconds": {"$ref": "#/definitions/duration"}
+      }
+    },
+    "case": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "environment", "suite", "outcome", "reason", "attempted", "expected_measurements", "timings", "source"],
+      "properties": {
+        "id": {"$ref": "#/definitions/text"},
+        "environment": {"$ref": "#/definitions/label"},
+        "suite": {"$ref": "#/definitions/label"},
+        "tutorial": {"$ref": "#/definitions/label"},
+        "feature": {"$ref": "#/definitions/label"},
+        "outcome": {"enum": ["passed", "skipped", "deselected", "failed", "errored", "cancelled", "timed_out", "missing"]},
+        "reason": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/text"}]},
+        "attempted": {"type": "boolean"},
+        "expected_measurements": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/definitions/text"}},
+        "timings": {"$ref": "#/definitions/timings"},
+        "source": {"$ref": "#/definitions/source"}
+      }
+    },
+    "sample": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "actual", "expected", "atol", "rtol"],
+      "properties": {
+        "index": {"$ref": "#/definitions/counter"},
+        "cells": {"$ref": "#/definitions/counter"},
+        "actual": {"type": "number"},
+        "expected": {"type": "number"},
+        "atol": {"type": "number", "minimum": 0},
+        "rtol": {"type": "number", "minimum": 0}
+      }
+    },
+    "measurement": {
+      "type": "object", "additionalProperties": false,
+      "required": ["case_id", "environment", "name", "reference", "unit", "actual", "expected", "atol", "rtol", "source"],
+      "properties": {
+        "case_id": {"$ref": "#/definitions/text"},
+        "environment": {"$ref": "#/definitions/label"},
+        "name": {"$ref": "#/definitions/text"},
+        "reference": {
+          "type": "object", "additionalProperties": false, "required": ["type", "id"],
+          "properties": {
+            "type": {"enum": ["analytical", "independent_cpp", "invariant", "reference_data"]},
+            "id": {"$ref": "#/definitions/text"}
+          }
+        },
+        "unit": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/text"}]},
+        "actual": {"type": "number"},
+        "expected": {"type": "number"},
+        "atol": {"type": "number", "minimum": 0},
+        "rtol": {"type": "number", "minimum": 0},
+        "sequence": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/sample"}},
+        "source": {"$ref": "#/definitions/source"}
+      }
+    },
+    "code": {
+      "type": "object", "additionalProperties": false,
+      "required": ["environment", "language", "tool", "kind", "covered", "total", "revision", "source"],
+      "properties": {
+        "environment": {"$ref": "#/definitions/label"},
+        "language": {"$ref": "#/definitions/text"},
+        "tool": {"$ref": "#/definitions/text"},
+        "kind": {"enum": ["lines", "branches"]},
+        "covered": {"$ref": "#/definitions/counter"},
+        "total": {"$ref": "#/definitions/counter"},
+        "revision": {"$ref": "#/definitions/sha"},
+        "source": {"$ref": "#/definitions/source"}
+      }
+    },
+    "coverage": {
+      "type": "object", "additionalProperties": false, "required": ["execution", "measurements", "code"],
+      "properties": {
+        "execution": {
+          "type": "object", "additionalProperties": false, "required": ["executed", "eligible"],
+          "properties": {"executed": {"$ref": "#/definitions/counter"}, "eligible": {"$ref": "#/definitions/counter"}}
+        },
+        "measurements": {
+          "type": "object", "additionalProperties": false, "required": ["received", "expected", "matched", "missing"],
+          "properties": {
+            "received": {"$ref": "#/definitions/counter"},
+            "expected": {"$ref": "#/definitions/counter"},
+            "matched": {"$ref": "#/definitions/counter"},
+            "missing": {
+              "type": "array", "items": {
+                "type": "object", "additionalProperties": false, "required": ["case_id", "environment", "name"],
+                "properties": {"case_id": {"$ref": "#/definitions/text"},
+                               "environment": {"$ref": "#/definitions/label"},
+                               "name": {"$ref": "#/definitions/text"}}
+              }
+            }
+          }
+        },
+        "code": {"type": "array", "items": {"$ref": "#/definitions/code"}}
+      }
+    }
+  }
+}
