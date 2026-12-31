@@ -108,6 +108,7 @@ test('worked links lead to the relevant tutorial and related exports keep their 
     ['tutorials/poisson', 'tutorials/step-7', 'error-under-refinement'],
     ['tutorials/dimensions', 'tutorials/step-4', 'compare-the-square-and-cube'],
     ['guides/assembling-ufl', 'tutorials/step-7', 'error-under-refinement'],
+    ['guides/derived-fields', 'native-tutorials/derived-field-export', 'export-the-gradient-and-flux'],
   ]) {
     const chapter = page(`${guide}/index.html`)
     assert.ok(chapter.some((node) => attributes(node).id === 'see-it-in-a-tutorial'), guide)
@@ -118,7 +119,6 @@ test('worked links lead to the relevant tutorial and related exports keep their 
   }
   const derived = page('guides/derived-fields/index.html')
   assert.ok(derived.some((node) => attributes(node).id === 'related-chapters'))
-  assert.ok(!derived.some((node) => attributes(node).id === 'see-it-in-a-tutorial'))
   assert.ok(derived.some((node) => textOf(node) === 'Step 3 exports the scalar field to VTU'
     && attributes(node).href === `${base}tutorials/step-3/#export-and-view-the-solution`))
 })
