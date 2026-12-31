@@ -208,6 +208,7 @@ namespace py_dealii
       });
     if constexpr (dim == 2)
       triangulation.def("_active_face_segments", &active_face_segments)
+        .def("_mapped_active_face_segments", &mapped_active_face_segments, nb::arg("mapping"))
         .def("mark_boundary", &mark_boundary, nb::arg("predicate"), nb::kw_only(),
              nb::arg("boundary_id"));
   }

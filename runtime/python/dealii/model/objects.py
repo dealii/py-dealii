@@ -142,11 +142,11 @@ class Triangulation:
         """Return a restartable traversal including inactive parent cells."""
         return _native_operation(self._handle, "cells")()
 
-    def plot(self, ax=None):
-        """Draw the active mesh in physical coordinates and return its Matplotlib axes."""
+    def plot(self, ax=None, *, mapping=None):
+        """Draw active edges and return axes, optionally sampling a planar quadrilateral map."""
         from .._plotting import plot_triangulation
 
-        return plot_triangulation(self, ax)
+        return plot_triangulation(self, ax, mapping=mapping)
 
     def refine_global(self, steps):
         self._handle.refine_global(steps)
