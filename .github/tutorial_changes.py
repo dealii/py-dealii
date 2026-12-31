@@ -61,7 +61,7 @@ def guide_paths(guide):
 
 def catalog_paths(entry):
     paths = {*entry["assets"], *(source["path"] for source in entry["inputs"])}
-    paths.update(path for path in (entry["python"], entry["page"]) if path)
+    paths.update(path for path in (entry.get("python"), entry.get("page")) if path)
     return paths
 
 
