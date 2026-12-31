@@ -269,6 +269,18 @@ jobs:
                     'publication_digest': os.environ['EXPECTED_PUBLICATION_DIGEST']}
           Path('site/dist/tutorial-publication.json').write_text(json.dumps(marker) + '\n')
           PY
+      - name: Capture read-only workflow status evidence
+        if: steps.publish.outputs.current == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/project-status"
+          status_python="$RUNNER_TEMP/project-status/bin/python"
+          "$status_python" -m pip install -r .github/project-status-requirements.txt
+          "$status_python" .github/project_status.py --write-assets "$RUNNER_TEMP/project-status-assets"
+          mv "$RUNNER_TEMP/project-status-assets" site/dist/project-status
+
       - name: Package trusted site for Pages
         if: steps.publish.outputs.current == 'true'
         id: packaged

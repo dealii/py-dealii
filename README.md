@@ -4,6 +4,25 @@ Assemble and solve variational problems written in UFL with [deal.II](https://ww
 
 Read the [py-dealii manual](https://dealii.github.io/py-dealii/) for installation, tutorials and API references.
 
+<!-- project-status:start -->
+## Project status
+
+| Workflow | Scope / trigger | Status | Results |
+| --- | --- | --- | --- |
+| [Pull request checks](https://github.com/dealii/py-dealii/actions/workflows/pr.yml) | Pull requests | [![Pull request checks status](https://github.com/dealii/py-dealii/actions/workflows/pr.yml/badge.svg?event=pull_request)](https://github.com/dealii/py-dealii/actions/workflows/pr.yml) | [Runs](https://github.com/dealii/py-dealii/actions/workflows/pr.yml) |
+| [UFL compiler](https://github.com/dealii/py-dealii/actions/workflows/compiler.yml) | Selected pull requests · Main pushes · Manual | [![UFL compiler status](https://github.com/dealii/py-dealii/actions/workflows/compiler.yml/badge.svg?event=push&branch=main)](https://github.com/dealii/py-dealii/actions/workflows/compiler.yml) | [Runs](https://github.com/dealii/py-dealii/actions/workflows/compiler.yml) |
+| [Runtime on deal.II 9.8.0](https://github.com/dealii/py-dealii/actions/workflows/runtime.yml) | Selected pull requests · Main pushes · Manual | [![Runtime on deal.II 9.8.0 status](https://github.com/dealii/py-dealii/actions/workflows/runtime.yml/badge.svg?event=push&branch=main)](https://github.com/dealii/py-dealii/actions/workflows/runtime.yml) | [Runs](https://github.com/dealii/py-dealii/actions/workflows/runtime.yml) |
+| [Documentation](https://github.com/dealii/py-dealii/actions/workflows/docs.yml) | Selected pull requests · Pages builds | [![Documentation status](https://dealii.github.io/py-dealii/project-status/docs.svg)](https://dealii.github.io/py-dealii/project-status/#docs) | [Caller jobs](https://dealii.github.io/py-dealii/project-status/#docs) |
+| [Publish documentation](https://github.com/dealii/py-dealii/actions/workflows/pages.yml) | Main pushes · Manual | [![Publish documentation status](https://github.com/dealii/py-dealii/actions/workflows/pages.yml/badge.svg?event=push&branch=main)](https://github.com/dealii/py-dealii/actions/workflows/pages.yml) | [Publication evidence](https://dealii.github.io/py-dealii/project-status/#pages) · [Manual](https://dealii.github.io/py-dealii/) |
+| [Notebook generation](https://github.com/dealii/py-dealii/actions/workflows/notebook-generation.yml) | Selected pull requests | [![Notebook generation status](https://dealii.github.io/py-dealii/project-status/notebook-generation.svg)](https://dealii.github.io/py-dealii/project-status/#notebook-generation) | [Caller jobs](https://dealii.github.io/py-dealii/project-status/#notebook-generation) |
+| [Notebook image checks](https://github.com/dealii/py-dealii/actions/workflows/notebook-check.yml) | Selected pull requests | [![Notebook image checks status](https://dealii.github.io/py-dealii/project-status/notebook-check.svg)](https://dealii.github.io/py-dealii/project-status/#notebook-check) | [Caller jobs](https://dealii.github.io/py-dealii/project-status/#notebook-check) |
+| [Notebook image](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml) | Manual · Main pushes | [![Notebook image status](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml/badge.svg?event=push&branch=main)](https://github.com/dealii/py-dealii/actions/workflows/notebook.yml) | [Publication evidence](https://dealii.github.io/py-dealii/project-status/#notebook) · [Notebook package (access required)](https://github.com/orgs/dealii/packages/container/package/py-dealii) |
+| [Dependency image checks](https://github.com/dealii/py-dealii/actions/workflows/dependencies-check.yml) | Selected pull requests | [![Dependency image checks status](https://dealii.github.io/py-dealii/project-status/dependencies-check.svg)](https://dealii.github.io/py-dealii/project-status/#dependencies-check) | [Caller jobs](https://dealii.github.io/py-dealii/project-status/#dependencies-check) |
+| [Publish dependency image](https://github.com/dealii/py-dealii/actions/workflows/dependencies.yml) | Manual | [![Publish dependency image status](https://github.com/dealii/py-dealii/actions/workflows/dependencies.yml/badge.svg?event=workflow_dispatch)](https://github.com/dealii/py-dealii/actions/workflows/dependencies.yml) | [Publication evidence](https://dealii.github.io/py-dealii/project-status/#dependencies) · [Dependency package (access required)](https://github.com/orgs/dealii/packages/container/package/py-dealii-dependencies) |
+| Python code coverage | Informational | Unavailable | [Measurement](https://github.com/dealii/py-dealii/issues/288) |
+| C++ code coverage | Informational | Unavailable | [Measurement](https://github.com/dealii/py-dealii/issues/288) |
+<!-- project-status:end -->
+
 ## Start Jupyter locally
 
 From the repository root on Linux or macOS, build the dependencies locally and

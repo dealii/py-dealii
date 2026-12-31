@@ -1,0 +1,129 @@
+"""Offline checks for workflow inventory and Actions evidence aggregation."""
+
+import re
+from pathlib import Path
+import tempfile
+import unittest
+
+from project_status import (
+    BEGIN, COVERAGE_ROWS, END, expected_readme, job_state, last_publication, latest_attempt_jobs,
+    reusable_evidence, workflow_inventory, workflow_table, write_assets,
+)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(identity, *, event="pull_request", timestamp="2026-03-01T10:00:00Z"):
+    return {"id": identity, "head_branch": "main", "event": event, "head_sha": "1" * 40,
+            "updated_at": timestamp, "head_repository": {"full_name": "dealii/py-dealii"}}
+
+
+def job(identity, name, conclusion="success", *, attempt=1, steps=()):
+    return {"id": identity, "name": name, "status": "completed", "conclusion": conclusion,
+            "steps": steps, "run_attempt": attempt}
+
+
+def mock_api(runs=(), jobs=()):
+    def request(endpoint):
+        if endpoint.startswith("actions/workflows/"):
+            file = endpoint.split("/")[2]
+            return [{"workflow_runs": dict(runs).get(file, [])}]
+        identity = int(endpoint.split("/")[2])
+        return [{"jobs": dict(jobs).get(identity, [])}]
+    return request
+
+
+class ProjectStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.workflows = workflow_inventory(ROOT)
+
+    def test_inventory_and_readme_coverage_placeholders_match_checkout(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        table = workflow_table(self.workflows)
+        self.assertEqual(expected_readme(readme, table), readme)
+        self.assertLess(readme.index(BEGIN), readme.index("## Start Jupyter locally"))
+        self.assertLess(readme.index("Read the [py-dealii manual]"), readme.index(BEGIN))
+        self.assertLess(readme.index(BEGIN), readme.index(END))
+        for workflow in self.workflows.values():
+            self.assertIn(f"/actions/workflows/{workflow['file']})", table)
+        self.assertEqual(table.count("| [!["), len(self.workflows))
+        for title in COVERAGE_ROWS:
+            self.assertIn(f"| {title} | Informational | Unavailable |", table)
+        self.assertIn("pr.yml/badge.svg?event=pull_request", table)
+        self.assertIn("runtime.yml/badge.svg?event=push&branch=main", table)
+        self.assertIn("dependencies.yml/badge.svg?event=workflow_dispatch", table)
+
+    def test_added_renamed_and_deleted_workflows_change_the_generated_table(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            initial = workflows / "pulse.yaml"
+            initial.write_text('name: "Check pulse"\non: [push, workflow_dispatch]\njobs: {}\n')
+            old = workflow_table(workflow_inventory(root))
+            self.assertIn("pulse.yaml/badge.svg?event=push", old)
+            renamed = initial.with_name("nightly.yml")
+            initial.rename(renamed)
+            renamed.write_text("name: Nightly\non:\n  schedule:\n    - cron: '1 1 * * *'\n")
+            current = workflow_table(workflow_inventory(root))
+            self.assertNotEqual(old, current)
+            self.assertIn("nightly.yml/badge.svg?event=schedule", current)
+            self.assertNotIn("pulse", current)
+            renamed.unlink()
+            self.assertNotIn("nightly.yml", workflow_table(workflow_inventory(root)))
+
+    def test_matrix_failure_and_rerun_keep_other_architecture(self):
+        workflow_run = run(40)
+        amd = "notebook / build (amd64, ubuntu-24.04)"
+        arm = "notebook / build (arm64, ubuntu-24.04-arm)"
+        jobs = [job(1, amd), job(2, arm, "failure")]
+        api = mock_api([("pr.yml", [workflow_run])], [(40, jobs)])
+        self.assertEqual(reusable_evidence(api, self.workflows, "notebook-check")[0], "Failed")
+
+        jobs.extend([job(3, arm, attempt=2)])
+        state, _, result, caller = reusable_evidence(api, self.workflows, "notebook-check")
+        self.assertEqual(state, "Passed")
+        self.assertEqual({entry["id"] for entry in result}, {1, 3})
+        self.assertEqual(caller, "Pull request checks")
+        self.assertEqual(len(latest_attempt_jobs(api, workflow_run)), 2)
+
+    def test_successful_caller_with_skipped_suite_and_cancelled_job(self):
+        workflow_run = run(40)
+        api = mock_api([("pr.yml", [workflow_run])], [(40, [
+            job(1, "Required PR checks"), job(2, "notebook", "skipped"),
+        ])])
+        self.assertEqual(reusable_evidence(api, self.workflows, "notebook-check")[0], "Skipped")
+        self.assertEqual(job_state([job(2, "notebook / build", "cancelled")]), "Cancelled")
+
+    def test_missing_matrix_architecture_cannot_turn_badge_green(self):
+        api = mock_api([("pr.yml", [run(40)])], [(40, [
+            job(1, "notebook / build (amd64, ubuntu-24.04)"),
+        ])])
+        self.assertEqual(reusable_evidence(api, self.workflows, "notebook-check")[0], "Partial")
+
+    def test_noop_success_is_not_a_publication(self):
+        latest = run(40, event="push")
+        earlier = run(39, event="workflow_dispatch", timestamp="2026-03-01T09:00:00Z")
+        deploy = job(2, "deploy", steps=[{"name": "Deploy to GitHub Pages", "conclusion": "success"}])
+        api = mock_api([("pages.yml", [latest, earlier])], [(40, [job(1, "plan")]), (39, [deploy])])
+        state, actual, jobs, _ = last_publication(api, self.workflows, "pages")
+        self.assertEqual((state, actual["id"], jobs[0]["id"]), ("Published", 39, 2))
+
+    def test_missing_manual_runs_and_public_assets_have_explicit_state(self):
+        api = mock_api()
+        self.assertEqual(last_publication(api, self.workflows, "dependencies")[0], "Unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            write_assets(self.workflows, output, api)
+            badge = (output / "notebook-check.svg").read_text(encoding="utf-8")
+            self.assertIn('aria-label="Notebook image checks Unavailable"', badge)
+            page = (output / "index.html").read_text(encoding="utf-8")
+            self.assertIn('id="dependencies"', page)
+            evidence_ids = set(re.findall(r'<section id="([^"]+)">', page))
+            self.assertEqual(evidence_ids, {"dependencies", "dependencies-check", "docs", "notebook",
+                                            "notebook-check", "notebook-generation", "pages"})
+
+
+if __name__ == "__main__":
+    unittest.main()

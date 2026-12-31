@@ -17,6 +17,8 @@ CONTENT_ROOTS = ("docs/tutorials/", "docs/code-gallery/")
 COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery", "guide": "guides", "native": "native-tutorials"}
 EXECUTION_ROOTS = ("compiler/src/", "runtime/cpp/", "runtime/python/")
 PUBLICATION_FILES = {
+    ".github/project_status.py",
+    ".github/project-status-requirements.txt",
     "compiler/pyproject.toml",
     "docker/Dockerfile",
     "runtime/CMakeLists.txt",
