@@ -1562,16 +1562,27 @@ python examples/adaptation/mark_cells.py
 ## Kelly error indicators
 
 ```text wrap
-d.KellyErrorEstimator.estimate(u, *, mapping=None, quadrature=None)
+d.ComponentMask(values)
+d.KellyErrorEstimator.estimate(u, *, mapping=None, quadrature=None,
+                               components=None, component_mask=None)
 ```
 
-Pass a constraint-distributed scalar Q1 or Q2 `Function` on a two-dimensional
-quadrilateral mesh, or a scalar P1 or P2 function on a triangular mesh.
-The operation reads one snapshot of `u` and returns
+Pass a constraint-distributed scalar `FE_Q` or homogeneous vector Q1 or Q2
+`Function` on a two-dimensional quadrilateral mesh, or a scalar P1 or P2
+function on a triangular mesh. The operation reads one snapshot of `u` and returns
 `CellData` owned by the current triangulation. Use `eta[cell]` to read the
 indicator for an active DoF cell, or `np.asarray(eta)` to copy all indicators
 in active-cell index order. Native float precision is preserved through
 grid marking. The operation is also available on `d.Dimensions(2)`.
+
+The default uses all field components. Pass zero-based indices with
+`components=[0]` or a reusable Boolean selection with
+`component_mask=d.ComponentMask([True, False])` for the first component of
+a two-component field. Select at least one component, with no duplicate
+indices, and use only one selector. The mask length must equal the number
+of finite-element components. The same mask type is available on dimensions
+contexts. deal.II combines the selected contributions into one indicator
+per cell.
 
 The mapping defaults to the triangulation's linear mapping. Pass a compatible
 `mapping=` to override it. The default face rule is `QGauss(degree + 1)` and

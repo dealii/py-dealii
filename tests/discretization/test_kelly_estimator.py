@@ -95,8 +95,10 @@ def test_retains_one_snapshot_even_if_the_field_is_reassigned(monkeypatch):
     np.testing.assert_array_equal(original()[1], 2. * values)
 
 
-def test_same_sized_redistribution_after_snapshot_is_rejected(monkeypatch):
-    space = s.FunctionSpace(square(False), "Q", 1)
+@pytest.mark.parametrize("vector", [False, True])
+def test_same_sized_redistribution_after_snapshot_is_rejected(monkeypatch, vector):
+    create_space = s.VectorFunctionSpace if vector else s.FunctionSpace
+    space = create_space(square(False), "Q", 1)
     u = s.Function(space)
     original = u.snapshot
 
@@ -151,11 +153,6 @@ def test_rejects_active_edits_unsupported_inputs_and_nonfinite_fields():
         estimate(u, mapping=object())
     with pytest.raises(TypeError, match="unexpected keyword"):
         estimate(u, neumann_bcs={})
-    for components in (1, 2):
-        vector = s.Function(s.VectorFunctionSpace(tria, "Q", 1, components=components))
-        with pytest.raises(NotImplementedError, match="scalar Q1 or Q2"):
-            estimate(vector)
-
     triangles = s.Triangulation()
     s.GridGenerator.subdivided_hyper_rectangle_with_simplices(triangles, [1, 1], (0., 0.), (1., 1.))
     with pytest.raises(ValueError, match="mapping does not match.*reference cell"):
@@ -169,3 +166,104 @@ def test_rejects_active_edits_unsupported_inputs_and_nonfinite_fields():
         values[0] = np.inf
     with pytest.raises(ValueError, match="snapshot must be finite"):
         estimate(u)
+
+
+def vector_field(tria, degree, zero_second=False):
+    space = s.VectorFunctionSpace(tria, "Q", degree)
+    points = s.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    local_components = np.arange(space.finite_element.n_dofs_per_cell()) % 2
+    values = np.empty(space.n_dofs)
+    for cell in space.active_cells():
+        dofs = cell.dof_indices
+        x, y = points[dofs].T
+        jumps = (2 * np.abs(x) * (1 + y / 4), 0. if zero_second else .5 * np.abs(y) * (1 - x / 4))
+        values[dofs] = np.where(local_components == 0, *jumps)
+    constrained = s.apply_constraints(s.prepare_constraints(space), values)
+    return s.Function(space).assign(constrained)
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("adaptive", [False, True])
+@pytest.mark.parametrize("zero_second", [False, True])
+def test_vector_selectors_use_the_native_component_aggregation(degree, adaptive, zero_second):
+    tria = square(adaptive)
+    u = vector_field(tria, degree, zero_second)
+    estimate = s.KellyErrorEstimator.estimate
+    all_components = estimate(u)
+    assert all_components.triangulation is tria
+    assert len(all_components) == tria.n_active_cells()
+    first = np.asarray(estimate(u, components=[np.int64(0)]))
+    second = np.asarray(estimate(u, components=[1]))
+    np.testing.assert_array_equal(
+        first, np.asarray(estimate(u, component_mask=d.ComponentMask([True, False]),
+                                   mapping=s.MappingQ1(), quadrature=s.QGauss(degree + 1))),
+    )
+    np.testing.assert_array_equal(second, np.asarray(estimate(u, component_mask=s.ComponentMask([False, True]))))
+    np.testing.assert_array_equal(np.asarray(all_components), np.asarray(estimate(u, components=[1, 0])))
+    np.testing.assert_allclose(np.asarray(all_components), np.hypot(first, second), rtol=2e-7, atol=1e-13)
+    assert max(first) > 0.1
+    if zero_second:
+        np.testing.assert_array_equal(second, 0.)
+    else:
+        assert 0.1 < max(second) < max(first)
+
+
+def test_component_mask_validation_and_field_component_count():
+    estimate = d.KellyErrorEstimator.estimate
+    assert s.ComponentMask is d.ComponentMask is d.Dimensions(3).ComponentMask
+    with pytest.raises(TypeError, match="booleans"):
+        d.ComponentMask([True, 1])
+    for mask in ([], [False, False]):
+        with pytest.raises(ValueError, match="at least one component"):
+            d.ComponentMask(mask)
+
+    u = d.Function(s.VectorFunctionSpace(square(False), "Q", 1, components=1))
+    mask = d.ComponentMask(np.array([True]))
+    np.testing.assert_array_equal(np.asarray(estimate(u)), np.asarray(estimate(u, component_mask=mask)))
+    with pytest.raises(TypeError, match="mutually exclusive"):
+        estimate(u, components=[0], component_mask=mask)
+    with pytest.raises(TypeError, match="must be a ComponentMask"):
+        estimate(u, component_mask=[True])
+    with pytest.raises(ValueError, match="length"):
+        estimate(u, component_mask=d.ComponentMask([True, False]))
+    with pytest.raises(ValueError, match="at least one component"):
+        estimate(u, components=[])
+    with pytest.raises(ValueError, match="duplicate"):
+        estimate(u, components=[0, 0])
+    for component in (-1, 1):
+        with pytest.raises(ValueError, match="component index"):
+            estimate(u, components=[component])
+    for component in (True, 0.0):
+        with pytest.raises(TypeError, match="integer indices"):
+            estimate(u, components=[component])
+
+
+def test_vector_indicators_mark_and_follow_layout_generation():
+    tria = square(False)
+    tria.refine_global(2)
+    u = vector_field(tria, 1)
+    estimate = s.KellyErrorEstimator.estimate
+    eta = estimate(u, components=[1])
+    s.GridRefinement.refine_and_coarsen_fixed_number(tria, eta, refine_fraction=.30, coarsen_fraction=.03)
+    assert any(cell.refine_flag for cell in tria.active_cells())
+    assert any(cell.coarsen_flag for cell in tria.active_cells())
+    tria.execute_coarsening_and_refinement()
+    with pytest.raises(ValueError, match="stale CellData"):
+        np.asarray(eta)
+    with pytest.raises(ValueError, match="stale.*triangulation"):
+        estimate(u, components=[1])
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_simplex_scalar_component_selection_preserves_the_default(degree):
+    tria = s.Triangulation()
+    s.GridGenerator.subdivided_hyper_rectangle_with_simplices(
+        tria, [2, 2], (-1., -1.), (1., 1.),
+    )
+    space = s.FunctionSpace(tria, "P", degree)
+    u = s.Function(space).assign(sample_field(space, jump=True))
+    estimate = s.KellyErrorEstimator.estimate
+    default = np.asarray(estimate(u))
+    assert max(default) > 0.1
+    np.testing.assert_array_equal(default, np.asarray(estimate(u, components=[0])))
+    np.testing.assert_array_equal(default, np.asarray(estimate(u, component_mask=d.ComponentMask([True]))))
