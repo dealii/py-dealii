@@ -50,6 +50,7 @@ LESSONS = {
         "reference_step6_trace",
         "reference_step6_runtime",
     ),
+    "step9": ("tests/integration/test_step9_tutorial.py", "reference_step9_workstream"),
     "step7": ("tests/integration/test_step7_tutorial.py", "native_error_norms"),
 }
 FEATURES = {

@@ -72,6 +72,7 @@ CASES = {
         "reference_step4_manual_runtime": ("step4_reference",),
         "reference_step6_runtime": ("step6_reference",),
         "reference_triangle_amr_runtime": ("triangle_amr_reference",),
+        "reference_step9_workstream": ("step9_reference",),
     },
     "runtime": {
         "native_quadrature": ("test_native_quadrature",),
