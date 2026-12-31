@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { posix } from 'node:path'
 import { catalogLandings } from '../catalog/pages.mjs'
 import { readEffectiveCatalog } from '../catalog/validate.mjs'
@@ -77,6 +78,13 @@ export const sections = [
         source: 'docs/verification.md',
         description: 'Read the proposed independent checks for each implementation milestone.',
       },
+      {
+        label: 'Numerical measurements',
+        link: 'verification/measurements/',
+      },
+      ...(existsSync(new URL('../src/pages/verification/dashboard.astro', import.meta.url))
+        ? [{ label: 'Test dashboard', link: 'verification/dashboard/' }]
+        : []),
     ],
   },
   {

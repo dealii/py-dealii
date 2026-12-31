@@ -11,6 +11,10 @@ on:
         description: Publication digest selected by the trusted Pages planner
         type: string
         default: ''
+      verification_plan:
+        description: Exact scheduled verification attempts selected by the Pages planner
+        type: string
+        default: '[]'
       seed_run:
         description: Run of the last successful upstream Pages deployment
         type: string
@@ -172,7 +176,9 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ inputs.pages && '0' || '1' }}
       - name: Test tutorial and Pages selection
-        run: python3 -m unittest discover -s .github -p test_tutorial_ci.py
+        run: |
+          python3 -m unittest discover -s .github -p test_tutorial_ci.py
+          python3 -m unittest discover -s .github -p test_verification_publication.py
       - name: Download the rendering seed from the successful upstream Pages attempt
         if: needs.inputs.outputs.seed_artifact != ''
         env:
@@ -213,6 +219,22 @@ jobs:
           node-version-file: site/.node-version
           cache: npm
           cache-dependency-path: site/package-lock.json
+      - name: Validate trusted scheduled verification evidence
+        if: inputs.pages && inputs.verification_plan != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_VERIFICATION_PLAN: ${{ inputs.verification_plan }}
+          VERIFICATION_OUTPUT: ${{ runner.temp }}/verification-publication
+        run: |
+          python3 -m venv "$RUNNER_TEMP/verification-python"
+          validator="$RUNNER_TEMP/verification-python/bin/python"
+          "$validator" -m pip install jsonschema==4.26.0
+          "$validator" .github/pages_publication.py verification
+          echo "PY_DEALII_VERIFICATION_DASHBOARD_INPUT=$VERIFICATION_OUTPUT/dashboard.json" >> "$GITHUB_ENV"
+          echo "PY_DEALII_VERIFICATION_REVISION=$GITHUB_SHA" >> "$GITHUB_ENV"
+          if [[ -f "$VERIFICATION_OUTPUT/measurements.json" ]]; then
+            echo "PY_DEALII_VERIFICATION_EVIDENCE=$VERIFICATION_OUTPUT/measurements.json" >> "$GITHUB_ENV"
+          fi
       - run: npm ci --prefix site
       - name: Build and verify the complete static site
         run: |
@@ -241,7 +263,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Save the candidate reuse artifact
-        if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run')
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: pages-reuse-${{ github.run_attempt }}
@@ -249,10 +271,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Check that the publication inputs are current
-        if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run')
         id: publish
         env:
+          GH_TOKEN: ${{ github.token }}
           EXPECTED_PUBLICATION_DIGEST: ${{ inputs.digest }}
+          EXPECTED_VERIFICATION_PLAN: ${{ inputs.verification_plan }}
         run: |
           python3 .github/pages_publication.py fresh
           python3 - <<'PY'

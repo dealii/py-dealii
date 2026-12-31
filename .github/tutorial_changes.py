@@ -13,11 +13,16 @@ from scripts.guide_catalog import GUIDES, discovered_lessons, read_effective_cat
 from scripts.tutorial_catalog import CATALOG, effective_catalog
 
 
-CONTENT_ROOTS = ("docs/tutorials/", "docs/code-gallery/")
+CONTENT_ROOTS = ("docs/tutorials/", "docs/code-gallery/", "site/src/pages/verification/")
 COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery", "guide": "guides", "native": "native-tutorials"}
 EXECUTION_ROOTS = ("compiler/src/", "runtime/cpp/", "runtime/python/")
 PUBLICATION_FILES = {
     ".github/project_status.py",
+    ".github/verification_publication.py",
+    "docs/verification-studies.md",
+    "scripts/verification-evidence.schema.json",
+    "scripts/verification_observations.py",
+    "site/scripts/verification-studies.mjs",
     ".github/project-status-requirements.txt",
     "compiler/pyproject.toml",
     "docker/Dockerfile",
