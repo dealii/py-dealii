@@ -24,7 +24,7 @@ namespace py_dealii
 {
   namespace
   {
-    using NativeTable = dealii::ConvergenceTable;
+    using NativeConvergence = dealii::ConvergenceTable;
     using Cell = std::variant<int, std::uint64_t, double, std::string>;
     enum class CellType { integer, unsigned_integer, real, text };
 
@@ -68,9 +68,12 @@ namespace py_dealii
       return ends_with("...red.rate") || ends_with("...red.rate.log2");
     }
 
-    class ConvergenceTable : public NativeTable
+    template <typename Native>
+    class CheckedTable : public Native
     {
     public:
+      virtual ~CheckedTable() = default;
+
       void append_value(const std::string &key, nb::handle value)
       {
         const auto cell = as_cell(value);
@@ -112,31 +115,6 @@ namespace py_dealii
         schema_fixed = true;
       }
 
-      void evaluate_rates(const std::string &key, const RateMode mode)
-      {
-        require_complete_row();
-        const auto source = source_types.find(key);
-        if (source == source_types.end())
-          throw nb::value_error("rate source must be an existing data column");
-        if (has_text(key))
-          throw nb::type_error("rate source column must contain only numbers");
-        if (mode != reduction_rate && mode != reduction_rate_log2)
-          throw nb::value_error("invalid convergence rate mode");
-
-        const auto group = group_of(key);
-        if (group != supercolumns.end() && group->first != key)
-          throw nb::value_error("rate source belongs to a different supercolumn");
-        const auto rate_key = key + (mode == reduction_rate ? "...red.rate" : "...red.rate.log2");
-        if (rates.count(rate_key) == 0)
-          {
-            refresh_rate(rate_key, key, mode);
-            rates.emplace(rate_key, std::make_pair(key, mode));
-          }
-        else
-          refresh_rate(rate_key, key, mode);
-        schema_fixed = true;
-      }
-
       void order(const std::vector<std::string> &keys)
       {
         std::set<std::string> selected;
@@ -162,7 +140,7 @@ namespace py_dealii
       void group(const std::string &key, const std::string &superkey)
       {
         require_column(key);
-        if (superkey.empty() || is_rate_key(superkey) ||
+        if (superkey.empty() || reserved_key(superkey) ||
             (key != superkey && columns.count(superkey) != 0 && supercolumns.count(superkey) == 0))
           throw nb::value_error("invalid supercolumn name");
         const auto existing = group_of(key);
@@ -239,7 +217,7 @@ namespace py_dealii
             nb::list values;
             for (std::size_t row = 0; row < entries.size(); ++row)
               {
-                const auto &entry = entries[row];
+                const dealii::internal::TableEntry &entry = entries[row];
                 if (formatted)
                   values.append(entry.get_cached_string());
                 else
@@ -259,7 +237,10 @@ namespace py_dealii
         return result;
       }
 
-    private:
+    protected:
+      using Native::columns;
+      using Native::supercolumns;
+
       void require_column(const std::string &key) const
       {
         if (columns.count(key) == 0)
@@ -281,20 +262,35 @@ namespace py_dealii
                std::find(it->second.begin(), it->second.end(), CellType::text) != it->second.end();
       }
 
+      virtual bool reserved_key(const std::string &) const { return false; }
+      virtual bool has_rates(const std::string &) const { return false; }
+      virtual void refresh_rates() {}
+
+      void require_complete_row() const
+      {
+        for (const auto &[key, types] : source_types)
+          if (types.size() != completed_rows)
+            throw nb::value_error("finish the current row before evaluating or displaying the table");
+      }
+
+      std::map<std::string, std::vector<CellType>> source_types;
+      std::size_t completed_rows = 0;
+      bool schema_fixed = false;
+
+    private:
       void check_cell(const std::string &key, const Cell &cell) const
       {
-        if (key.empty() || is_rate_key(key) ||
+        if (key.empty() || reserved_key(key) ||
             (source_types.count(key) == 0 && supercolumns.count(key) != 0))
           throw nb::value_error("invalid data column name");
         if (std::holds_alternative<std::string>(cell) && columns.count(key) != 0 &&
-            (columns.at(key).scientific || rates.count(key + "...red.rate") != 0 ||
-             rates.count(key + "...red.rate.log2") != 0))
+            (columns.at(key).scientific || has_rates(key)))
           throw nb::type_error("this column requires numeric values");
       }
 
       void append_cell(const std::string &key, const Cell &value)
       {
-        std::visit([&](const auto &entry) { add_value(key, entry); }, value);
+        std::visit([this, &key](const auto &entry) { this->add_value(key, entry); }, value);
         // TableEntry exposes typed getters, so retain the type, and keep the
         // actual value and its display cache in the native column.
         source_types[key].push_back(static_cast<CellType>(value.index()));
@@ -307,11 +303,68 @@ namespace py_dealii
         });
       }
 
-      void require_complete_row() const
+      void prepare_output()
       {
-        for (const auto &[key, types] : source_types)
-          if (types.size() != completed_rows)
-            throw nb::value_error("finish the current row before evaluating or displaying the table");
+        require_complete_row();
+        refresh_rates();
+      }
+
+      // Protected deal.II storage and operations have a dependent base.
+      using Native::add_column_to_supercolumn;
+      using Native::add_value;
+      using Native::get_selected_columns;
+      using Native::set_column_order;
+      using Native::set_precision;
+      using Native::set_scientific;
+      using Native::set_tex_caption;
+      using Native::set_tex_format;
+      using Native::set_tex_supercaption;
+      using Native::write_tex;
+      using Native::write_text;
+    };
+
+    using TableHandler = CheckedTable<dealii::TableHandler>;
+
+    class ConvergenceTable : public CheckedTable<NativeConvergence>
+    {
+    public:
+      void evaluate_rates(const std::string &key, const RateMode mode)
+      {
+        require_complete_row();
+        const auto source = source_types.find(key);
+        if (source == source_types.end())
+          throw nb::value_error("rate source must be an existing data column");
+        if (has_text(key))
+          throw nb::type_error("rate source column must contain only numbers");
+        if (mode != reduction_rate && mode != reduction_rate_log2)
+          throw nb::value_error("invalid convergence rate mode");
+
+        const auto group = group_of(key);
+        if (group != supercolumns.end() && group->first != key)
+          throw nb::value_error("rate source belongs to a different supercolumn");
+        const auto rate_key = key + (mode == reduction_rate ? "...red.rate" : "...red.rate.log2");
+        if (rates.count(rate_key) == 0)
+          {
+            refresh_rate(rate_key, key, mode);
+            rates.emplace(rate_key, std::make_pair(key, mode));
+          }
+        else
+          refresh_rate(rate_key, key, mode);
+        schema_fixed = true;
+      }
+
+    private:
+      bool reserved_key(const std::string &key) const override { return is_rate_key(key); }
+
+      bool has_rates(const std::string &key) const override
+      {
+        return rates.count(key + "...red.rate") != 0 || rates.count(key + "...red.rate.log2") != 0;
+      }
+
+      void refresh_rates() override
+      {
+        for (const auto &[rate_key, request] : rates)
+          refresh_rate(rate_key, request.first, request.second);
       }
 
       void refresh_rate(const std::string &rate_key, const std::string &key, RateMode mode)
@@ -322,7 +375,7 @@ namespace py_dealii
           return;
         const auto digits = existing == columns.end() ? 2 : existing->second.precision;
 
-        NativeTable::evaluate_convergence_rates(key, mode);
+        NativeConvergence::evaluate_convergence_rates(key, mode);
         auto &column = columns.at(rate_key);
         for (std::size_t row = old_size; row < column.entries.size(); ++row)
           if (row == 0 || !std::isfinite(column.entries[row].get<double>()))
@@ -332,46 +385,44 @@ namespace py_dealii
         column.invalidate_cache();
       }
 
-      void prepare_output()
-      {
-        require_complete_row();
-        for (const auto &[rate_key, request] : rates)
-          refresh_rate(rate_key, request.first, request.second);
-      }
-
-      std::map<std::string, std::vector<CellType>> source_types;
       std::map<std::string, std::pair<std::string, RateMode>> rates;
-      std::size_t completed_rows = 0;
-      bool schema_fixed = false;
     };
+
+    template <typename Table>
+    void bind_table(nb::class_<Table> &table)
+    {
+      table.def(nb::init<>())
+        .def("_add_value", &Table::append_value)
+        .def("_add_row", &Table::append_row)
+        .def("_set_column_order", &Table::order)
+        .def("_add_column_to_supercolumn", &Table::group)
+        .def("_set_precision", &Table::precision)
+        .def("_set_scientific", &Table::scientific)
+        .def("_set_tex_caption", &Table::tex_caption)
+        .def("_set_tex_supercaption", &Table::tex_supercaption)
+        .def("_set_tex_format", &Table::tex_format)
+        .def("_set_tex_table_caption", [](Table &self, const std::string &caption) {
+          self.set_tex_table_caption(caption);
+        })
+        .def("_set_tex_table_label", [](Table &self, const std::string &label) {
+          self.set_tex_table_label(label);
+        })
+        .def("_text", &Table::text)
+        .def("_tex", &Table::tex)
+        .def("_snapshot", &Table::snapshot);
+    }
   }
 
   void register_convergence_table(nb::module_ &module)
   {
-    auto table = nb::class_<ConvergenceTable>(module, "_ConvergenceTable")
-      .def(nb::init<>())
-      .def("_add_value", &ConvergenceTable::append_value)
-      .def("_add_row", &ConvergenceTable::append_row)
-      .def("_evaluate_rates", &ConvergenceTable::evaluate_rates)
-      .def("_set_column_order", &ConvergenceTable::order)
-      .def("_add_column_to_supercolumn", &ConvergenceTable::group)
-      .def("_set_precision", &ConvergenceTable::precision)
-      .def("_set_scientific", &ConvergenceTable::scientific)
-      .def("_set_tex_caption", &ConvergenceTable::tex_caption)
-      .def("_set_tex_supercaption", &ConvergenceTable::tex_supercaption)
-      .def("_set_tex_format", &ConvergenceTable::tex_format)
-      .def("_set_tex_table_caption", [](ConvergenceTable &self, const std::string &caption) {
-        self.set_tex_table_caption(caption);
-      })
-      .def("_set_tex_table_label", [](ConvergenceTable &self, const std::string &label) {
-        self.set_tex_table_label(label);
-      })
-      .def("_text", &ConvergenceTable::text)
-      .def("_tex", &ConvergenceTable::tex)
-      .def("_snapshot", &ConvergenceTable::snapshot);
-    nb::enum_<NativeTable::RateMode>(table, "RateMode")
-      .value("reduction_rate", NativeTable::reduction_rate)
-      .value("reduction_rate_log2", NativeTable::reduction_rate_log2)
+    auto generic = nb::class_<TableHandler>(module, "_TableHandler");
+    bind_table(generic);
+    auto convergence = nb::class_<ConvergenceTable>(module, "_ConvergenceTable");
+    bind_table(convergence);
+    convergence.def("_evaluate_rates", &ConvergenceTable::evaluate_rates);
+    nb::enum_<NativeConvergence::RateMode>(convergence, "RateMode")
+      .value("reduction_rate", NativeConvergence::reduction_rate)
+      .value("reduction_rate_log2", NativeConvergence::reduction_rate_log2)
       .export_values();
   }
 }

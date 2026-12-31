@@ -25,6 +25,7 @@ _NATIVE_EXPORTS = {
 
 _SHARED_EXPORTS = {
     "ConvergenceTable": "convergence_table",
+    "TableHandler": "convergence_table",
     "DynamicSparsityPattern": "_native",
     "SparsityPattern": "_native",
     "QGauss": "quadrature",

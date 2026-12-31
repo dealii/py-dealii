@@ -259,3 +259,93 @@ def test_executed_example_matches_native_output(monkeypatch):
         plain = "".join(output["data"]["text/plain"])
         assert displayed(table) == TableCells(html).rows
         assert plain.strip() == repr(table).strip()
+
+
+def test_table_handler_shares_display_without_rate_operations(tmp_path):
+    assert d.TableHandler is d.Dimensions(2).TableHandler is d.Dimensions(3).TableHandler
+    assert isinstance(d.ConvergenceTable(), d.TableHandler)
+    table = d.TableHandler()
+    assert repr(table) == "TableHandler()"
+    assert displayed(table) == [[]]
+    assert not hasattr(table, "evaluate_convergence_rates")
+    assert not hasattr(table, "RateMode")
+
+    count = (1 << 64) - 1
+    table.add_value("cells", np.uint64(count))
+    table.add_value("area", 3.125)
+    table.add_value("<name&>", "A < B")
+    table.add_value("cells", -3)
+    with pytest.raises(ValueError, match="finish the current row"):
+        table._repr_html_()
+    with pytest.raises(ValueError, match="finish the current row"):
+        table.write_tex(tmp_path / "incomplete.tex")
+    assert not (tmp_path / "incomplete.tex").exists()
+    table.add_value("area", 2)
+    table.add_value("<name&>", "C > D")
+    table.add_row(area=0.25, cells=7, **{"<name&>": "E"})
+
+    table.add_column_to_supercolumn("cells", "mesh")
+    table.add_column_to_supercolumn("area", "mesh")
+    table.set_column_order(["<name&>", "mesh"])
+    table.set_tex_supercaption("mesh", "Mesh")
+    table.set_tex_table_caption("Mesh summary")
+    table.set_tex_format("cells", "r")
+    table.set_precision("area", 2)
+    table.set_scientific("area")
+    assert displayed(table) == [
+        ["<name&>", "cells", "area"],
+        ["A < B", str(count), "3.12e+00"],
+        ["C > D", "-3", "2.00e+00"],
+        ["E", "7", "2.50e-01"],
+    ]
+    assert "<caption>Data table</caption>" in table._repr_html_()
+    assert "&lt;name&amp;&gt;" in table._repr_html_()
+    assert "A &lt; B" in table._repr_html_()
+    assert "C &gt; D" in table._repr_html_()
+    assert str(count) in table.write_text()
+    table.write_tex(tmp_path / "mesh.tex", with_header=False)
+    tex = (tmp_path / "mesh.tex").read_text()
+    assert r"\multicolumn{2}{|c|}{Mesh}" in tex
+    assert r"\caption{Mesh summary}" in tex
+
+
+@pytest.mark.parametrize("table_type", [d.TableHandler, d.ConvergenceTable])
+def test_dataframe_aliases_and_independent_snapshots(table_type):
+    pd = pytest.importorskip("pandas")
+    table = table_type()
+    assert table.to_dataframe().empty
+    count = (1 << 64) - 1
+    table.add_row(mixed=count, area=0.012345678901234, label="first")
+    table.add_row(mixed=0.25, area=0.5, label="second")
+    table.add_row(mixed=-3, area=1.0, label="third")
+    table.set_column_order(["label", "mixed", "area"])
+    table.set_precision("area", 2)
+    first, second = table.to_dataframe(), table.to_pandas()
+    pd.testing.assert_frame_equal(first, second)
+    assert list(first.columns) == ["label", "mixed", "area"]
+    assert first["mixed"].tolist() == [count, 0.25, -3]
+    assert [type(x) for x in first["mixed"]] == [int, float, int]
+    assert first["area"].tolist() == [0.012345678901234, 0.5, 1.]
+    first.loc[0, "mixed"] = -99
+    assert second.loc[0, "mixed"] == table.to_dataframe().loc[0, "mixed"] == count
+
+
+def test_table_handler_display_without_optional_imports(monkeypatch):
+    attempted = []
+
+    def import_optional(name, *args, **kwargs):
+        if name in {"pandas", "IPython"}:
+            attempted.append(name)
+            raise ModuleNotFoundError(name=name)
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", import_optional)
+    table = d.TableHandler()
+    table.add_row(cells=4, area=1.)
+    assert displayed(table)[-1] == ["4", "1.0000"]
+    assert "area" in table.write_text()
+    assert not attempted
+    for convert in (table.to_dataframe, table.to_pandas):
+        with pytest.raises(ImportError, match="pip install pandas"):
+            convert()
+    assert attempted == ["pandas", "pandas"]

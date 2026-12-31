@@ -60,6 +60,7 @@ __all__ = [
     "Quadrature",
     "SolveReport",
     "SystemAssembler",
+    "TableHandler",
     "Triangulation",
     "VectorFunctionSpace",
     "VectorTools",
@@ -78,8 +79,8 @@ __all__ = [
 
 def __getattr__(name):
     """Expose native construction handles when the extension is needed."""
-    if name == "ConvergenceTable":
-        return _import_module(".convergence_table", __package__).ConvergenceTable
+    if name in {"ConvergenceTable", "TableHandler"}:
+        return getattr(_import_module(".convergence_table", __package__), name)
     if name in _NATIVE_EXPORTS or name in _UPDATE_FLAGS:
         return getattr(_import_module("._native", __package__), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
