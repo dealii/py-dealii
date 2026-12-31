@@ -192,11 +192,16 @@ class GeneratorTests(unittest.TestCase):
         self.write("examples/native/lesson/solve.py", source)
         self.write("examples/guides/guide/use.py", source)
         options = "examples/guides/guide/notebook.json"
-        self.write(options, json.dumps({"related": ["native/lesson#notebook-result"]}))
+        self.write(options, json.dumps({"related": ["native/lesson#notebook-result"],
+                                        "legacy_source": "docs/tutorials/guide.md",
+                                        "route": "tutorials/guide"}))
         entry = next(entry for entry in generator.catalog_entries(self.repository, None)
                      if entry["collection"] == "guide")
         self.assertEqual(entry["related_links"][0]["route"], "native-tutorials/lesson")
         self.assertEqual(entry["related_links"][0]["section"], "notebook-result")
+        self.assertEqual(entry["route"], "tutorials/guide")
+        self.assertFalse((self.repository / entry["legacy_source"]).exists())
+        self.cli("--guide", "guide")
         self.write(options, json.dumps({"inputs": [
             {"path": "examples/shared/../mesh.txt", "target": "mesh.txt", "attribution": "Fixture"},
         ]}))

@@ -118,7 +118,7 @@ def discovered_lessons(files, read, registered):
             raise ValueError(f"{identifier}: invalid route {route!r}")
         if legacy is not None and (collection != "guide" or not safe_relative(legacy)
                                    or not legacy.startswith("docs/tutorials/")
-                                   or not legacy.endswith(".md") or legacy not in files):
+                                   or not legacy.endswith(".md")):
             raise ValueError(f"{identifier}: invalid legacy source {legacy!r}")
         if (not isinstance(description, str)
                 or type(order) is not int or order < 0
@@ -188,11 +188,10 @@ def read_effective_catalog(repository=REPOSITORY, *, validate_registry=False):
     if validate_registry and registered:
         # Keep validating the legacy registry while static pages still use it.
         list(runnable_guides(repository, upstream["entries"]))
-    files = example_files(repository)
-    files.update(path.relative_to(repository).as_posix()
-                 for path in (repository / "docs/tutorials").glob("*.md")
-                 if path.is_file() and not path.is_symlink())
-    return catalog_with_lessons(upstream, files, lambda path: (repository / path).read_bytes(), registered)
+    # Legacy paths identify redirects in the manual. The notebook image
+    # intentionally packages example files without old Markdown pages.
+    return catalog_with_lessons(upstream, example_files(repository),
+                                lambda path: (repository / path).read_bytes(), registered)
 
 
 if __name__ == "__main__":
