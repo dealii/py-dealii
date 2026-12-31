@@ -127,15 +127,16 @@ def _common_cell_quadrature(forms, reference_space, quadrature):
 
     return QGauss(max(
         _group_quadrature_order(
-            form.lowered.pointwise, form.lowered.coefficients, reference_space, affine,
+            form.lowered.pointwise, form.lowered.coefficients,
+            reference_space.finite_element.degree, affine,
         )
         for form in forms
     ))
 
 
-def _native_assembly_rule(forms, space, quadrature):
+def _native_assembly_rule(forms, triangulation, quadrature):
     if isinstance(quadrature, Quadrature):
-        cell_dim = space.triangulation.dim
+        cell_dim = triangulation.dim
         dimensions = {
             cell_dim if group.pointwise.integral_type == "cell" else cell_dim - 1
             for form in forms for group in form.lowered.groups
@@ -160,10 +161,11 @@ def _native_assembly_rule(forms, space, quadrature):
 
 def _cell_assembly_rule(forms, space, quadrature):
     rule = _common_cell_quadrature(forms, space, quadrature)
-    return rule.n if isinstance(rule, QGauss) else _native_assembly_rule(forms, space, rule)
+    return (rule.n if isinstance(rule, QGauss)
+            else _native_assembly_rule(forms, space.triangulation, rule))
 
 
-def _group_quadrature_order(pointwise, coefficients, reference_space, affine):
+def _group_quadrature_order(pointwise, coefficients, element_degree, affine):
     explicit_degree = pointwise.quadrature_degree
     if explicit_degree is not None:
         return (explicit_degree + 2) // 2
@@ -171,7 +173,6 @@ def _group_quadrature_order(pointwise, coefficients, reference_space, affine):
     field_degrees = [
         c.function_space.finite_element.degree for c in coefficients
     ]
-    element_degree = reference_space.finite_element.degree
 
     @cache
     def degree(expr):
@@ -306,18 +307,30 @@ def _native_kernel(prepared, *, component_aware=False):
     )
 
 
-def _integration_rules(forms, space, quadrature):
+def _integration_rules(forms, space, quadrature, *, mapping_degree=None):
     """Choose one volume rule for the pair and resolve exterior rules per group."""
+    triangulation = forms[0].triangulation
     if quadrature is not None:
-        native_rule = _native_assembly_rule(forms, space, quadrature)
+        native_rule = _native_assembly_rule(forms, triangulation, quadrature)
         return tuple(tuple(native_rule for _ in form.lowered.groups) for form in forms)
 
-    affine = space.triangulation._handle.has_affine_cells()
+    affine = mapping_degree is None and triangulation._handle.has_affine_cells()
+    element_degree = space.finite_element.degree if space is not None else 0
     orders = tuple(
-        tuple(_group_quadrature_order(group.pointwise, form.lowered.coefficients, space, affine)
+        tuple(_group_quadrature_order(group.pointwise, form.lowered.coefficients,
+                                      element_degree, affine)
               for group in form.lowered.groups)
         for form in forms
     )
+    if mapping_degree is not None:
+        # Metadata still sets the requested rule per group. Otherwise use a
+        # geometry-dependent floor without claiming exactness on curved cells.
+        orders = tuple(
+            tuple(order if group.pointwise.quadrature_degree is not None
+                  else max(order, mapping_degree + 2)
+                  for group, order in zip(form.lowered.groups, form_orders))
+            for form, form_orders in zip(forms, orders)
+        )
     volume_order = max(
         (order for form, form_orders in zip(forms, orders)
          for group, order in zip(form.lowered.groups, form_orders)
@@ -340,11 +353,12 @@ def _integration_rules(forms, space, quadrature):
 
 def _native_integral_batches(prepared, rules_by_form, space):
     """Pack groups that share an integration kind and rule for native assembly."""
-    component_aware = bool(space.ufl_element().reference_value_shape)
+    component_aware = space is not None and bool(space.ufl_element().reference_value_shape)
     volume, exterior = {}, {}
     for index, (groups, rules) in enumerate(zip(prepared, rules_by_form)):
         for form, rule in zip(groups, rules):
-            _check_spaces(form, space, allow_vector=True)
+            if space is not None:
+                _check_spaces(form, space, allow_vector=True)
             pointwise = form.pointwise
             batch = volume if pointwise.integral_type == "cell" else exterior
             marker = None if pointwise.subdomain_id == "everywhere" else pointwise.subdomain_id
@@ -361,13 +375,30 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     integration entity. Explicit points must match the integration dimension.
     Automatic exterior rules are chosen per group,
     using metadata, polynomial bounds or the highest element degree plus two.
+
+    Curved MappingQ on the serial 2D path supports functionals without finite
+    element fields. An automatic rule uses at least degree + 2 Gauss points
+    per direction unless integral metadata supplies an order.
     """
     _check_dimensions("assemble", form, mapping)
+    native = _native()
+    if (hasattr(native, "_integrate_geometry") and isinstance(mapping, native.MappingQ)
+            and mapping.degree > 1):
+        triangulation = _form_triangulation(form)
+        mapping = _resolve_mapping(triangulation, mapping, allow_curved=True)
+        bound = _bind(form, cache_dir, compiler)
+        if bound.lowered.rank != 0 or bound.lowered.coefficients:
+            raise ValueError(
+                "The UFL coordinate element requires a degree-one mapping for forms with fields",
+            )
+        rules = _integration_rules((bound,), None, quadrature, mapping_degree=mapping.degree)
+        volume, exterior = _native_integral_batches((bound.prepare_groups(),), rules, None)
+        return native._integrate_geometry(triangulation._handle, mapping, volume, exterior)
+
     mapping = _mapping_for_forms(form, mapping=mapping)
     bound = _bind(form, cache_dir, compiler)
     space = _reference_space(bound)
     rank = bound.lowered.rank
-    native = _native()
     if _has_exterior_integrals(bound):
         if not hasattr(native, "_assemble_grouped_form"):
             raise NotImplementedError(

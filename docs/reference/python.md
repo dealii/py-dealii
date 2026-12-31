@@ -116,7 +116,7 @@ On planar quadrilaterals pass it explicitly to
 to sample manifold geometry independently of the field degree. The evaluator
 retains the mapping. The triangulation still selects its default map
 independently, and `MappingQ1()` remains the degree-one constructor.
-Compiled UFL assembly continues to require a degree-one map.
+See [UFL assembly](#quadrature-constraints-and-assembly) for curved geometry integrals.
 
 `FE_SimplexP` creates a scalar P1
 or P2 triangle element handle. With the explicit space construction path, distribute the selected element with `dh.distribute_dofs(fe)` and
@@ -1748,10 +1748,28 @@ UFL assembly and form-based solves use the
 [internal quadrature resolver](../contracts.md#quadrature-resolver).
 The [Kelly estimator](#kelly-error-indicators) accepts `QGauss`.
 
-Pass `mapping=` to choose a degree-one map compatible with the
-triangulation's reference cell. The defaults are Q1 on quadrilaterals and
-linear simplex geometry on triangles. Assembly uses the same mapping for
-integration and for prescribed boundary values.
+Pass `mapping=` to choose a map compatible with the triangulation's reference
+cell. The defaults are Q1 on quadrilaterals and linear simplex geometry on
+triangles. Form-based solves and assembly with finite element fields require
+a degree-one map and use it for integration and prescribed boundary values.
+
+On a serial 2D quadrilateral mesh, `assemble` also accepts curved `MappingQ`
+for rank-zero forms without discrete fields. Cell and exterior integrals use
+the selected mapping's physical points, outward normals and `JxW`. No
+function space or DoF handler is needed. A named rule such as `QGauss(4)`
+can serve cell and face terms in the same form. An explicit point rule must
+match the integration entity. Without a supplied rule, integral metadata can
+set the order. The fallback uses at least `mapping.degree + 2` Gauss points
+per direction and does not guarantee exact integration on curved cells.
+
+```python
+tria = d.Triangulation()
+d.GridGenerator.hyper_ball(tria)
+mapping = d.MappingQ(3)
+rule = d.QGauss(4)
+area = d.assemble(1 * ufl.dx(domain=tria), mapping=mapping, quadrature=rule)
+perimeter = d.assemble(1 * ufl.ds(domain=tria), mapping=mapping, quadrature=rule)
+```
 
 `DirichletBC` accepts a numeric boundary ID or `"on_boundary"`. Use a real
 number, a coordinate UFL expression or a discrete `Function` for scalar data.

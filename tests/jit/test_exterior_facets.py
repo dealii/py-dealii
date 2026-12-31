@@ -33,6 +33,22 @@ def compile_group(pointwise, cache):
     return compile_kernel(pointwise, cache_dir=cache, compiler=os.environ.get("CXX", "c++"))
 
 
+def test_rank_zero_cell_and_exterior_groups(space, tmp_path):
+    mesh = space.ufl_domain()
+    x, n = ufl.SpatialCoordinate(mesh), ufl.FacetNormal(mesh)
+    form = lower_form(2 * ufl.dx(domain=mesh) + x[0] * n[0] * ufl.ds(1))
+    assert form.rank == 0
+    by_group = groups(form)
+    cell = by_group["cell", "everywhere", None].pointwise
+    face = by_group["exterior_facet", 1, None].pointwise
+    assert face.test_slots == face.trial_slots == ()
+    assert face.inputs == tuple(
+        Input(source, 0, Slot("value", (0,))) for source in ("coordinate", "normal")
+    )
+    assert compile_group(cell, tmp_path)(()) == (2,)
+    assert compile_group(face, tmp_path)((0.5, -0.75)) == (-0.375,)
+
+
 def test_mixed_gaussian_and_robin(space, tmp_path):
     mesh = space.ufl_domain()
     v, p = ufl.TestFunction(space), ufl.TrialFunction(space)

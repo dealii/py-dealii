@@ -21,17 +21,24 @@ namespace py_dealii::assembly
   public:
     KernelEvaluation(const KernelForm &form,
                      const dealii::DoFHandler<dim, spacedim> &dofs)
+      : KernelEvaluation(form, &dofs)
+    {}
+
+    KernelEvaluation(const KernelForm &form,
+                     const dealii::DoFHandler<dim, spacedim> *dofs)
       : form(form)
       , input(form.inputs.size())
       , fields(form.coefficients.size())
     {
-      const auto n_components = dofs.get_fe().n_components();
+      if (!dofs && (form.layout.rank != 0 || !fields.empty()))
+        throw std::invalid_argument("geometry-only assembly requires a rank-zero form without fields");
+      const auto n_components = dofs ? dofs->get_fe().n_components() : 0;
       for (std::size_t i = 0; i < fields.size(); ++i)
         {
           const auto &coefficient = form.coefficients[i];
-          if (coefficient.size() != dofs.n_dofs())
+          if (coefficient.size() != dofs->n_dofs())
             throw std::invalid_argument("the vector length does not match the layout");
-          fields[i].values.reinit(dofs.n_dofs());
+          fields[i].values.reinit(dofs->n_dofs());
           std::copy(coefficient.begin(), coefficient.end(), fields[i].values.begin());
           fields[i].component.resize(n_components);
         }
