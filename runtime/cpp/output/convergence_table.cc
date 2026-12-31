@@ -248,7 +248,7 @@ namespace py_dealii
       }
 
       auto group_of(const std::string &key) const
-        -> decltype(supercolumns)::const_iterator
+        -> typename decltype(supercolumns)::const_iterator
       {
         return std::find_if(supercolumns.begin(), supercolumns.end(), [&key](const auto &group) {
           return std::find(group.second.begin(), group.second.end(), key) != group.second.end();
