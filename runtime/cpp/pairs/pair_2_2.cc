@@ -32,7 +32,7 @@ namespace py_dealii
     register_dof_cells(module, handler);
     register_cell_data(module);
     register_kelly_estimator(module);
-    register_fe_values(module);
+    register_fe_values<2>(module);
     register_dof_support_points(module);
     register_grid_msh(module);
     register_assembly_2_2(module);

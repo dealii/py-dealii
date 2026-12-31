@@ -97,6 +97,7 @@ if(BUILD_TESTING)
   add_executable(test_native_cells
     ../tests/discretization/native_cells.cc
     cpp/pairs/types_2_2.cc
+    cpp/pairs/types_3_3.cc
     cpp/discretization/triangulation_cells.cc
     cpp/discretization/dof_cells.cc)
   target_include_directories(test_native_cells PRIVATE cpp)
@@ -123,6 +124,7 @@ if(BUILD_TESTING)
     ../tests/discretization/native_cell_data.cc
     cpp/discretization/cell_data.cc
     cpp/pairs/types_2_2.cc
+    cpp/pairs/types_3_3.cc
     cpp/discretization/triangulation_cells.cc)
   target_include_directories(test_native_cell_data PRIVATE cpp)
   target_link_libraries(test_native_cell_data PRIVATE dealii::dealii)

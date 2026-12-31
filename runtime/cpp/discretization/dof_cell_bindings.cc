@@ -16,8 +16,9 @@ namespace py_dealii
     using DofIndex = dealii::types::global_dof_index;
     using IndexArray = nb::ndarray<nb::numpy, DofIndex, nb::ndim<1>, nb::c_contig>;
 
+    template <int dim>
     IndexArray
-    indices_array(const DoFCell &cell)
+    indices_array(const DoFCellHandle<dim> &cell)
     {
       auto storage = std::make_unique<std::vector<DofIndex>>(cell.dof_indices());
       const auto data = storage->data();
@@ -29,10 +30,15 @@ namespace py_dealii
       return IndexArray(data, {size}, owner);
     }
 
+    template <int dim>
     class DoFCellCursor
     {
+      using Layout = DofLayoutHandle<dim, dim>;
+      using Handler = dealii::DoFHandler<dim>;
+      using Cell = DoFCellHandle<dim>;
+
     public:
-      DoFCellCursor(std::shared_ptr<DofLayout> owner,
+      DoFCellCursor(std::shared_ptr<Layout> owner,
                     const std::uint64_t generation,
                     const bool active_only)
         : owner(std::move(owner))
@@ -41,7 +47,7 @@ namespace py_dealii
         , cursor(begin(this->owner->native(), active_only))
       {}
 
-      DoFCell next()
+      Cell next()
       {
         if (exhausted)
           throw nb::stop_iteration();
@@ -51,10 +57,10 @@ namespace py_dealii
             exhausted = true;
             throw nb::stop_iteration();
           }
-        DoFCell cell(owner, cursor, generation);
+        Cell cell(owner, cursor, generation);
         if (active_only)
           {
-            NativeDoFHandler::active_cell_iterator active(cursor);
+            typename Handler::active_cell_iterator active(cursor);
             cursor = ++active;
           }
         else
@@ -63,25 +69,29 @@ namespace py_dealii
       }
 
     private:
-      static NativeDoFHandler::cell_iterator
-      begin(const NativeDoFHandler &handler, const bool active_only)
+      static typename Handler::cell_iterator
+      begin(const Handler &handler, const bool active_only)
       {
         if (active_only)
           return handler.begin_active();
         return handler.begin();
       }
 
-      std::shared_ptr<DofLayout> owner;
+      std::shared_ptr<Layout> owner;
       std::uint64_t generation;
       bool active_only;
-      NativeDoFHandler::cell_iterator cursor;
+      typename Handler::cell_iterator cursor;
       bool exhausted = false;
     };
 
+    template <int dim>
     class DoFCellRange
     {
+      using Layout = DofLayoutHandle<dim, dim>;
+      using Cursor = DoFCellCursor<dim>;
+
     public:
-      DoFCellRange(std::shared_ptr<DofLayout> owner, const bool active_only)
+      DoFCellRange(std::shared_ptr<Layout> owner, const bool active_only)
         : owner(std::move(owner))
         , generation(this->owner->layout_generation())
         , active_only(active_only)
@@ -89,26 +99,32 @@ namespace py_dealii
         this->owner->native();
       }
 
-      DoFCellCursor iterate() const
+      Cursor iterate() const
       {
         check_dof_generation(*owner, generation);
-        return DoFCellCursor(owner, generation, active_only);
+        return Cursor(owner, generation, active_only);
       }
 
     private:
-      std::shared_ptr<DofLayout> owner;
+      std::shared_ptr<Layout> owner;
       std::uint64_t generation;
       bool active_only;
     };
   } // namespace
 
+  template <int dim>
   void
-  register_dof_cells(nb::module_ &module, nb::class_<DofLayout> &handler)
+  register_dof_cells(nb::module_ &module, nb::class_<DofLayoutHandle<dim, dim>> &handler)
   {
-    nb::class_<DoFCell, TriangulationCell>(module, "DoFCell")
-      .def_prop_ro("dof_indices", &indices_array, nb::rv_policy::reference)
-      .def("triangulation_cell", &DoFCell::triangulation_cell)
-      .def("get_dof_values", [](const DoFCell &cell, const nb::object &u) -> nb::object {
+    using Layout = DofLayoutHandle<dim, dim>;
+    using Cell = DoFCellHandle<dim>;
+    using Cursor = DoFCellCursor<dim>;
+    using Range = DoFCellRange<dim>;
+
+    nb::class_<Cell, TriangulationCellHandle<dim>>(module, "DoFCell")
+      .def_prop_ro("dof_indices", &indices_array<dim>, nb::rv_policy::reference)
+      .def("triangulation_cell", &Cell::triangulation_cell)
+      .def("get_dof_values", [](const Cell &cell, const nb::object &u) -> nb::object {
         const auto function = nb::module_::import_("dealii.model.objects").attr("Function");
         if (!nb::isinstance(u, function))
           throw nb::type_error("Expected a dealii Function");
@@ -116,20 +132,23 @@ namespace py_dealii
                                             nb::cast(indices_array(cell)));
       }, nb::arg("u"));
 
-    nb::class_<DoFCellCursor>(module, "_DoFCellIterator")
-      .def("__iter__", [](DoFCellCursor &self) -> DoFCellCursor & { return self; },
+    nb::class_<Cursor>(module, "_DoFCellIterator")
+      .def("__iter__", [](Cursor &self) -> Cursor & { return self; },
            nb::rv_policy::reference_internal)
-      .def("__next__", &DoFCellCursor::next);
+      .def("__next__", &Cursor::next);
 
-    nb::class_<DoFCellRange>(module, "_DoFCellRange")
-      .def("__iter__", &DoFCellRange::iterate);
+    nb::class_<Range>(module, "_DoFCellRange")
+      .def("__iter__", &Range::iterate);
 
     handler
-      .def("active_cells", [](std::shared_ptr<DofLayout> owner) {
-        return DoFCellRange(std::move(owner), true);
+      .def("active_cells", [](std::shared_ptr<Layout> owner) {
+        return Range(std::move(owner), true);
       })
-      .def("cells", [](std::shared_ptr<DofLayout> owner) {
-        return DoFCellRange(std::move(owner), false);
+      .def("cells", [](std::shared_ptr<Layout> owner) {
+        return Range(std::move(owner), false);
       });
   }
+
+  template void register_dof_cells(nb::module_ &, nb::class_<DofLayoutHandle<2, 2>> &);
+  template void register_dof_cells(nb::module_ &, nb::class_<DofLayoutHandle<3, 3>> &);
 } // namespace py_dealii

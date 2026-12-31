@@ -58,8 +58,13 @@ namespace py_dealii
       }, boundary_id(id));
     }
 
+    template <int dim>
     class CellCursor
     {
+      using Mesh = TriangulationHandle<dim, dim>;
+      using NativeTriangulation = dealii::Triangulation<dim>;
+      using Cell = TriangulationCellHandle<dim>;
+
     public:
       CellCursor(std::shared_ptr<Mesh> owner,
                  const std::uint64_t generation,
@@ -70,7 +75,7 @@ namespace py_dealii
         , cursor(begin(this->owner->native(), active_only))
       {}
 
-      TriangulationCell
+      Cell
       next()
       {
         if (exhausted)
@@ -81,10 +86,10 @@ namespace py_dealii
             exhausted = true;
             throw nb::stop_iteration();
           }
-        TriangulationCell cell(owner, cursor, generation);
+        Cell cell(owner, cursor, generation);
         if (active_only)
           {
-            NativeTriangulation::active_cell_iterator active(cursor);
+            typename NativeTriangulation::active_cell_iterator active(cursor);
             cursor = ++active;
           }
         else
@@ -93,7 +98,7 @@ namespace py_dealii
       }
 
     private:
-      static NativeTriangulation::cell_iterator
+      static typename NativeTriangulation::cell_iterator
       begin(const NativeTriangulation &tria, const bool active_only)
       {
         if (tria.n_levels() == 0)
@@ -106,12 +111,16 @@ namespace py_dealii
       std::shared_ptr<Mesh> owner;
       std::uint64_t generation;
       bool active_only;
-      NativeTriangulation::cell_iterator cursor;
+      typename NativeTriangulation::cell_iterator cursor;
       bool exhausted = false;
     };
 
+    template <int dim>
     class CellRange
     {
+      using Mesh = TriangulationHandle<dim, dim>;
+      using Cursor = CellCursor<dim>;
+
     public:
       CellRange(std::shared_ptr<Mesh> owner, const bool active_only)
         : owner(std::move(owner))
@@ -119,11 +128,11 @@ namespace py_dealii
         , active_only(active_only)
       {}
 
-      CellCursor
+      Cursor
       iterate() const
       {
         check_triangulation_generation(*owner, generation);
-        return CellCursor(owner, generation, active_only);
+        return Cursor(owner, generation, active_only);
       }
 
     private:
@@ -133,60 +142,76 @@ namespace py_dealii
     };
   } // namespace
 
+  template <int dim>
   void
-  register_triangulation_cells(nb::module_ &module, nb::class_<Mesh> &triangulation)
+  register_triangulation_cells(nb::module_ &module,
+                               nb::class_<TriangulationHandle<dim, dim>> &triangulation)
   {
-    nb::class_<TriangulationFace>(module, "TriangulationFace")
-      .def_prop_ro("center", &TriangulationFace::center)
-      .def_prop_ro("at_boundary", &TriangulationFace::at_boundary)
-      .def_prop_ro("n_children", &TriangulationFace::n_children)
-      .def_prop_rw("boundary_id", &TriangulationFace::boundary_id, &set_boundary_id)
-      .def("set_boundary_id", &set_boundary_id, nb::arg("boundary_id"));
+    using Mesh = TriangulationHandle<dim, dim>;
+    using Cell = TriangulationCellHandle<dim>;
+    using Cursor = CellCursor<dim>;
+    using Range = CellRange<dim>;
 
-    nb::class_<TriangulationCell>(module, "TriangulationCell")
-      .def_prop_ro("id", &TriangulationCell::id)
-      .def_prop_ro("level", &TriangulationCell::level)
-      .def_prop_ro("active_cell_index", &TriangulationCell::active_cell_index)
-      .def_prop_ro("center", &TriangulationCell::center)
-      .def_prop_ro("vertices", &TriangulationCell::vertices)
-      .def_prop_ro("diameter", &TriangulationCell::diameter)
-      .def_prop_ro("measure", &TriangulationCell::measure)
-      .def_prop_ro("material_id", &TriangulationCell::material_id)
-      .def_prop_ro("has_children", &TriangulationCell::has_children)
-      .def("children", &TriangulationCell::children)
-      .def("faces", &TriangulationCell::faces)
-      .def("face", &TriangulationCell::face, nb::arg("f"))
-      .def("neighbor", &TriangulationCell::neighbor, nb::arg("f"))
-      .def("neighbor_is_coarser", &TriangulationCell::neighbor_is_coarser, nb::arg("f"))
-      .def("neighbor_face_no", &TriangulationCell::neighbor_face_no, nb::arg("f"))
-      .def("neighbor_of_coarser_neighbor", &TriangulationCell::neighbor_of_coarser_neighbor,
-           nb::arg("f"))
-      .def("neighbor_child_on_subface", &TriangulationCell::neighbor_child_on_subface,
-           nb::arg("f"), nb::arg("s"))
-      .def_prop_ro("refine_flag", &TriangulationCell::refine_flag)
-      .def_prop_ro("coarsen_flag", &TriangulationCell::coarsen_flag)
-      .def("set_refine_flag", &TriangulationCell::set_refine_flag)
-      .def("clear_refine_flag", &TriangulationCell::clear_refine_flag)
-      .def("set_coarsen_flag", &TriangulationCell::set_coarsen_flag)
-      .def("clear_coarsen_flag", &TriangulationCell::clear_coarsen_flag);
+    if constexpr (dim == 2)
+      nb::class_<TriangulationFace>(module, "TriangulationFace")
+        .def_prop_ro("center", &TriangulationFace::center)
+        .def_prop_ro("at_boundary", &TriangulationFace::at_boundary)
+        .def_prop_ro("n_children", &TriangulationFace::n_children)
+        .def_prop_rw("boundary_id", &TriangulationFace::boundary_id, &set_boundary_id)
+        .def("set_boundary_id", &set_boundary_id, nb::arg("boundary_id"));
 
-    nb::class_<CellCursor>(module, "_TriangulationCellIterator")
-      .def("__iter__", [](CellCursor &self) -> CellCursor & { return self; },
+    nb::class_<Cell> cell(module, "TriangulationCell");
+    cell.def_prop_ro("dim", [](const Cell &) { return dim; })
+      .def_prop_ro("spacedim", [](const Cell &) { return dim; })
+      .def_prop_ro("id", &Cell::id)
+      .def_prop_ro("level", &Cell::level)
+      .def_prop_ro("active_cell_index", &Cell::active_cell_index)
+      .def_prop_ro("center", &Cell::center)
+      .def_prop_ro("vertices", &Cell::vertices)
+      .def_prop_ro("diameter", &Cell::diameter)
+      .def_prop_ro("measure", &Cell::measure)
+      .def_prop_ro("material_id", &Cell::material_id)
+      .def_prop_ro("has_children", &Cell::has_children)
+      .def("children", &Cell::children);
+
+    if constexpr (dim == 2)
+      cell.def("faces", &Cell::faces)
+        .def("face", &Cell::face, nb::arg("f"))
+        .def("neighbor", &Cell::neighbor, nb::arg("f"))
+        .def("neighbor_is_coarser", &Cell::neighbor_is_coarser, nb::arg("f"))
+        .def("neighbor_face_no", &Cell::neighbor_face_no, nb::arg("f"))
+        .def("neighbor_of_coarser_neighbor", &Cell::neighbor_of_coarser_neighbor,
+             nb::arg("f"))
+        .def("neighbor_child_on_subface", &Cell::neighbor_child_on_subface,
+             nb::arg("f"), nb::arg("s"))
+        .def_prop_ro("refine_flag", &Cell::refine_flag)
+        .def_prop_ro("coarsen_flag", &Cell::coarsen_flag)
+        .def("set_refine_flag", &Cell::set_refine_flag)
+        .def("clear_refine_flag", &Cell::clear_refine_flag)
+        .def("set_coarsen_flag", &Cell::set_coarsen_flag)
+        .def("clear_coarsen_flag", &Cell::clear_coarsen_flag);
+
+    nb::class_<Cursor>(module, "_TriangulationCellIterator")
+      .def("__iter__", [](Cursor &self) -> Cursor & { return self; },
            nb::rv_policy::reference_internal)
-      .def("__next__", &CellCursor::next);
+      .def("__next__", &Cursor::next);
 
-    nb::class_<CellRange>(module, "_TriangulationCellRange")
-      .def("__iter__", &CellRange::iterate);
+    nb::class_<Range>(module, "_TriangulationCellRange")
+      .def("__iter__", &Range::iterate);
 
     triangulation
       .def("active_cells", [](std::shared_ptr<Mesh> owner) {
-        return CellRange(std::move(owner), true);
+        return Range(std::move(owner), true);
       })
       .def("cells", [](std::shared_ptr<Mesh> owner) {
-        return CellRange(std::move(owner), false);
-      })
-      .def("_active_face_segments", &active_face_segments)
-      .def("mark_boundary", &mark_boundary, nb::arg("predicate"), nb::kw_only(),
-           nb::arg("boundary_id"));
+        return Range(std::move(owner), false);
+      });
+    if constexpr (dim == 2)
+      triangulation.def("_active_face_segments", &active_face_segments)
+        .def("mark_boundary", &mark_boundary, nb::arg("predicate"), nb::kw_only(),
+             nb::arg("boundary_id"));
   }
+
+  template void register_triangulation_cells(nb::module_ &, nb::class_<TriangulationHandle<2, 2>> &);
+  template void register_triangulation_cells(nb::module_ &, nb::class_<TriangulationHandle<3, 3>> &);
 } // namespace py_dealii

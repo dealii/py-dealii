@@ -8,10 +8,14 @@ namespace py_dealii
 {
   namespace
   {
-    CellPoint
-    point_coordinates(const dealii::Point<2> &point)
+    template <int dim>
+    std::array<double, dim>
+    point_coordinates(const dealii::Point<dim> &point)
     {
-      return {{point[0], point[1]}};
+      std::array<double, dim> coordinates;
+      for (unsigned int axis = 0; axis < dim; ++axis)
+        coordinates[axis] = point[axis];
+      return coordinates;
     }
 
     dealii::types::boundary_id
@@ -53,8 +57,10 @@ namespace py_dealii
     return segments;
   }
 
+  template <int dim>
   void
-  check_triangulation_generation(const Mesh &owner, const std::uint64_t generation)
+  check_triangulation_generation(const TriangulationHandle<dim, dim> &owner,
+                                 const std::uint64_t generation)
   {
     if (owner.generation() != generation)
       throw std::invalid_argument("the cell, face or traversal is stale after a triangulation change");
@@ -162,24 +168,27 @@ namespace py_dealii
       face.set_boundary_id(marker);
   }
 
-  TriangulationCell::TriangulationCell(std::shared_ptr<Mesh> owner,
-                                       const NativeTriangulation::cell_iterator &cell,
-                                       const std::uint64_t generation)
+  template <int dim>
+  TriangulationCellHandle<dim>::TriangulationCellHandle(std::shared_ptr<Owner> owner,
+                                                        const Iterator &cell,
+                                                        const std::uint64_t generation)
     : owner(std::move(owner))
     , cell(cell)
     , generation(generation)
   {}
 
-  const NativeTriangulation::cell_iterator &
-  TriangulationCell::native() const
+  template <int dim>
+  const typename TriangulationCellHandle<dim>::Iterator &
+  TriangulationCellHandle<dim>::native() const
   {
     check_triangulation_generation(*owner, generation);
     validate_layout();
     return cell;
   }
 
-  const NativeTriangulation::cell_iterator &
-  TriangulationCell::active_cell() const
+  template <int dim>
+  const typename TriangulationCellHandle<dim>::Iterator &
+  TriangulationCellHandle<dim>::active_cell() const
   {
     const auto &cell = native();
     if (!cell->is_active())
@@ -187,79 +196,90 @@ namespace py_dealii
     return cell;
   }
 
+  template <int dim>
   std::string
-  TriangulationCell::id() const
+  TriangulationCellHandle<dim>::id() const
   {
     return native()->id().to_string();
   }
 
+  template <int dim>
   int
-  TriangulationCell::level() const
+  TriangulationCellHandle<dim>::level() const
   {
     return native()->level();
   }
 
+  template <int dim>
   dealii::types::global_cell_index
-  TriangulationCell::active_cell_index() const
+  TriangulationCellHandle<dim>::active_cell_index() const
   {
     return active_cell()->active_cell_index();
   }
 
-  CellPoint
-  TriangulationCell::center() const
+  template <int dim>
+  std::array<double, dim>
+  TriangulationCellHandle<dim>::center() const
   {
     return point_coordinates(native()->center());
   }
 
-  std::vector<CellPoint>
-  TriangulationCell::vertices() const
+  template <int dim>
+  std::vector<std::array<double, dim>>
+  TriangulationCellHandle<dim>::vertices() const
   {
     const auto &cell = native();
-    std::vector<CellPoint> vertices;
+    std::vector<Coordinates> vertices;
     vertices.reserve(cell->n_vertices());
     for (const auto vertex : cell->vertex_indices())
       vertices.push_back(point_coordinates(cell->vertex(vertex)));
     return vertices;
   }
 
+  template <int dim>
   double
-  TriangulationCell::diameter() const
+  TriangulationCellHandle<dim>::diameter() const
   {
     return native()->diameter();
   }
 
+  template <int dim>
   double
-  TriangulationCell::measure() const
+  TriangulationCellHandle<dim>::measure() const
   {
     return native()->measure();
   }
 
+  template <int dim>
   dealii::types::material_id
-  TriangulationCell::material_id() const
+  TriangulationCellHandle<dim>::material_id() const
   {
     return native()->material_id();
   }
 
+  template <int dim>
   bool
-  TriangulationCell::has_children() const
+  TriangulationCellHandle<dim>::has_children() const
   {
     return native()->has_children();
   }
 
-  std::vector<TriangulationCell>
-  TriangulationCell::children() const
+  template <int dim>
+  std::vector<TriangulationCellHandle<dim>>
+  TriangulationCellHandle<dim>::children() const
   {
     const auto &cell = native();
     const auto count = cell->n_children();
-    std::vector<TriangulationCell> children;
+    std::vector<TriangulationCellHandle> children;
     children.reserve(count);
     for (unsigned int index = 0; index < count; ++index)
       children.emplace_back(owner, cell->child(index), generation);
     return children;
   }
 
+  template <>
   std::vector<TriangulationFace>
-  TriangulationCell::faces() const
+  TriangulationCellHandle<2>::faces() const
   {
     const auto &cell = native();
     std::vector<TriangulationFace> faces;
@@ -269,34 +289,38 @@ namespace py_dealii
     return faces;
   }
 
+  template <>
   TriangulationFace
-  TriangulationCell::face(const std::int64_t index) const
+  TriangulationCellHandle<2>::face(const std::int64_t index) const
   {
     const auto &cell = native();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
     return {owner, cell->face(face), generation};
   }
 
-  std::optional<TriangulationCell>
-  TriangulationCell::neighbor(const std::int64_t index) const
+  template <int dim>
+  std::optional<TriangulationCellHandle<dim>>
+  TriangulationCellHandle<dim>::neighbor(const std::int64_t index) const
   {
     const auto &cell = native();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
     if (cell->at_boundary(face))
       return std::nullopt;
-    return TriangulationCell(owner, cell->neighbor(face), generation);
+    return TriangulationCellHandle(owner, cell->neighbor(face), generation);
   }
 
+  template <int dim>
   bool
-  TriangulationCell::neighbor_is_coarser(const std::int64_t index) const
+  TriangulationCellHandle<dim>::neighbor_is_coarser(const std::int64_t index) const
   {
     const auto &cell = native();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
     return !cell->at_boundary(face) && cell->neighbor_is_coarser(face);
   }
 
+  template <int dim>
   unsigned int
-  TriangulationCell::neighbor_face_no(const std::int64_t index) const
+  TriangulationCellHandle<dim>::neighbor_face_no(const std::int64_t index) const
   {
     const auto &cell = active_cell();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
@@ -305,8 +329,9 @@ namespace py_dealii
     return cell->neighbor_face_no(face);
   }
 
+  template <int dim>
   std::pair<unsigned int, unsigned int>
-  TriangulationCell::neighbor_of_coarser_neighbor(const std::int64_t index) const
+  TriangulationCellHandle<dim>::neighbor_of_coarser_neighbor(const std::int64_t index) const
   {
     const auto &cell = active_cell();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
@@ -315,9 +340,10 @@ namespace py_dealii
     return cell->neighbor_of_coarser_neighbor(face);
   }
 
+  template <>
   TriangulationCell
-  TriangulationCell::neighbor_child_on_subface(const std::int64_t index,
-                                               const std::int64_t subface) const
+  TriangulationCellHandle<2>::neighbor_child_on_subface(const std::int64_t index,
+                                                        const std::int64_t subface) const
   {
     const auto &cell = active_cell();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
@@ -325,33 +351,37 @@ namespace py_dealii
     return {owner, cell->neighbor_child_on_subface(face, child), generation};
   }
 
+  template <int dim>
   bool
-  TriangulationCell::refine_flag() const
+  TriangulationCellHandle<dim>::refine_flag() const
   {
     return static_cast<bool>(active_cell()->refine_flag_set());
   }
 
+  template <int dim>
   bool
-  TriangulationCell::coarsen_flag() const
+  TriangulationCellHandle<dim>::coarsen_flag() const
   {
     return active_cell()->coarsen_flag_set();
   }
 
+  template <int dim>
   void
-  TriangulationCell::set_refine_flag() const
+  TriangulationCellHandle<dim>::set_refine_flag() const
   {
     const auto &cell = active_cell();
     if (cell->coarsen_flag_set())
       throw std::invalid_argument("the cell is already flagged for coarsening");
-    if (cell->refine_flag_set() != dealii::RefinementCase<2>::isotropic_refinement)
+    if (cell->refine_flag_set() != dealii::RefinementCase<dim>::isotropic_refinement)
       {
         owner->note_flags_change();
         cell->set_refine_flag();
       }
   }
 
+  template <int dim>
   void
-  TriangulationCell::clear_refine_flag() const
+  TriangulationCellHandle<dim>::clear_refine_flag() const
   {
     const auto &cell = active_cell();
     if (cell->refine_flag_set())
@@ -361,8 +391,9 @@ namespace py_dealii
       }
   }
 
+  template <int dim>
   void
-  TriangulationCell::set_coarsen_flag() const
+  TriangulationCellHandle<dim>::set_coarsen_flag() const
   {
     const auto &cell = active_cell();
     if (cell->reference_cell().is_simplex())
@@ -378,8 +409,9 @@ namespace py_dealii
       }
   }
 
+  template <int dim>
   void
-  TriangulationCell::clear_coarsen_flag() const
+  TriangulationCellHandle<dim>::clear_coarsen_flag() const
   {
     const auto &cell = active_cell();
     if (cell->coarsen_flag_set())
@@ -388,4 +420,10 @@ namespace py_dealii
         cell->clear_coarsen_flag();
       }
   }
+
+  template class TriangulationCellHandle<2>;
+  template class TriangulationCellHandle<3>;
+
+  template void check_triangulation_generation(const TriangulationHandle<2, 2> &, std::uint64_t);
+  template void check_triangulation_generation(const TriangulationHandle<3, 3> &, std::uint64_t);
 } // namespace py_dealii
