@@ -430,12 +430,13 @@ class Function(ufl.Coefficient):
         return self.ufl_function_space()
 
     def plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",
-             window_size=(600, 440)):
-        """Return a static Pillow image of the current scalar field."""
+             window_size=(600, 440), component=None, mode=None, scale=None):
+        """Return a Pillow image of a scalar, vector magnitude, component, warp, or glyphs."""
         from .._plotting import plot_function
 
         return plot_function(self, show_edges=show_edges, cmap=cmap, clim=clim,
-                             title=title, window_size=window_size)
+                             title=title, window_size=window_size,
+                             component=component, mode=mode, scale=scale)
 
     def snapshot(self):
         """Return the revision and an independent copy of the current values."""

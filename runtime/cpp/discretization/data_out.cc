@@ -179,15 +179,21 @@ namespace py_dealii
         namespace interpretation = dealii::DataComponentInterpretation;
         if (values.shape(0) != n_dofs)
           throw std::invalid_argument("DataOut Function values do not match the DoF layout");
-        if (components != 1 && components != spacedim)
-          throw std::invalid_argument("DataOut needs a scalar or a vector with spacedim components");
+        if (components < 1 || components > spacedim)
+          throw std::invalid_argument("DataOut needs one to spacedim Function components");
 
         auto &snapshot = function_values.emplace_back(n_dofs);
         std::copy_n(values.data(), n_dofs, snapshot.begin());
-        const auto kind = components == 1 ? interpretation::component_is_scalar :
-                                           interpretation::component_is_part_of_vector;
+        const bool spatial_vector = components > 1 && components == spacedim;
+        const auto kind = spatial_vector ? interpretation::component_is_part_of_vector :
+                                           interpretation::component_is_scalar;
+        auto names = std::vector<std::string>(components, name);
+        // deal.II groups exactly spacedim components into a VTK vector.
+        if (components > 1 && !spatial_vector)
+          for (unsigned int component = 0; component < components; ++component)
+            names[component] += "_" + std::to_string(component);
         output.add_data_vector(snapshot,
-                               std::vector<std::string>(components, name),
+                               names,
                                output.type_dof_data,
                                std::vector(components, kind));
       }
