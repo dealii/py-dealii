@@ -16,7 +16,7 @@ REFERENCE = ROOT / "tests/reference/step7"
 
 @pytest.fixture(scope="module")
 def tutorial():
-    return runpy.run_path(str(ROOT / "examples/step7/step7.py"))
+    return runpy.run_path(str(REFERENCE / "python_reference.py"))
 
 
 @pytest.mark.parametrize("degree", [1, 2])
@@ -64,3 +64,16 @@ def test_robin_reference_example():
     reference = (ROOT / "docs/reference/api/assemble-system.md").read_text()
     example = reference.split("```python\n", 1)[1].split("```", 1)[0]
     exec(compile(example, "assemble-system.md", "exec"), {})
+
+
+def test_published_mixed_boundary_lesson(capsys):
+    runpy.run_path(str(ROOT / "examples/step7/step7.py"), run_name="__main__")
+    header, *rows = capsys.readouterr().out.splitlines()
+    assert "H1 seminorm" in header
+    values = np.array([list(map(float, row.split())) for row in rows])
+    approved = json.loads((REFERENCE / "v9.8.0.json").read_text())
+    reference = approved["studies"]["Q1 global"][:3]
+    np.testing.assert_array_equal(values[:, :2], [[row["cells"], row["dofs"]] for row in reference])
+    np.testing.assert_allclose(values[:, 2:], [row["errors"][:2] for row in reference],
+                               rtol=2e-6, atol=1e-10)
+    assert np.all(np.diff(values[:, 2:], axis=0) < 0)

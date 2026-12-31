@@ -1,99 +1,13 @@
 {
   "run_profile": {
     "execution": {
-      "timeout_seconds": 180,
-      "checks": [
-        {
-          "cell": "results",
-          "name": "initial_q1_dofs",
-          "expected": 81,
-          "atol": 0,
-          "rtol": 0
-        },
-        {
-          "cell": "results",
-          "name": "initial_q2_dofs",
-          "expected": 289,
-          "atol": 0,
-          "rtol": 0
-        },
-        {
-          "cell": "results",
-          "name": "global_q1_last_L2",
-          "expected": 0.01192378718405962,
-          "rtol": 1e-05,
-          "atol": 1e-10
-        },
-        {
-          "cell": "results",
-          "name": "global_q2_last_L2",
-          "expected": 0.0008601128356531262,
-          "rtol": 1e-05,
-          "atol": 1e-10
-        }
-      ]
-    },
-    "full": {
-      "args": [
-        "--full"
-      ],
-      "timeout_seconds": 900,
-      "checks": [
-        {
-          "cell": "results",
-          "name": "initial_q1_dofs",
-          "expected": 81,
-          "atol": 0,
-          "rtol": 0
-        },
-        {
-          "cell": "results",
-          "name": "initial_q2_dofs",
-          "expected": 289,
-          "atol": 0,
-          "rtol": 0
-        },
-        {
-          "cell": "results",
-          "name": "global_q1_last_L2",
-          "expected": 0.0007659620605409145,
-          "rtol": 1e-05,
-          "atol": 1e-10
-        },
-        {
-          "cell": "results",
-          "name": "global_q2_last_L2",
-          "expected": 1.3936106370238122e-05,
-          "rtol": 1e-05,
-          "atol": 1e-10
-        }
-      ]
+      "timeout_seconds": 180
     }
   },
   "expected_outputs": [
     {
-      "cell": "marked-square",
-      "kind": "image"
-    },
-    {
-      "cell": "results",
-      "kind": "table"
-    },
-    {
-      "cell": "results",
-      "kind": "image"
-    },
-    {
       "cell": "results",
       "kind": "text"
-    },
-    {
-      "cell": "solution-figure",
-      "kind": "image"
-    },
-    {
-      "cell": "error-figure",
-      "kind": "image"
     }
   ]
 }

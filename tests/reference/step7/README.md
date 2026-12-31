@@ -20,7 +20,7 @@ cmake -S "$work/source" -B "$work/native" -DCMAKE_BUILD_TYPE=Release \
   -Ddeal.II_DIR="$DEAL_II_DIR" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 cmake --build "$work/native" --parallel 1
 (cd "$work/run" && ../native/step7_reference > cpp.log)
-(cd "$work/run" && python ../../../examples/step7/step7.py --full --json python.json)
+(cd "$work/run" && python ../../../tests/reference/step7/python_reference.py --full --json python.json)
 python tests/reference/step7/compare.py --full --cpp-trace "$work/run/cpp.log" "$work/run/python.json"
 ```
 
