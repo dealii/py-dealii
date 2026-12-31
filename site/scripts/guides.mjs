@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
-import { catalogPages } from '../catalog/pages.mjs'
+import { catalogPages, chapterPath } from '../catalog/pages.mjs'
 import { readCatalog } from '../catalog/validate.mjs'
 import { guideDownloadFile, guides } from './manual.mjs'
 import { notebookChapter, publicationRepository } from './notebook-site.mjs'
@@ -16,6 +16,7 @@ import { github, sitePath } from './site-base.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 const routes = new Map(guides.map((guide) => [guide.source, guide]))
+const publicManual = 'https://dealii.github.io/py-dealii/'
 const tutorialRoutes = new Set(guideCatalog(publicationRepository).map(({ route }) => route))
 const markdownParser = unified().use(remarkParse)
 
@@ -82,8 +83,17 @@ export function displayMath(text) {
 function rewriteGuideLinks(tree, source, images) {
   const currentGuide = routes.get(path.relative(repository, source))
   if (!currentGuide) return
+  let publishedChapters
   visit(tree, ['link', 'image', 'definition'], (node) => {
     const url = node.url
+    if (node.type !== 'image' && url.startsWith(publicManual)) {
+      const target = url.slice(publicManual.length)
+      const [chapter] = target.split(/[?#]/, 1)
+      publishedChapters ??= new Set(readCatalog(publicationRepository).entries
+        .filter((entry) => entry.status === 'published').map(chapterPath))
+      if (publishedChapters.has(chapter.replace(/\/$/, ''))) node.url = sitePath(target)
+      return
+    }
     if (/^(?:[a-z][a-z+.-]*:|\/|#|\?)/i.test(url)) return
 
     const [relativeURL] = url.split(/[?#]/, 1)

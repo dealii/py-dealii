@@ -51,6 +51,7 @@ test('build emits the splash, notebook instructions, Poisson equations and searc
   assert.equal(attributes(links.find((node) => textOf(node) === 'UFL')).href,
     'https://docs.fenicsproject.org/ufl/main/manual/form_language.html')
   assert.equal(textOf(pageTitle(notebook)), 'Start Jupyter locally')
+  assert.ok(notebook.some((node) => attributes(node).href === base + 'tutorials/step-6/'))
   assert.match(textOf(pageTitle(poisson)), /Scalar Poisson/)
   assert.ok(poisson.some((node) => attributes(node).class?.includes('katex-display')))
   assert.ok(poisson.some((node) => attributes(node)['data-language'] === 'python'))
