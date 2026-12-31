@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from tempfile import TemporaryDirectory
 
 from api_changes import api_snapshot
 from tutorial_changes import changed_keys, digest, git, report, snapshot
@@ -26,7 +27,9 @@ JOB_URL = re.compile(
 def trusted_event(repository, ref, event, source_run=None):
     if repository != REPOSITORY or ref != "refs/heads/main" or event not in EVENTS:
         return False
-    return event != "workflow_run" or verification.upstream_verification(source_run or {})
+    if event != "workflow_run":
+        return True
+    return verification.upstream_verification(source_run or {}) or verification.upstream_coverage(source_run or {})
 
 
 def api(path, *, paginate=False):
@@ -80,6 +83,25 @@ def last_publication(request=api):
             ):
                 return Deployment(sha, run_id, job.get("run_attempt"))
     return None
+
+
+def deployed_publication_digest(deployment):
+    if not deployment or not deployment.attempt:
+        return None
+    with TemporaryDirectory(prefix="deployed-publication-") as directory:
+        try:
+            subprocess.run(
+                ["gh", "run", "download", str(deployment.run), "-R", REPOSITORY,
+                 "-n", f"pages-publication-{deployment.attempt}", "-D", directory],
+                check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            marker = json.loads((Path(directory) / "tutorial-publication.json").read_bytes())
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+    if not isinstance(marker, dict) or marker.get("commit") != deployment.sha:
+        return None
+    fingerprint = marker.get("publication_digest")
+    return fingerprint if isinstance(fingerprint, str) and re.fullmatch(r"[a-f0-9]{64}", fingerprint) else None
 
 
 def latest_main():
@@ -138,6 +160,20 @@ def publication(candidate, latest, baseline, *, manual, verification_changed=Fal
     )
 
 
+def publication_plan(revision):
+    plan = verification.plan(api, is_ancestor, revision)
+    coverage = verification.coverage_plan(api, is_ancestor, revision)
+    return [*plan, coverage] if coverage else plan
+
+
+def changed_workflow_evidence(source_run, plan, planned_digest, deployment, deployed_digest=deployed_publication_digest):
+    matches = source_run is not None and any(
+        item["id"] == source_run["id"] and item["attempt"] == source_run["run_attempt"]
+        for item in plan
+    )
+    return matches and deployed_digest(deployment) != planned_digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("plan", "seed", "fresh", "deploy", "verification"))
@@ -168,36 +204,32 @@ def main():
         deployment = last_publication()
         baseline = deployment.sha if deployment else None
         latest = latest_main()
-        plan = verification.plan(api, is_ancestor, candidate)
-        verification_changed = source_run is not None and any(
-            item["id"] == source_run["id"] and item["attempt"] == source_run["run_attempt"]
-            for item in plan
-        )
+        plan = publication_plan(candidate)
+        planned_digest = digest({"git": publication_snapshot(candidate), "verification": plan})
+        verification_changed = changed_workflow_evidence(source_run, plan, planned_digest, deployment)
         result, explanation = publication(
             candidate, latest, baseline, manual=manual, verification_changed=verification_changed,
         )
         outputs["build"] = str(result).lower()
         if result:
-            outputs["digest"] = digest({"git": publication_snapshot(candidate), "verification": plan})
+            outputs["digest"] = planned_digest
             outputs["verification_plan"] = json.dumps(plan, separators=(",", ":"))
             if deployment and deployment.artifact and not manual:
                 outputs.update(seed_run=deployment.run, seed_artifact=deployment.artifact)
     else:
         target = publication_snapshot(candidate)
         plan = json.loads(os.environ["EXPECTED_VERIFICATION_PLAN"])
-        if target is None or digest({"git": target, "verification": plan}) != os.environ["EXPECTED_PUBLICATION_DIGEST"]:
+        planned_digest = digest({"git": target, "verification": plan})
+        if target is None or planned_digest != os.environ["EXPECTED_PUBLICATION_DIGEST"]:
             raise ValueError("Pages build inputs disagree with the planned publication digest")
         latest = latest_main()
-        verification_changed = source_run is not None and any(
-            item["id"] == source_run["id"] and item["attempt"] == source_run["run_attempt"]
-            for item in plan
-        )
-        if verification.plan(api, is_ancestor, latest) != plan:
+        if publication_plan(latest) != plan:
             result = False
             explanation = "Skipping stale Pages artifact because the verification inputs changed."
         elif args.action == "deploy":
             deployment = last_publication()
             baseline = deployment.sha if deployment else None
+            verification_changed = changed_workflow_evidence(source_run, plan, planned_digest, deployment)
             result, explanation = publication(
                 candidate, latest, baseline, manual=manual, verification_changed=verification_changed,
             )

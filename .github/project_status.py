@@ -6,12 +6,16 @@ import difflib
 from functools import lru_cache
 from html import escape
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
+from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode
 
 import yaml
+
+from verification_publication import run_identity, upstream_coverage
 
 
 REPOSITORY = "dealii/py-dealii"
@@ -33,7 +37,10 @@ PUBLICATIONS = {
     "dependencies": ("Publish the tested digests in one index update", "Dependency package (access required)",
                      "https://github.com/orgs/dealii/packages/container/package/py-dealii-dependencies"),
 }
-COVERAGE_ROWS = ("Python code coverage", "C++ code coverage")
+COVERAGE_ROWS = {"python": "Python code coverage", "cpp": "C++ code coverage"}
+COVERAGE_JOB = {"python": "Python coverage", "cpp": "C++ coverage"}
+DASHBOARD = PAGES + "verification/dashboard/"
+LOCAL_COVERAGE = object()
 COLORS = {
     "Passed": "#227843", "Failed": "#b22939", "Cancelled": "#76591b", "Skipped": "#555",
     "Partial": "#76591b", "Pending": "#555", "Unavailable": "#555", "Published": "#227843",
@@ -91,6 +98,8 @@ def scope(workflows, name):
                 labels.append("Reusable")
         elif event == "push" and "main" in (events[event] or {}).get("branches", ()):
             labels.append("Main pushes")
+        elif event == "workflow_run" and (events[event] or {}).get("workflows"):
+            labels.append("After " + " / ".join(events[event]["workflows"]))
         else:
             labels.append(EVENT_LABELS.get(event, event.replace("_", " ")))
     return " · ".join(dict.fromkeys(labels))
@@ -125,8 +134,15 @@ def workflow_table(workflows):
             _, label, link = PUBLICATIONS[name]
             results = f"[Publication evidence]({status_url(name)}) · [{label}]({link})"
         rows.append(f"| [{title}]({workflow_url}) | {scope(workflows, name)} | {status} | {results} |")
-    for title in COVERAGE_ROWS:
-        rows.append(f"| {title} | Informational | Unavailable | [Measurement]({GITHUB}/issues/288) |")
+    for language, title in COVERAGE_ROWS.items():
+        anchor = f"coverage-{language}"
+        evidence = status_url(anchor)
+        badge = f"{STATUS}{anchor}.svg"
+        outcome_badge = f"{STATUS}{anchor}-outcome.svg"
+        check = f"[![{title} job outcome]({outcome_badge})]({evidence})"
+        result = f"[![{title} measured lines]({badge})]({evidence})"
+        rows.append(f"| {title} | Informational · Main | {check} · {result} "
+                    f"| [Measurement details]({evidence}) · [Test dashboard]({DASHBOARD}) |")
     return "\n".join(rows)
 
 
@@ -252,12 +268,12 @@ def last_publication(api, workflows, name):
     return "Unavailable", None, [], "No verified publication in the examined runs"
 
 
-def svg_badge(title, value):
+def svg_badge(title, value, *, color=None):
     width = max(50, 8 * len(value) + 10)
     label = escape(f"{title} {value}", quote=True)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="22"'
             f' role="img" aria-label="{label}"><title>{label}</title>'
-            f'<rect width="{width}" height="22" rx="3" fill="{COLORS[value]}"/>'
+            f'<rect width="{width}" height="22" rx="3" fill="{color or COLORS[value]}"/>'
             f'<text x="{width // 2}" y="15" fill="#fff" text-anchor="middle"'
             f' font-family="system-ui,sans-serif" font-size="12">{escape(value)}</text></svg>\n')
 
@@ -283,7 +299,151 @@ def evidence_section(name, title, evidence):
     return "".join(section) + "</section>"
 
 
-def write_assets(workflows, destination, api=github_api):
+def latest_coverage_run(api):
+    pages = api("actions/workflows/coverage.yml/runs?branch=main&per_page=30")
+    runs = pages[0].get("workflow_runs", []) if pages else []
+    return max((
+        run for run in runs
+        if run.get("head_branch") == "main" and run.get("event") in {"push", "workflow_dispatch"}
+        and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
+    ), key=lambda run: run["id"], default=None)
+
+
+def planned_coverage_run(api, identity):
+    if not identity:
+        return None
+    response = api(f"actions/runs/{identity['id']}/attempts/{identity['attempt']}")
+    if not response:
+        return None
+    run = response[0]
+    expected = {key: value for key, value in identity.items() if key != "kind"}
+    if not upstream_coverage(run, completed=False) or run_identity(run) != expected:
+        return None
+    return run
+
+
+def download_coverage(run_id, attempt_id, language):
+    with TemporaryDirectory(prefix="coverage-status-") as directory:
+        try:
+            subprocess.run(
+                ["gh", "run", "download", str(run_id), "-R", REPOSITORY,
+                 "-n", f"coverage-{language}-{attempt_id}", "-D", directory],
+                check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            path = Path(directory) / "measurement.json"
+            if path.stat().st_size > 24 * 1024 * 1024:
+                return None
+            return json.loads(path.read_bytes())
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+
+
+def coverage_counts(counts):
+    if not isinstance(counts, dict):
+        return None
+    covered, total = counts.get("covered"), counts.get("total")
+    if type(covered) is not int or type(total) is not int or not 0 <= covered <= total:
+        return None
+    return covered, total
+
+
+def coverage_measurement(run, job, language, download):
+    if not job or job.get("conclusion") != "success":
+        return None
+    run_id, attempt_id = run["id"], run["run_attempt"]
+    measurement = download(run_id, attempt_id, language)
+    expected = {"schema_version": 1, "trusted": True, "revision": run["head_sha"],
+                "run_id": run_id, "attempt": attempt_id, "language": language,
+                "workload": "full", "status": "reported"}
+    if not isinstance(measurement, dict) or any(measurement.get(key) != value for key, value in expected.items()):
+        return None
+    source = {"job_id": job["id"], "url": f"{GITHUB}/actions/runs/{run_id}/job/{job['id']}"}
+    if measurement.get("source") != source or not isinstance(measurement.get("tool"), str):
+        return None
+    totals = coverage_counts(measurement.get("totals"))
+    packages = measurement.get("packages")
+    if not totals or totals[1] == 0 or not isinstance(packages, dict) or not packages:
+        return None
+    package_counts = [coverage_counts(counts) for counts in packages.values()]
+    if any(counts is None for counts in package_counts):
+        return None
+    if tuple(map(sum, zip(*package_counts))) != totals:
+        return None
+    return measurement
+
+
+def coverage_inputs_current(root, workflow, measured, current):
+    if measured == current:
+        return True
+    paths = (workflow["events"].get("push") or {}).get("paths", [])
+    if not paths or any(re.search(r"[!*?\[\]]", path.removesuffix("/**")) for path in paths):
+        return False
+    result = subprocess.run(
+        ["git", "diff", "--quiet", measured, current, "--", *(path.removesuffix("/**") for path in paths)],
+        cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
+    return result.returncode == 0
+
+
+def coverage_assets(destination, api, download, revision, inputs_current=None, identity=LOCAL_COVERAGE):
+    if identity is LOCAL_COVERAGE:
+        run = latest_coverage_run(api)
+        jobs = latest_attempt_jobs(api, run) if run else []
+    else:
+        run = planned_coverage_run(api, identity)
+        pages = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100") if run else []
+        jobs = [job for page in pages for job in page.get("jobs", [])]
+    sections = []
+    for language, title in COVERAGE_ROWS.items():
+        name = f"coverage-{language}"
+        job = next((job for job in jobs if job.get("name") == COVERAGE_JOB[language]
+                    and attempt(job)[0] == run["run_attempt"]), None)
+        measurement = coverage_measurement(run, job, language, download)
+        outcome = job_state([job]) if job else "Unavailable"
+        value, color = "Unavailable", COLORS["Unavailable"]
+        section = [evidence_section(name, title, (
+            outcome, run, [job] if job else [],
+            "Informational coverage · Full measurement on main",
+        )).removesuffix("</section>")]
+        if measurement:
+            covered = measurement["totals"]["covered"]
+            total = measurement["totals"]["total"]
+            value, color = f"{100 * covered / total:.1f}%", "#245b8f"
+            measured_revision = measurement["revision"]
+            stale = revision and measured_revision != revision and (
+                not inputs_current or not inputs_current(measured_revision, revision)
+            )
+            if stale:
+                value += " (stale)"
+            section.append(f"<p>{covered} of {total} source lines covered."
+                           f" Tool: {escape(measurement['tool'])}.</p>")
+            section.append(f'<p>Tested SHA: <a href="{GITHUB}/commit/{measured_revision}">'
+                           f'<code>{measured_revision}</code></a>.'
+                           + (" Coverage is stale for the published revision." if stale else "") + "</p>")
+            package_rows = [
+                f'<tr><th scope="row">{escape(package)}</th>'
+                f"<td>{counts['covered']}</td><td>{counts['total']}</td></tr>"
+                for package, counts in sorted(measurement["packages"].items())
+            ]
+            section.append("<table><caption>Measured source lines by package</caption><thead><tr>"
+                           '<th scope="col">Package</th><th scope="col">Covered</th>'
+                           '<th scope="col">Eligible</th></tr></thead><tbody>'
+                           + "".join(package_rows) + "</tbody></table>")
+            run_url = f"{GITHUB}/actions/runs/{run['id']}/attempts/{run['run_attempt']}"
+            section.append(f'<p><a href="{run_url}">Run attempt and source-level coverage artifact</a></p>')
+        else:
+            section.append("<p>Coverage measurement unavailable for the latest trusted run attempt.</p>")
+        section.append(f'<p><a href="{DASHBOARD}">Numerical verification test dashboard</a></p></section>')
+        sections.append("".join(section))
+        (destination / f"{name}.svg").write_text(svg_badge(title, value, color=color), encoding="utf-8")
+        (destination / f"{name}-outcome.svg").write_text(
+            svg_badge(f"{title} job outcome", outcome), encoding="utf-8",
+        )
+    return sections
+
+
+def write_assets(workflows, destination, api=github_api, download=download_coverage, *,
+                 revision=None, repository_root=None, coverage_identity=LOCAL_COVERAGE):
     destination.mkdir(parents=True, exist_ok=True)
     sections = []
     for name in ordered(workflows):
@@ -296,6 +456,13 @@ def write_assets(workflows, destination, api=github_api):
         else:
             continue
         sections.append(evidence_section(name, workflow["name"], evidence))
+    if "coverage" in workflows:
+        inputs_current = None
+        if repository_root is not None:
+            inputs_current = lambda measured, current: coverage_inputs_current(
+                repository_root, workflows["coverage"], measured, current,
+            )
+        sections.extend(coverage_assets(destination, api, download, revision, inputs_current, coverage_identity))
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     page = (
         '<!doctype html><html lang="en"><meta charset="utf-8">'
@@ -321,7 +488,13 @@ def main():
     root = Path(__file__).resolve().parents[1]
     workflows = workflow_inventory(root)
     if args.write_assets:
-        write_assets(workflows, args.write_assets)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        raw_plan = os.environ.get("EXPECTED_VERIFICATION_PLAN")
+        coverage_identity = LOCAL_COVERAGE if raw_plan is None else next(
+            (item for item in json.loads(raw_plan) if item.get("kind") == "coverage"), None,
+        )
+        write_assets(workflows, args.write_assets, revision=revision, repository_root=root,
+                     coverage_identity=coverage_identity)
         return
     readme = root / "README.md"
     actual = readme.read_text(encoding="utf-8")

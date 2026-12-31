@@ -10,6 +10,9 @@ from tempfile import TemporaryDirectory
 
 REPOSITORY = "dealii/py-dealii"
 WORKFLOW = ".github/workflows/full-verification.yml"
+COVERAGE_WORKFLOW = ".github/workflows/coverage.yml"
+COVERAGE_RUNS = "actions/workflows/coverage.yml/runs?branch=main&per_page=30"
+COVERAGE_EVENTS = ("push", "workflow_dispatch")
 GATE = "Require complete verification"
 RUNTIME = "runtime / runtime"
 SOURCE_EVENTS = ("schedule", "workflow_dispatch")
@@ -19,18 +22,35 @@ RUNS_BY_EVENT = {
 }
 
 
-def upstream_verification(run):
+def trusted_main_run(run, workflow, events, *, completed=True):
     return (
-        run.get("path") == WORKFLOW
-        and run.get("event") in SOURCE_EVENTS
+        run.get("path") == workflow
+        and run.get("event") in events
         and run.get("head_branch") == "main"
         and (run.get("repository") or {}).get("full_name") == REPOSITORY
         and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
-        and run.get("status") == "completed"
+        and (not completed or run.get("status") == "completed")
         and re.fullmatch(r"[a-f0-9]{40}", run.get("head_sha", "")) is not None
         and isinstance(run.get("id"), int) and run["id"] > 0
         and isinstance(run.get("run_attempt"), int) and run["run_attempt"] > 0
     )
+
+
+def upstream_verification(run):
+    return trusted_main_run(run, WORKFLOW, SOURCE_EVENTS)
+
+
+def upstream_coverage(run, *, completed=True):
+    return trusted_main_run(run, COVERAGE_WORKFLOW, COVERAGE_EVENTS, completed=completed)
+
+
+def coverage_plan(request, ancestor, revision):
+    runs = [
+        run for run in request(COVERAGE_RUNS)["workflow_runs"]
+        if upstream_coverage(run, completed=False) and ancestor(run["head_sha"], revision)
+    ]
+    latest = max(runs, key=lambda run: run["id"], default=None)
+    return {**run_identity(latest), "kind": "coverage"} if latest else None
 
 
 def job_results(request, run):
@@ -135,6 +155,8 @@ def prepare(request, identities, documented_revision, directory, base, fetch=dow
     entries = []
     measurement = None
     for identity in identities:
+        if identity.get("kind") == "coverage":
+            continue
         run = request(f"actions/runs/{identity['id']}/attempts/{identity['attempt']}")
         validate_identity(run, identity)
         jobs = job_results(request, run)

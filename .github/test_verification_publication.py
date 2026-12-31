@@ -3,8 +3,11 @@
 from copy import deepcopy
 from unittest import TestCase
 
-from pages_publication import trusted_event
-from verification_publication import GATE, REPOSITORY, RUNTIME, RUNS_BY_EVENT, WORKFLOW, plan, run_identity
+from pages_publication import changed_workflow_evidence, trusted_event
+from verification_publication import (
+    COVERAGE_RUNS, COVERAGE_WORKFLOW, GATE, REPOSITORY, RUNTIME, RUNS_BY_EVENT, WORKFLOW,
+    coverage_plan, plan, run_identity,
+)
 
 
 def run(number, **changes):
@@ -27,9 +30,40 @@ class VerificationPublicationTests(TestCase):
             (run(2, path=".github/workflows/pr.yml"), False),
             (run(2, head_repository={"full_name": "fork/py-dealii"}), False),
             (run(2, head_branch="candidate"), False),
+            (run(2, path=COVERAGE_WORKFLOW, event="push"), True),
+            (run(2, path=COVERAGE_WORKFLOW, event="workflow_dispatch"), True),
+            (run(2, path=COVERAGE_WORKFLOW, event="pull_request"), False),
+            (run(2, path=COVERAGE_WORKFLOW, status="in_progress", event="push"), False),
+            (run(2, path=COVERAGE_WORKFLOW, repository={"full_name": "fork/py-dealii"}, event="push"), False),
         ):
             self.assertEqual(trusted_event(REPOSITORY, "refs/heads/main", "workflow_run", source), expected)
         self.assertFalse(trusted_event("fork/py-dealii", "refs/heads/main", "workflow_run", run(2)))
+
+    def test_coverage_plan_keeps_latest_failed_attempt_on_published_ancestry(self):
+        older = run(1, path=COVERAGE_WORKFLOW, event="push")
+        latest = run(2, path=COVERAGE_WORKFLOW, event="push", conclusion="failure")
+        newer_commit = run(3, path=COVERAGE_WORKFLOW, event="push")
+        fork = run(4, path=COVERAGE_WORKFLOW, event="push", head_repository={"full_name": "fork/py-dealii"})
+        pull = run(5, path=COVERAGE_WORKFLOW, event="pull_request")
+        responses = {COVERAGE_RUNS: {"workflow_runs": [newer_commit, pull, older, fork, latest]}}
+        identity = coverage_plan(responses.__getitem__, lambda sha, tip: sha <= tip, latest["head_sha"])
+        self.assertEqual(identity, {**run_identity(latest), "kind": "coverage"})
+        self.assertIsNone(coverage_plan(responses.__getitem__, lambda *_: False, latest["head_sha"]))
+
+    def test_pending_latest_coverage_replaces_the_old_report_identity(self):
+        older = run(1, path=COVERAGE_WORKFLOW, event="push")
+        latest = run(2, path=COVERAGE_WORKFLOW, event="push", status="in_progress", conclusion=None)
+        response = {COVERAGE_RUNS: {"workflow_runs": [older, latest]}}
+        identity = coverage_plan(response.__getitem__, lambda *_: True, latest["head_sha"])
+        self.assertEqual(identity, {**run_identity(latest), "kind": "coverage"})
+        self.assertFalse(trusted_event(REPOSITORY, "refs/heads/main", "workflow_run", latest))
+
+    def test_matching_deployed_plan_skips_a_repeat_workflow_completion(self):
+        source = run(2, path=COVERAGE_WORKFLOW, event="push")
+        plan = [{**run_identity(source), "kind": "coverage"}]
+        self.assertFalse(changed_workflow_evidence(source, plan, "same", None, lambda _: "same"))
+        self.assertTrue(changed_workflow_evidence(source, plan, "new", None, lambda _: "old"))
+        self.assertFalse(changed_workflow_evidence({**source, "run_attempt": 1}, plan, "new", None, lambda _: "old"))
 
     def test_select_latest_failed_and_last_complete_artifact_on_the_ancestry(self):
         good = run(1)

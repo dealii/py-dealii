@@ -1,6 +1,7 @@
 """Offline checks for workflow inventory and Actions evidence aggregation."""
 
 import re
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,8 +9,9 @@ import unittest
 import yaml
 
 from project_status import (
-    BEGIN, COVERAGE_ROWS, END, expected_readme, job_state, last_publication, latest_attempt_jobs,
-    reusable_evidence, workflow_inventory, workflow_table, write_assets,
+    BEGIN, COVERAGE_ROWS, END, coverage_assets, coverage_inputs_current, expected_readme, job_state,
+    last_publication, latest_attempt_jobs, planned_coverage_run, reusable_evidence, workflow_inventory,
+    workflow_table, write_assets,
 )
 
 
@@ -40,7 +42,7 @@ class ProjectStatusTests(unittest.TestCase):
     def setUp(self):
         self.workflows = workflow_inventory(ROOT)
 
-    def test_inventory_and_readme_coverage_placeholders_match_checkout(self):
+    def test_inventory_and_readme_coverage_match_checkout(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         table = workflow_table(self.workflows)
         self.assertEqual(expected_readme(readme, table), readme)
@@ -49,12 +51,99 @@ class ProjectStatusTests(unittest.TestCase):
         self.assertLess(readme.index(BEGIN), readme.index(END))
         for workflow in self.workflows.values():
             self.assertIn(f"/actions/workflows/{workflow['file']})", table)
-        self.assertEqual(table.count("| [!["), len(self.workflows))
-        for title in COVERAGE_ROWS:
-            self.assertIn(f"| {title} | Informational | Unavailable |", table)
+        self.assertEqual(table.count("| [!["), len(self.workflows) + len(COVERAGE_ROWS))
+        for language, title in COVERAGE_ROWS.items():
+            self.assertIn(f"| {title} | Informational · Main |", table)
+            self.assertIn(f"/project-status/coverage-{language}.svg", table)
+            self.assertIn(f"/project-status/coverage-{language}-outcome.svg", table)
         self.assertIn("pr.yml/badge.svg?event=pull_request", table)
         self.assertIn("runtime.yml/badge.svg?event=push&branch=main", table)
         self.assertIn("dependencies.yml/badge.svg?event=workflow_dispatch", table)
+        self.assertIn("After Full verification / Code coverage", table)
+
+    def test_coverage_zero_is_measured_and_failed_rerun_does_not_find_older_data(self):
+        older = {**run(40, event="push"), "run_attempt": 1}
+        latest = {**run(41, event="push"), "run_attempt": 2}
+        foreign = {**run(42, event="push"), "run_attempt": 1, "head_repository": {"full_name": "fork/project"}}
+        pull = {**run(43), "run_attempt": 1}
+        api = mock_api(
+            [("coverage.yml", [pull, latest, foreign, older])],
+            [(41, [job(8, "Python coverage", attempt=2),
+                   job(9, "C++ coverage", "failure", attempt=2),
+                   job(7, "C++ coverage", attempt=1)])],
+        )
+        downloads = []
+
+        def download(run_id, attempt_id, language):
+            downloads.append((run_id, attempt_id, language))
+            return {
+                "schema_version": 1, "trusted": True, "revision": latest["head_sha"],
+                "run_id": run_id, "attempt": attempt_id, "language": language,
+                "workload": "full", "status": "reported", "tool": "coverage.py 7",
+                "source": {"job_id": 8, "url": "https://github.com/dealii/py-dealii/actions/runs/41/job/8"},
+                "totals": {"covered": 0, "total": 12},
+                "packages": {"compiler": {"covered": 0, "total": 12}},
+            }
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)
+            python, cpp = coverage_assets(destination, api, download, latest["head_sha"])
+            self.assertIn("0.0%", (destination / "coverage-python.svg").read_text())
+            self.assertIn("Passed", python)
+            self.assertIn("0 of 12 source lines covered.", python)
+            self.assertIn("<caption>Measured source lines by package</caption>", python)
+            self.assertIn("<p>Failed</p>", cpp)
+            self.assertIn(">Failed<", (destination / "coverage-cpp-outcome.svg").read_text())
+            self.assertIn("Unavailable", (destination / "coverage-cpp.svg").read_text())
+            self.assertEqual(downloads, [(41, 2, "python")])
+
+            python, _ = coverage_assets(destination, api, download, "f" * 40)
+            self.assertIn("0.0% (stale)", (destination / "coverage-python.svg").read_text())
+            self.assertIn("Coverage is stale", python)
+
+            python, _ = coverage_assets(destination, api, lambda *_: None, latest["head_sha"])
+            self.assertIn("<p>Passed</p>", python)
+            self.assertIn("Coverage measurement unavailable", python)
+
+    def test_published_coverage_attempt_must_match_the_planned_identity(self):
+        trusted = {**run(40, event="push"), "path": ".github/workflows/coverage.yml",
+                   "run_attempt": 2, "status": "completed", "conclusion": "success",
+                   "repository": {"full_name": "dealii/py-dealii"}}
+        identity = {"id": 40, "attempt": 2, "revision": trusted["head_sha"],
+                    "conclusion": "success", "kind": "coverage"}
+        self.assertEqual(planned_coverage_run(lambda _path: [trusted], identity), trusted)
+        self.assertIsNone(planned_coverage_run(lambda _path: [{**trusted, "run_attempt": 1}], identity))
+        self.assertIsNone(planned_coverage_run(lambda _path: [{**trusted, "event": "pull_request"}], identity))
+        self.assertIsNone(planned_coverage_run(lambda _path: [], identity))
+
+    def test_coverage_input_compatibility_distinguishes_docs_and_nested_source_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+                     "-c", "commit.gpgsign=false", *args],
+                    cwd=root, text=True, stderr=subprocess.DEVNULL,
+                ).strip()
+
+            def commit():
+                git("add", ".")
+                git("commit", "-qm", "test change")
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            source = root / "runtime/src/module.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("answer = 40", encoding="utf-8")
+            measured = commit()
+            (root / "README.md").write_text("Description", encoding="utf-8")
+            docs = commit()
+            source.write_text("answer = 42", encoding="utf-8")
+            changed = commit()
+            coverage = self.workflows["coverage"]
+            self.assertTrue(coverage_inputs_current(root, coverage, measured, docs))
+            self.assertFalse(coverage_inputs_current(root, coverage, measured, changed))
 
     def test_added_renamed_and_deleted_workflows_change_the_generated_table(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -124,7 +213,8 @@ class ProjectStatusTests(unittest.TestCase):
             self.assertIn('id="dependencies"', page)
             evidence_ids = set(re.findall(r'<section id="([^"]+)">', page))
             self.assertEqual(evidence_ids, {"dependencies", "dependencies-check", "docs", "notebook",
-                                            "notebook-check", "notebook-generation", "pages"})
+                                            "notebook-check", "notebook-generation", "pages",
+                                            "coverage-cpp", "coverage-python"})
 
 
 class WorkflowSyntaxTest(unittest.TestCase):
