@@ -1451,9 +1451,19 @@ again. Rebuild any discrete spaces and boundary conditions after adaptation.
 
 ```text wrap
 d.CellData(tria, values=None)
+tria.cell_diameters()
 d.GridRefinement.refine_and_coarsen_fixed_number(tria, eta, *, refine_fraction, coarsen_fraction)
 d.GridRefinement.refine_and_coarsen_fixed_fraction(tria, eta, *, refine_fraction, coarsen_fraction)
 ```
+
+`tria.cell_diameters()` captures the native deal.II diameter of each active
+cell in active-cell index order. Use `diameters ** 2 * gradient_norms` to
+scale a current `CellData` field on the same mesh. Both operations return
+fresh cell data. Multiplication checks the mesh and generation of each operand.
+
+`ufl.CellDiameter(tria)` supplies the same constant value to compiled cell
+integrals in local and global assembly. Exterior integrals and coordinate-only
+expressions do not accept this input.
 
 `CellData` retains `tria` and its current geometry generation. Omitting
 `values` gives one zero per active cell. An initial one-dimensional real

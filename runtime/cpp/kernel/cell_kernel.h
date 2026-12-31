@@ -93,6 +93,10 @@ namespace py_dealii::assembly
     void
     prepare(const dealii::FEValuesBase<dim, spacedim> &values)
     {
+      for (std::size_t i = 0; i < form.inputs.size(); ++i)
+        if (form.inputs[i].source == Source::cell_diameter)
+          input[i] = values.get_cell()->diameter();
+
       for (auto &field : fields)
         for (unsigned int component = 0; component < field.component.size();
              ++component)
@@ -136,6 +140,7 @@ namespace py_dealii::assembly
                 input[i] = (*fields[index].component[component].gradients)[q][axis];
                 break;
               case Source::constant:
+              case Source::cell_diameter:
                 break;
             }
         }

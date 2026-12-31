@@ -132,6 +132,12 @@ class Triangulation:
         """Return a restartable traversal of active geometric cells."""
         return _native_operation(self._handle, "active_cells")()
 
+    def cell_diameters(self):
+        """Return deal.II cell diameters in active-cell index order."""
+        from ..cell_data import CellData
+
+        return CellData(self, self._handle.cell_diameters())
+
     def cells(self):
         """Return a restartable traversal including inactive parent cells."""
         return _native_operation(self._handle, "cells")()

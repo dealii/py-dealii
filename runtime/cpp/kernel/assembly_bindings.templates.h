@@ -165,7 +165,7 @@ namespace py_dealii::detail
                          true));
       }
 
-      enum class Source { constant, coordinate, normal, value, gradient };
+      enum class Source { constant, coordinate, normal, cell_diameter, value, gradient };
 
       struct Input
       {
@@ -230,6 +230,7 @@ namespace py_dealii::detail
                   flags |= dealii::update_gradients;
                   break;
                 case Source::constant:
+                case Source::cell_diameter:
                   break;
               }
           }
@@ -243,6 +244,8 @@ namespace py_dealii::detail
           return {Source::coordinate, index, component};
         if (source == "normal" && index < spacedim && component == 0)
           return {Source::normal, index, component};
+        if (source == "cell_diameter" && index == 0 && component == 0)
+          return {Source::cell_diameter, index, component};
         if (source == "constant" && index < constants.size() && component == 0)
           return {Source::constant, index, component};
         if (index < coefficients.size())
