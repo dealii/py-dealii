@@ -170,6 +170,7 @@ namespace py_dealii
           else
             values->reinit(iterator, face);
         };
+        ++reinit_generation;
         try
           {
             // Hold both cell owners while deal.II disconnects from the previous mesh.
@@ -227,18 +228,31 @@ namespace py_dealii
       evaluate(const nb::object &expression) const
       {
         check_access();
-        if ((flags & update_quadrature_points) == 0)
+        const auto mesh = cell->triangulation();
+        const auto generation = reinit_generation;
+        const auto check_evaluation = [&] {
+          check_access();
+          if (generation != reinit_generation)
+            throw std::runtime_error("FEValues was reinitialized during expression evaluation");
+        };
+        const auto bound = nb::module_::import_("dealii.binding.expressions")
+                             .attr("bind_geometry_expression")(
+                               expression, nb::cast(mesh), !volume);
+        const bool needs_points = nb::cast<bool>(bound.attr("requires_points"));
+        const bool needs_normals = nb::cast<bool>(bound.attr("requires_normals"));
+        // Python binding and JIT execution can release the GIL.
+        check_evaluation();
+        if (needs_points && (flags & update_quadrature_points) == 0)
           throw std::runtime_error("FEValues.evaluate requires the update_quadrature_points flag");
-        const auto bound = cell;
-        const auto points = quadrature_points();
-        auto result = nb::module_::import_("dealii.binding.expressions")
-                        .attr("evaluate_coordinate_expression")(
-                          expression, nb::cast(bound->triangulation()),
-                          nb::cast(points, nb::rv_policy::reference));
-        // JIT compilation and execution can release the GIL.
-        check_access();
-        if (bound != cell)
-          throw std::runtime_error("FEValues was reinitialized during expression evaluation");
+        if (needs_normals && (flags & update_normal_vectors) == 0)
+          throw std::runtime_error("FEFaceValues.evaluate requires the update_normal_vectors flag");
+        const auto size = values->n_quadrature_points;
+        const auto points = needs_points ? quadrature_points() : Array{};
+        const auto normals = needs_normals ? normal_vectors() : Array{};
+        auto result = bound.attr("sample")(
+          size, needs_points ? nb::cast(points, nb::rv_policy::reference) : nb::none(),
+          needs_normals ? nb::cast(normals, nb::rv_policy::reference) : nb::none());
+        check_evaluation();
         return result;
       }
 
@@ -376,6 +390,7 @@ namespace py_dealii
       std::shared_ptr<Element> element;
       std::shared_ptr<DofLayout> layout;
       std::uint64_t layout_generation;
+      std::uint64_t reinit_generation = 0;
       const QuadratureRule rule;
       UpdateFlags flags;
       bool vector;
@@ -437,7 +452,9 @@ namespace py_dealii
             cls.def("reinit", [](Bound &self, std::shared_ptr<TriangulationCell> cell,
                                 const std::int64_t face_no) {
               self.reinit(std::move(cell), face_no);
-            }, "cell"_a, "face_no"_a);
+            }, "cell"_a, "face_no"_a)
+              .def("evaluate", &Bound::evaluate, "expression"_a,
+                   "Sample a real scalar UFL expression of the current face points and normals.");
         }
     }
   } // namespace

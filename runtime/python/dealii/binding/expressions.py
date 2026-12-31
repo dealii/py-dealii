@@ -1,7 +1,8 @@
-"""Bind scalar UFL expressions to ordered batches of physical points."""
+"""Bind scalar UFL expressions to ordered batches of evaluator geometry."""
 
 from collections import OrderedDict
 from dataclasses import dataclass
+from functools import cached_property
 import os
 from pathlib import Path
 from threading import Lock
@@ -13,6 +14,7 @@ from ufl import classes
 from ufl.corealg.traversal import traverse_terminals
 
 from dealii_ufl.forms import FormLoweringError, lower_expression
+from dealii_ufl.ir import PointwiseExpression
 from dealii_ufl.jit import compile_kernel
 from dealii_ufl.jit.kernel import Kernel
 
@@ -20,11 +22,33 @@ from ..model.objects import _Domain, _LagrangeElement
 
 
 @dataclass(frozen=True)
-class _CoordinateKernel:
+class _GeometryKernel:
     expression: ReferenceType[classes.Expr]
     domain: ReferenceType[ufl.Mesh] | None
-    axes: tuple[int, ...]
-    kernel: Kernel
+    inputs: tuple[tuple[str, int], ...]
+    pointwise: PointwiseExpression
+    cache_dir: Path
+
+    @cached_property
+    def kernel(self) -> Kernel:
+        return compile_kernel(self.pointwise, cache_dir=self.cache_dir)
+
+    @property
+    def requires_points(self):
+        return any(source == "coordinate" for source, _ in self.inputs)
+
+    @property
+    def requires_normals(self):
+        return any(source == "normal" for source, _ in self.inputs)
+
+    def sample(self, size, points, normals):
+        geometry = {"coordinate": points, "normal": normals}
+        packed = np.empty((size, len(self.inputs)), dtype=np.float64)
+        for column, (source, axis) in enumerate(self.inputs):
+            packed[:, column] = geometry[source][:, axis]
+        samples = self.kernel.evaluate_batch(packed)
+        # Immutable backing storage keeps the snapshot read-only even via setflags.
+        return np.frombuffer(np.asarray(samples, dtype=np.float64).tobytes(), dtype=np.float64)
 
 
 _KERNELS = OrderedDict()
@@ -37,7 +61,7 @@ def _check_domain(domain, mesh):
         raise FormLoweringError("Expression domain must be the current cell's triangulation")
 
 
-def _bind_coordinates(expression, mesh, cell, cache_dir):
+def _bind_geometry(expression, mesh, cell, facet, cache_dir):
     if not isinstance(expression, classes.Expr) or isinstance(expression, classes.BaseForm):
         raise FormLoweringError("Expected a UFL expression without integrals or measures")
     if expression.ufl_shape or expression.ufl_free_indices:
@@ -63,37 +87,36 @@ def _bind_coordinates(expression, mesh, cell, cache_dir):
     compiler_domain = domain
     if compiler_domain is None:
         compiler_domain = ufl.Mesh(_LagrangeElement(1, ufl.Cell(cell), (mesh.spacedim,)))
-    pointwise = lower_expression(expression, domain=compiler_domain).pointwise
-    axes = []
+    pointwise = lower_expression(expression, domain=compiler_domain, facet=facet).pointwise
+    sources = ("coordinate", "normal") if facet else ("coordinate",)
+    inputs = []
     for entry in pointwise.inputs:
         slot = entry.slot
-        if (entry.source != "coordinate" or entry.number != 0 or slot.quantity != "value"
+        if (entry.source not in sources or entry.number != 0 or slot.quantity != "value"
                 or slot.axis is not None or len(slot.component) != 1
                 or not 0 <= slot.component[0] < mesh.spacedim):
-            raise FormLoweringError(f"Unbound input in coordinate expression: {entry}")
-        axes.append(slot.component[0])
-    return _CoordinateKernel(
+            raise FormLoweringError(f"Unbound input in pointwise expression: {entry}")
+        inputs.append((entry.source, slot.component[0]))
+    return _GeometryKernel(
         ref(expression), ref(domain) if domain is not None else None,
-        tuple(axes), compile_kernel(pointwise, cache_dir=cache_dir),
+        tuple(inputs), pointwise, cache_dir,
     )
 
 
-def evaluate_coordinate_expression(expression, mesh, points):
-    """Evaluate for a native triangulation handle and a sample-major point array."""
+def bind_geometry_expression(expression, mesh, facet):
+    """Bind against the current mesh and report which native samples are needed."""
     cache_dir = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "py-dealii"
     cell = mesh.reference_cell()
-    key = (id(expression), mesh.dim, mesh.spacedim, cell, cache_dir)
+    key = (id(expression), mesh.dim, mesh.spacedim, cell, facet, cache_dir)
     with _KERNEL_LOCK:
         bound = _KERNELS.get(key)
         # A dead expression can leave an entry behind after its id is reused.
         if bound is None or bound.expression() is not expression:
-            bound = _bind_coordinates(expression, mesh, cell, cache_dir)
+            bound = _bind_geometry(expression, mesh, cell, facet, cache_dir)
             _KERNELS[key] = bound
             if len(_KERNELS) > 128:
                 _KERNELS.popitem(last=False)
         elif bound.domain is not None:
             _check_domain(bound.domain(), mesh)
         _KERNELS.move_to_end(key)
-    samples = bound.kernel.evaluate_batch(points[:, bound.axes])
-    # Immutable backing storage keeps the snapshot read-only even via setflags.
-    return np.frombuffer(np.asarray(samples, dtype=np.float64).tobytes(), dtype=np.float64)
+    return bound

@@ -182,8 +182,13 @@ class _Factorization:
             return self._input("coordinate", 0, slot)
 
         if isinstance(terminal, classes.FacetNormal):
-            if not self.exterior_facet or axis is not None:
-                raise FormLoweringError("FacetNormal values are supported only on exterior facets")
+            if axis is not None:
+                raise FormLoweringError("FacetNormal gradients are unsupported")
+            if not self.exterior_facet:
+                raise FormLoweringError(
+                    "FacetNormal values are supported only on exterior facets in forms "
+                    "or with facet=True in expressions"
+                )
             return self._input("normal", 0, slot)
 
         raise FormLoweringError(f"Unsupported terminal {type(terminal).__name__}")
@@ -504,7 +509,7 @@ def lower_form(form):
 
 
 def lower_expression(
-    expression: classes.Expr, *, domain: ufl.Mesh | None = None
+    expression: classes.Expr, *, domain: ufl.Mesh | None = None, facet: bool = False
 ) -> LoweredExpression:
     """Lower a scalar, vector or square matrix UFL expression at physical points.
 
@@ -512,6 +517,7 @@ def lower_expression(
     that the expression belongs to a particular mesh. Coefficient and constant
     slots refer to the original UFL objects in their respective count order.
     Square matrix outputs are flattened in row-major order.
+    Set facet=True to accept supplied physical outward unit normal components.
     """
     if not isinstance(expression, classes.Expr) or isinstance(expression, classes.BaseForm):
         raise FormLoweringError("Expected a UFL expression without integrals or measures")
@@ -543,7 +549,9 @@ def lower_expression(
     coefficients = tuple(extract_coefficients(expression))
     constants = tuple(extract_constants(expression))
     _check_fields(coefficients)
-    factorization = _Factorization((), coefficients, constants, domain.geometric_dimension)
+    factorization = _Factorization(
+        (), coefficients, constants, domain.geometric_dimension, exterior_facet=facet,
+    )
     try:
         # Use the same real-mode algebra and derivative preprocessing as
         # compute_form_data, before that routine starts processing integrals.
@@ -560,10 +568,13 @@ def lower_expression(
         factorization._independent(component, factorization.factors(component))
         for component in scalar_components
     )
+    inputs = tuple(factorization.inputs)
+    if facet:
+        inputs, outputs = _order_facet_geometry(inputs, outputs)
     return LoweredExpression(
         PointwiseExpression(
             domain.topological_dimension, domain.geometric_dimension, reference_cell,
-            tuple(factorization.inputs), shape, outputs,
+            inputs, shape, outputs,
         ),
         domain, coefficients, constants,
     )

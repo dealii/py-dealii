@@ -89,7 +89,7 @@ for the piecewise step-6 coefficient and its strict interface test.
 ## Expression analysis
 
 ```text wrap
-dealii_ufl.forms.lower_expression(expression, *, domain=None)
+dealii_ufl.forms.lower_expression(expression, *, domain=None, facet=False)
 ```
 
 `lower_expression` returns a `dealii_ufl.forms.LoweredExpression` for sampling
@@ -101,13 +101,16 @@ UFL expression such as `ufl.as_ufl(2)`, or to require a specific mesh.
 The `pointwise` descriptor records `reference_cell`,
 `topological_dimension` (dim), `geometric_dimension` (spacedim), and the
 ordered `inputs`. Each input occupies one scalar position in a sample
-row. `Input.source` selects `coefficient`, `constant` or `coordinate`.
+row. `Input.source` selects `coefficient`, `constant`, `coordinate` or `normal`.
 `Input.number` indexes the corresponding operand tuple, or is zero for
-coordinates. Use `Slot.component` for a value component and
+coordinates and normals. Use `Slot.component` for a value component and
 `Slot.axis` for the physical derivative axis of a gradient slot.
 `Slot.component == ()` denotes a scalar operand. Pack exactly the listed
 slots in descriptor order. Supply the physical coordinate and field
 samples for each point, repeating constant values in each sample row.
+Set `facet=True` to accept `ufl.FacetNormal(mesh)` and supply the physical
+outward unit normal at each point. These inputs use the same value slots as
+[exterior facet forms](#exterior-facet-dispatch).
 
 `output_shape == ()` gives one scalar per point. A vector
 `output_shape == (n,)` gives `n` components in ascending UFL component

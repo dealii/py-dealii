@@ -116,6 +116,26 @@ int main()
     subprocess.run([tmp_path / "consumer"], check=True)
 
 
+def test_facet_expression_uses_the_same_geometry_slots_as_a_form(space, tmp_path):
+    mesh = space.ufl_domain()
+    x, n = ufl.SpatialCoordinate(mesh), ufl.FacetNormal(mesh)
+    expression = 2 * n[1] * x[0] - 3 * n[0] * x[1]
+    pointwise = lower_expression(expression, facet=True).pointwise
+    form = lower_form(expression * ufl.TestFunction(space) * ufl.ds).groups[0].pointwise
+    assert pointwise.inputs == form.inputs == tuple(
+        Input(source, 0, Slot("value", (axis,)))
+        for source in ("coordinate", "normal") for axis in range(2)
+    )
+    kernel = compile_group(pointwise, tmp_path)
+    rows = [(0.8, -0.5, 0.6, 0.8), (0.8, -0.5, -0.6, -0.8), (0.3, 0.1, -0.8, 0.6)]
+    expected = [(2 * ny * px - 3 * nx * py,) for px, py, nx, ny in rows]
+    np.testing.assert_allclose(kernel.evaluate_batch(rows), expected, atol=2e-13, rtol=2e-13)
+    with pytest.raises(FormLoweringError, match="FacetNormal"):
+        lower_expression(expression)
+    with pytest.raises(FormLoweringError, match="without integrals"):
+        lower_expression(expression * ufl.ds, facet=True)
+
+
 def test_global_bindings_when_only_linear_form_has_facets(space, tmp_path):
     mesh = space.ufl_domain()
     v, p = ufl.TestFunction(space), ufl.TrialFunction(space)
