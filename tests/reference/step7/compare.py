@@ -31,6 +31,52 @@ def read_cpp_trace(path):
     return studies
 
 
+def candidate_provenance(approved, source, deal_ii_version):
+    """Check declared SDK version and the actual files used to build the reader."""
+    if deal_ii_version != approved["deal_ii"]:
+        raise ValueError(f"deal.II version: actual={deal_ii_version}, expected={approved['deal_ii']}")
+
+    for field, path in (
+        ("source_sha256", source),
+        ("trace_patch_sha256", REFERENCE.with_name("cpp-trace.patch")),
+        ("cmake_source_sha256", REFERENCE.with_name("CMakeLists.txt")),
+    ):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != approved[field]:
+            raise ValueError(f"{field}: actual={digest}, expected={approved[field]}")
+    return {key: value for key, value in approved.items() if key != "studies"}
+
+
+def compare_reference(candidate, approved):
+    """Report differences in an independently regenerated C++ trace."""
+    if candidate.keys() != approved.keys():
+        raise AssertionError(f"studies: actual={list(candidate)}, expected={list(approved)}")
+
+    for label, rows in candidate.items():
+        expected_rows = approved[label]
+        if len(rows) != len(expected_rows):
+            raise AssertionError(
+                f"{label} rows: actual={len(rows)}, expected={len(expected_rows)}"
+            )
+        for actual, expected in zip(rows, expected_rows, strict=True):
+            context = f"{label}, cycle {expected['cycle']}"
+            for field in ("cycle", "cells", "dofs", "mesh_sha256"):
+                if actual[field] != expected[field]:
+                    raise AssertionError(
+                        f"{context}, {field}: actual={actual[field]}, expected={expected[field]}"
+                    )
+            for norm, value, reference in zip(
+                NORMS, actual["errors"], expected["errors"], strict=True
+            ):
+                error = abs(value - reference)
+                tolerance = 1e-10 + 2e-6 * abs(reference)
+                if not np.isfinite(value) or not np.isfinite(reference) or error > tolerance:
+                    raise AssertionError(
+                        f"{context}, {norm}: actual={value:.17g}, expected={reference:.17g}, "
+                        f"error={error:.17g}, tolerance={tolerance:.17g}"
+                    )
+
+
 def compare_study(label, rows, reference, *, full):
     uniform = label.endswith("global")
     assert len(rows) == ((5 if full else 3) if uniform else (9 if full else 6))
@@ -70,19 +116,34 @@ def main():
     parser.add_argument("--cpp-trace", type=Path, help="use a fresh C++ run instead of the saved 9.8.0 trace")
     parser.add_argument("--write-reference", type=Path, help="extract a fixture from --cpp-trace")
     parser.add_argument("python_run", nargs="?", type=Path, help="JSON written by step7.py")
+    parser.add_argument("--compare-approved", action="store_true",
+                        help="compare a regenerated C++ trace to the committed fixture")
+    parser.add_argument("--original-source", type=Path, help="unpatched Step-7 C++ input")
+    parser.add_argument("--deal-ii-version", help="SDK version reported by the native build")
     parser.add_argument("--full", action="store_true", help="expect the full study in python_run")
     args = parser.parse_args()
     if args.write_reference and not args.cpp_trace:
         parser.error("--write-reference requires --cpp-trace")
-    reference = (read_cpp_trace(args.cpp_trace) if args.cpp_trace
-                 else json.loads(REFERENCE.read_text())["studies"])
+    if args.compare_approved and not args.cpp_trace:
+        parser.error("--compare-approved requires --cpp-trace")
+    if args.write_reference and args.write_reference.resolve() == REFERENCE.resolve():
+        parser.error("--write-reference must point to a candidate, outside the approved fixture")
+    approved = json.loads(REFERENCE.read_text())
+    if args.compare_approved or args.write_reference:
+        if not args.original_source or not args.deal_ii_version:
+            parser.error("provide --original-source and --deal-ii-version to review a candidate")
+        try:
+            provenance = candidate_provenance(approved, args.original_source, args.deal_ii_version)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+
+    reference = read_cpp_trace(args.cpp_trace) if args.cpp_trace else approved["studies"]
+    if args.compare_approved:
+        compare_reference(reference, approved["studies"])
+        print("Regenerated Step-7 trace agrees with the approved fixture")
     if args.write_reference:
-        args.write_reference.write_text(json.dumps({
-            "source": "dealii/dealii v9.8.0 examples/step-7/step-7.cc",
-            "source_commit": "02c5025ef5e042381dbd5772a73691520a4b1aea",
-            "deal_ii": "9.8.0",
-            "studies": reference,
-        }, indent=2) + "\n")
+        with args.write_reference.open("x") as candidate:
+            candidate.write(json.dumps({**provenance, "studies": reference}, indent=2) + "\n")
     if args.python_run:
         payload = json.loads(args.python_run.read_text())
         assert payload["studies"].keys() == reference.keys()
