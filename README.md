@@ -137,6 +137,68 @@ it with the pinned VTK and PyVista versions and Mesa OSMesa. It runs both import
 orders in fresh processes and verifies that the wrapper and native deal.II
 load a single Gmsh library.
 
+## Build locally
+
+You need Python 3.11 or newer with development headers and `venv`, CMake 3.20
+or newer, a build tool such as Ninja, and a C++17 compiler compatible with an
+installed deal.II 9.8 or newer CMake package. Use a deal.II build with UMFPACK
+for the Poisson example below and keep its libraries installed after building.
+
+From the repository root, create a fresh environment. Replace the example
+paths with the compiler and the directory that contains your
+`deal.IIConfig.cmake`. Use a versioned Python executable if `python3` is older
+than 3.11.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+export CXX=/path/to/compatible/c++
+export CMAKE_BUILD_PARALLEL_LEVEL=6
+export CMAKE_ARGS="-Ddeal.II_DIR=/path/to/deal.II/lib/cmake/deal.II -DBUILD_TESTING=OFF"
+```
+
+For example, on Apple Silicon with the deal.II app bundle and Anaconda Python,
+use this setup instead.
+
+```bash
+~/anaconda3/bin/python -m venv .venv
+source .venv/bin/activate
+export CXX=/usr/bin/clang++
+export CMAKE_BUILD_PARALLEL_LEVEL=6
+export CMAKE_ARGS="-Ddeal.II_DIR=/Applications/deal.II.app/Contents/Resources/Libraries/lib/cmake/deal.II -DBUILD_TESTING=OFF"
+```
+
+Install `dealii-ufl` first because the `py-dealii` runtime depends on the
+compiler distribution from this checkout. `BUILD_TESTING=OFF` leaves auxiliary
+CMake test targets out of the wheel build. Choose a lower build parallelism
+if your machine has limited memory.
+
+```bash
+python -m pip install ./compiler
+python -m pip install ./runtime
+python -m pip check
+python -c 'import dealii, ufl; print(dealii.__file__, ufl.__version__)'
+python examples/poisson/poisson.py --cells 8 16 32 --degrees 1
+```
+
+The example checks P1 triangles and Q1 quadrilaterals. It uses `c++` on
+`PATH` for JIT compilation. Pass `--compiler "$CXX"` to select the build
+compiler explicitly. For optional Matplotlib and SciPy support,
+install `'./runtime[plot,scipy]'` in place of `./runtime`. In a new shell,
+reactivate `.venv`. To reinstall a changed package with the same dependencies,
+repeat its install command with `--force-reinstall --no-deps`. For runtime
+rebuilds, set the compiler and CMake options again.
+
+- **CMake cannot find deal.II.** Check that `deal.II_DIR` names the directory
+  containing `deal.IIConfig.cmake`.
+- **The compiler is incompatible.** Set `CXX` to a compiler compatible with the
+  deal.II build. Check `DEAL_II_CXX_COMPILER` in its CMake config.
+- **Python imports the wrong package.** Reactivate the environment and check
+  `python -m pip --version` and the import path printed above.
+
+For advanced build options, see the
+[Poisson installation notes](docs/tutorials/poisson.md#install-the-two-distributions).
+
 ## Python packages
 
 The goal is to write a variational problem in [UFL](https://docs.fenicsproject.org/ufl/main/manual/form_language.html) and solve it with deal.II. The repository contains two separately installable packages.
