@@ -22,13 +22,8 @@ def check(actual, expected):
         raise RuntimeError(f"Expected {expected}, got {actual}")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=Path("build/compiler-example"))
-    parser.add_argument("--compiler", default="g++", help="C++ executable or launcher path")
-    parser.add_argument("--header-only", action="store_true", help="Do not invoke a C++ compiler")
-    args = parser.parse_args()
-
+def reaction_diffusion_residual():
+    """Build the UFL residual and identify its coefficient and constant."""
     # Basix supplies only independent UFL element descriptions: no tabulation,
     # mesh construction, quadrature or numerical basis evaluation is used here.
     mesh = ufl.Mesh(element("Lagrange", "quadrilateral", 1, shape=(2,)))
@@ -37,27 +32,44 @@ def main():
     alpha = ufl.Constant(mesh)
     v = ufl.TestFunction(space)
     residual = (alpha * u * v + ufl.inner(ufl.grad(u), ufl.grad(v))) * ufl.dx
+    return residual, u, alpha
+
+
+def reaction_diffusion_form():
+    residual, u, alpha = reaction_diffusion_residual()
     lowered = lower_form(residual)
     form = lowered.pointwise
     if lowered.coefficients != (u,) or lowered.constants != (alpha,):
         raise RuntimeError("Unexpected symbolic operand mapping")
     if form.test_slots != (Slot("value"), Slot("gradient", axis=0), Slot("gradient", axis=1)):
         raise RuntimeError(f"Unexpected test slots: {form.test_slots}")
+    return form
 
-    def pack(value, gradient, reaction):
-        samples = {
-            Input("coefficient", 0, Slot("value")): value,
-            Input("coefficient", 0, Slot("gradient", axis=0)): gradient[0],
-            Input("coefficient", 0, Slot("gradient", axis=1)): gradient[1],
-            Input("constant", 0, Slot("value")): reaction,
-        }
-        return [samples[slot] for slot in form.inputs]
+
+def pack(form, value, gradient, reaction):
+    samples = {
+        Input("coefficient", 0, Slot("value")): value,
+        Input("coefficient", 0, Slot("gradient", axis=0)): gradient[0],
+        Input("coefficient", 0, Slot("gradient", axis=1)): gradient[1],
+        Input("constant", 0, Slot("value")): reaction,
+    }
+    return [samples[slot] for slot in form.inputs]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=Path("build/compiler-example"))
+    parser.add_argument("--compiler", default="g++", help="C++ executable or launcher path")
+    parser.add_argument("--header-only", action="store_true", help="Do not invoke a C++ compiler")
+    args = parser.parse_args()
+
+    form = reaction_diffusion_form()
 
     # r = [alpha*u, du/dx, du/dy]; B(v) = [2, 3, 5].
     # Thus B(v).r = 2*2*3 + 3*4 - 5 = 19, then
     #                  2*4*5 - 3*2 + 5*3 = 49.
-    before = pack(3.0, (4.0, -1.0), 2.0)
-    after = pack(5.0, (-2.0, 3.0), 4.0)
+    before = pack(form, 3.0, (4.0, -1.0), 2.0)
+    after = pack(form, 5.0, (-2.0, 3.0), 4.0)
     expected = ((6.0, 4.0, -1.0), (20.0, -2.0, 3.0))
     contractions = (19.0, 49.0)
     output = args.output_dir.resolve()
