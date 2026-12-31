@@ -134,6 +134,10 @@ runtime alongside the original module API. The [dimension contract](dimensions-c
 defines the dispatch and ownership rules. The two planar cell families share
 `d.Dimensions(2)` and the shorthand `d`. See the [API reference](reference/python.md)
 and [#218](https://github.com/dealii/py-dealii/issues/218) for generated signatures.
+The [installed operation matrix](https://dealii.github.io/py-dealii/reference/python/dimensions/#availability-by-dimension)
+reports tested, unsupported and untested operations, including owner methods
+and differences between the planar cell families. The published verification
+page and API reference render the same installed records.
 
 **T** means tested within the stated scope. **U** means unavailable through
 the public Python path. **—** means untested in this record. An endpoint
@@ -178,13 +182,13 @@ above.
 
 | Pair and reference cell | Public manual cell assembly | Local adaptation | Kelly indicators | Solution transfer | VTU |
 | --- | --- | --- | --- | --- | --- |
-| `(1, 1)` interval | U | — | — | — | T · scalar Q1 |
-| `(1, 2)` interval | U | — | — | — | U |
-| `(1, 3)` interval | U | — | — | — | U |
+| `(1, 1)` interval | U | U | U | U | T · scalar Q1 |
+| `(1, 2)` interval | U | U | U | U | U |
+| `(1, 3)` interval | U | U | U | U | U |
 | `(2, 2)` quadrilateral | T · explicit cell tensors, local `dx` and exterior `ds` | T · marking and execution | T · scalar Q1/Q2 | T · Q1/Q2 | T · scalar and vector fields |
 | `(2, 2)` triangle | T · scalar local `dx`. — · local `ds` | T · [local refinement](triangle-amr.md). U · [coarsening #230](https://github.com/dealii/py-dealii/issues/230) | T · scalar P1/P2 | T · scalar P1/P2 across one local refinement | T · scalar P1/P2 |
-| `(2, 3)` quadrilateral | U | — | — | — | — |
-| `(3, 3)` hexahedron | T · explicit Q1 cell tensors and native constrained scatter. Constrained solve matches the independent [Step-4 reference](../tests/reference/README.md) | — | — | — | T · scalar Q1 |
+| `(2, 3)` quadrilateral | U | U | U | U | T · scalar Q1 on a tilted surface |
+| `(3, 3)` hexahedron | T · explicit Q1 cell tensors and native constrained scatter. Constrained solve matches the independent [Step-4 reference](../tests/reference/README.md) | U | U | U | T · scalar Q1 |
 
 ### Dimension verification
 
@@ -220,6 +224,9 @@ command set and tested head.
 # With the two checkout wheels installed, run the dimension regressions.
 python -m pytest -q tests/integration/test_mixed_dimensions.py \
   tests/integration/test_{dimensions_legacy,interval_runtime,triangular_runtime,surface_runtime,hexahedral_runtime}.py
+python -m pytest -q tests/documentation/test_manual_api.py \
+  tests/discretization/test_data_out.py tests/integration/test_hexahedral_manual.py
+python scripts/generate_api_reference.py --output build/api-reference
 
 # With only the compiler wheel installed, run the point-kernel regressions.
 python -m pytest -q tests/jit/test_{dimensions,triangles,exterior_facets}.py
@@ -234,6 +241,7 @@ python tests/integration/step6_acceptance.py --oracle "$reference_build/step6_re
 | [Intervals](../tests/integration/test_interval_runtime.py) | Intrinsic interval matrices, loads and lifted solutions agree with their analytic oracle. Both embeddings agree with the interval oracle in forward and reversed node order within `1e-12`. |
 | [Planar simplex and tensor cells](../tests/integration/test_triangular_runtime.py) | Lifted Poisson solutions agree within `1e-12`. The P2 nonlinear problem has squared integrated error below `1e-18`. [Face evaluation](../tests/discretization/test_face_values.py) recovers perimeter 6 and integrated flux 12 within `1e-12`. |
 | [Surface](../tests/integration/test_surface_runtime.py) | Tilted patch stiffness agrees with the intrinsic tensor oracle within `1e-13`. The unit-sphere Q1 L² error reached `0.003922` with rates `1.859`, `1.964` and `1.991` on both builds, within the `0.005` and `1.7` bounds. |
+| [Surface output](../tests/discretization/test_data_out.py) | Native VTU preserves the four ordered quadrilateral vertices of a tilted surface and the scalar Q1 values of `1 + x + y`. The coordinates and field agree exactly with independent XML readback, and the optional PyVista test compares cell types, connectivity, coordinates and values against the saved VTU. |
 | [Hexahedron](../tests/integration/test_hexahedral_runtime.py) | Single-cell Q1 stiffness and load within `1e-13` of tensor integrals. Q2 polynomial L² error below `1e-11`. The [native oracle](../tests/discretization/native_hexahedron.cc) checks unit volume, all six face areas and outward normals within `1e-12`. |
 | [Actions](../tests/integration/test_operator_action.py) and [nonlinear](../tests/integration/test_hyperelastic_solve.py) | Planar actions are checked against assembled products. See [triangle action verification](#triangle-action-verification) and [Hyperelastic evidence](#hyperelastic-evidence) for the numerical references and tolerances. |
 | [Local refinement on triangles](triangle-amr.md) | The native and Python comparisons cover 4, 7 and 16 cells. The Kelly tolerance is `2e-7` relative and `1e-12` absolute. |

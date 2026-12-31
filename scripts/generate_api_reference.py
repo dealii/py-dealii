@@ -16,6 +16,7 @@ from typing import get_overloads
 
 SCHEMA = 1
 DISTRIBUTIONS = {"runtime": ("py-dealii", "dealii"), "compiler": ("dealii-ufl", "dealii_ufl")}
+CAPABILITIES = Path(__file__).resolve().with_name("dimension_capabilities.json")
 REVISION = re.compile(r"[0-9a-f]{40}")
 # nanobind 2.13 represents an ordinary default as \\0, \\1, ... and an
 # explicitly supplied display value as \\=0, \\=1, ... (also used by stubgen).
@@ -166,7 +167,7 @@ def runtime_exports(module, native):
     return exports
 
 
-def context_members(context):
+def context_members(context, backend):
     def available(value):
         # Dimensions represents unavailable API as a callable error adapter.
         return getattr(value, "__qualname__", "") != "_unavailable.<locals>.call"
@@ -180,24 +181,110 @@ def context_members(context):
             continue
         names.add(name)
         if type(value).__name__ == "_OperationNamespace":
-            names.update(f"{name}.{member}" for member in dir(value)
-                         if not member.startswith("_") and callable(getattr(value, member))
-                         and available(getattr(value, member)))
+            for member in dir(value):
+                if member.startswith("_"):
+                    continue
+                operation = getattr(value, member)
+                if name == "GridGenerator" and not hasattr(backend.Triangulation, member):
+                    continue
+                if callable(operation) and available(operation):
+                    names.add(f"{name}.{member}")
     return sorted(names)
+
+
+def owner_operations(context, backend, available, owners):
+    operations = set()
+    for owner, members in owners.items():
+        if owner not in available:
+            continue
+        public = inspect.unwrap(getattr(context, owner))
+        for member, requirement in members.items():
+            # Some Python methods exist on every owner but delegate to a
+            # native operation registered on only some dimension pairs.
+            if requirement == "native" and not hasattr(getattr(backend, owner), member):
+                continue
+            if requirement and requirement != "native" and requirement not in available:
+                continue
+            if not hasattr(public, member):
+                raise ValueError(f"Unknown context member {owner}.{member}")
+            operations.add(f"{owner}.{member}")
+    return operations
+
+
+def dimension_capabilities(contexts, data):
+    columns = data["columns"]
+    known = {operation for context in contexts for operation in context["available"]}
+    statuses = {operation: {} for operation in known}
+    for context in contexts:
+        pair = [context["dim"], context["spacedim"]]
+        available = set(context["available"])
+        for column in columns:
+            if pair == column["pair"]:
+                for operation in known:
+                    statuses[operation][column["id"]] = "Untested" if operation in available else "Unsupported"
+
+    for evidence in data["evidence"]:
+        for operation in evidence["operations"]:
+            if operation not in statuses:
+                raise ValueError(f"No installed context operation {operation}")
+            for column_id in evidence.get("unsupported", []):
+                statuses[operation][column_id] = "Unsupported"
+            for column_id in evidence.get("tested", []):
+                if statuses[operation][column_id] == "Unsupported":
+                    raise ValueError(f"Tested operation {operation} is unavailable for {column_id}")
+                statuses[operation][column_id] = "Tested"
+
+    for variant, rule in data["variants"].items():
+        inherited = statuses[rule["operation"]]
+        statuses[variant] = {key: "Unsupported" for key in inherited}
+        for key in rule.get("untested", []) + rule.get("tested", []):
+            if inherited[key] == "Unsupported":
+                raise ValueError(f"Variant {variant} has an unavailable operation for {key}")
+            statuses[variant][key] = "Tested" if key in rule.get("tested", []) else "Untested"
+
+    # A missing specialization has no installed capability. Keep its column
+    # so the table retains the same meaning for partial wheel builds.
+    keys = [column["id"] for column in columns]
+    return {
+        "columns": [column["label"] for column in columns],
+        "operations": [
+            {"name": operation, "status": [by_column.get(key, "Unsupported") for key in keys]}
+            for operation, by_column in sorted(statuses.items())
+        ],
+    }
 
 
 def describe_runtime(module):
     native = import_module("dealii._native")
     names = runtime_exports(module, native)
     exports = [entry(f"dealii.{name}", getattr(module, name)) for name in sorted(names)]
+    data = json.loads(CAPABILITIES.read_text(encoding="utf-8"))
+    planar = module.Dimensions(2)
+    dimension_entry = next(symbol for symbol in exports if symbol["name"] == "dealii.Dimensions")
+    context_only = set(context_members(planar, native)) - names
+    dimension_entry["members"].extend(
+        entry(f"dealii.Dimensions.{name}", getattr(planar, name))
+        for name in sorted(context_only) if "." not in name
+    )
+    evaluators = ("FEValues", "FEFaceValues", "FESubfaceValues")
+    for symbol in exports:
+        name = symbol["name"].split(".")[-1]
+        if name in evaluators:
+            symbol["members"] = class_members(getattr(native, f"_{name}"), symbol["name"])
     contexts = []
     for dim in range(1, 4):
         for spacedim in range(dim, 4):
             context = module.Dimensions(dim, spacedim)
-            if native._for_dimensions(dim, spacedim) is not None:
-                contexts.append({"dim": dim, "spacedim": spacedim, "available": context_members(context)})
+            backend = native._for_dimensions(dim, spacedim)
+            if backend is not None:
+                available = set(context_members(context, backend))
+                available |= owner_operations(context, backend, available, data["owners"])
+                for name in evaluators:
+                    if name in available:
+                        available.update(member["name"] for member in class_members(getattr(backend, f"_{name}"), name))
+                contexts.append({"dim": dim, "spacedim": spacedim, "available": sorted(available)})
     return {"modules": [{"name": module.__name__, "doc": prose(module), "exports": exports}],
-            "contexts": contexts}
+            "contexts": contexts, "capabilities": dimension_capabilities(contexts, data)}
 
 
 def describe_compiler(module):

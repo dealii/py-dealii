@@ -75,6 +75,19 @@ def test_runtime_reference(tmp_path):
     dimensions = shown["dealii.Dimensions"]
     assert "spacedim" in inspect.signature(runtime.Dimensions).parameters
     assert "spacedim" in members(dimensions)
+    context_exports = members(dimensions)
+    expected_context_exports = {
+        "BoundForm", "CoefficientSnapshot", "InadmissibleStateError", "NewtonSolveError", "PreparedForm",
+        "apply_constraints", "assemble_nonlinear_system", "assemble_residual", "assemble_tangent",
+        "bind_form", "newton_solve", "prepare_constraints", "solve_nonlinear", "update_constraints",
+    }
+    assert expected_context_exports <= context_exports.keys()
+    for name in expected_context_exports:
+        value = getattr(runtime.Dimensions(2), name)
+        record = context_exports[name]
+        assert record["kind"] == ("class" if inspect.isclass(value) else "function")
+        if inspect.isfunction(value):
+            assert record["signatures"][0]["text"] == f"dealii.Dimensions.{name}{inspect.signature(value)}"
     default = next(context for context in artifact["contexts"] if (context["dim"], context["spacedim"]) == (2, 2))
     embedded = next(context for context in artifact["contexts"] if (context["dim"], context["spacedim"]) == (2, 3))
     assert {"FE_Q", "GridGenerator.hyper_cube"} <= set(default["available"])
@@ -93,6 +106,60 @@ def test_runtime_reference(tmp_path):
                     "import dealii, sys; assert 'dealii._native' not in sys.modules; "
                     "assert all(hasattr(dealii, name) for name in sys.argv[1:]); "
                     "assert 'dealii._native' in sys.modules", *sorted(lazy_native)], check=True)
+
+
+def test_dimension_capabilities_match_generator_invocation_and_member_scopes():
+    runtime = importlib.import_module("dealii")
+    artifact = api.describe_runtime(runtime)
+    available = {(row["dim"], row["spacedim"]): set(row["available"]) for row in artifact["contexts"]}
+    capability = artifact["capabilities"]
+    pairs = ((1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3))
+    assert set(available) == set(pairs)
+    operations = {row["name"]: dict(zip(capability["columns"], row["status"], strict=True))
+                  for row in capability["operations"]}
+    assert set().union(*available.values()) <= operations.keys()
+    for pair in pairs:
+        context = runtime.Dimensions(*pair)
+        zero = (0.,) * pair[1]
+        first_axis = (1.,) + zero[1:]
+        generators = {
+            "line_segment": ((zero, first_axis), {(1, 2), (1, 3)}),
+            "parallelogram": (((0., 0., 0.), (1., 0., 1.), (0., 1., 0.)), {(2, 3)}),
+            "hyper_sphere": ((), {(2, 3)}),
+        }
+        for name, (args, supported) in generators.items():
+            tria = context.Triangulation()
+            generate = getattr(context.GridGenerator, name)
+            operation = f"GridGenerator.{name}"
+            if pair in supported:
+                generate(tria, *args)
+                assert tria.n_active_cells() > 0
+                assert operation in available[pair]
+            else:
+                with pytest.raises(NotImplementedError, match=re.escape(str(pair))):
+                    generate(tria, *args)
+                assert operation not in available[pair]
+                assert tria.n_active_cells() == 0
+            for label, status in operations[operation].items():
+                if label.startswith(str(pair)):
+                    assert status == ("Tested" if pair in supported else "Unsupported")
+        assert context.FE_Q(1).n_dofs_per_cell() == 2 ** pair[0]
+
+    volume = "(3, 3) hexahedron"
+    surface = "(2, 3) quadrilateral"
+    quad, triangle = "(2, 2) quadrilateral", "(2, 2) triangle"
+    assert operations["Triangulation.active_cells"][volume] == "Tested"
+    assert operations["TriangulationCell.faces"][volume] == "Unsupported"
+    assert operations["Triangulation · local coarsening"][triangle] == "Unsupported"
+    assert operations["SystemAssembler.add"][volume] == "Tested"
+    assert operations["LocalAssembler.cell"][volume] == "Unsupported"
+    assert operations["LocalAssembler.face"][triangle] == "Untested"
+    assert operations["solve · linear system or equation"][surface] == "Tested"
+    assert operations["solve · nonlinear equation"][surface] == "Unsupported"
+    assert operations["VectorFunctionSpace"][quad] == "Tested"
+    assert operations["VectorFunctionSpace"][triangle] == "Unsupported"
+    assert operations["DataOut.write_vtu"][surface] == "Tested"
+    assert operations["DataOut · cell data"][surface] == "Unsupported"
 
 
 def test_runtime_reference_discovers_new_documented_method(monkeypatch):
