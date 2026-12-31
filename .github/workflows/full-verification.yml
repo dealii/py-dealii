@@ -1,0 +1,114 @@
+name: Full verification
+run-name: Full verification at ${{ github.sha }}
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full commit SHA of the candidate on the selected ref
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-verification-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: Verify the exact candidate
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate the requested candidate
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          echo "Candidate: $GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::The selected ref does not resolve to the requested commit."
+            exit 1
+          fi
+
+  compiler:
+    needs: candidate
+    uses: ./.github/workflows/compiler.yml
+
+  runtime:
+    needs: candidate
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/runtime.yml
+    with:
+      full_reference: true
+
+  notebook:
+    needs: candidate
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/notebook-check.yml
+
+  notebook_generation:
+    needs: candidate
+    uses: ./.github/workflows/notebook-generation.yml
+
+  dependencies:
+    needs: candidate
+    uses: ./.github/workflows/dependencies-check.yml
+
+  docs:
+    needs: candidate
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+      packages: read
+    uses: ./.github/workflows/docs.yml
+
+  evidence:
+    name: Require complete verification
+    if: always()
+    needs: [candidate, compiler, runtime, notebook, notebook_generation, dependencies, docs]
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Download runtime results from this attempt
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: full-runtime-${{ github.run_attempt }}
+          merge-multiple: true
+          path: runtime-verification/
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install evidence validation tooling
+        run: python3 -m pip install jsonschema==4.26.0
+      - name: Capture the completed suites and gate the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUITE_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          mkdir -p verification
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" \
+            > verification/run.json
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            > verification/jobs.json
+          python3 scripts/full_verification.py capture verification >> "$GITHUB_STEP_SUMMARY"
+      - name: Save complete verification evidence
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: full-verification-${{ github.run_attempt }}
+          path: verification/
+          if-no-files-found: error

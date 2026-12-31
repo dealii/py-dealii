@@ -205,3 +205,40 @@ Use the M2 norm criterion as a starting point. Repeat after changing the state a
 - Run the pure symbolic tests independently of the native build. Test `pip install .` separately in each package directory. Install the runtime with the matching compiler distribution available and execute both examples outside the source tree. Check diagnostics for a missing JIT compiler and a mismatched runtime.
 - For performance studies record hardware, compiler, flags, package versions, cell count, degree, quadrature and thread count. Separate first compilation, warm cache load, repeated assembly and repeated application. Compare with a direct deal.II reference at matching numerical accuracy. Report repeated timings and variability before setting any performance threshold.
 - Publish a support table distinguishing tested combinations, skipped configurations and future targets. Review dependency licensing, project licensing and distribution of native libraries before a first release.
+
+## Nightly and release verification
+
+Full verification runs at 03:17 UTC every night on upstream `main`. The
+same workflow can be dispatched for a release candidate or for investigation.
+It runs the standalone compiler, installed runtime, native/JIT checks,
+notebook conversion and execution, dependency and notebook image builds,
+and documentation preview. Image checks cover Linux amd64 and arm64. The
+offline runtime and the full adaptive Step-6 and Step-7 reference checks
+use the pinned Linux amd64 deal.II 9.8.0 environment. The Step-7 comparison
+reads the approved fixture directly from the candidate commit.
+
+For a manual release, dispatch the test-only workflow for the exact tag or
+branch that will be published, then pass the successful run ID to preflight.
+
+```bash
+candidate=$(git rev-parse --verify "${ref}^{commit}")
+gh workflow run full-verification.yml -R dealii/py-dealii --ref "$ref" -f expected_sha="$candidate"
+gh run list -R dealii/py-dealii -w full-verification.yml -c "$candidate"
+gh run watch -R dealii/py-dealii "$run_id" --exit-status
+python3 scripts/full_verification.py preflight "$candidate" "$run_id"
+```
+
+A missed scheduled run can be replaced by a manual dispatch at the same
+commit. For reruns, rerun all jobs so that the required outputs use the
+same attempt number. When a branch or tag moves, resolve it again and run
+the preflight for the new commit before publishing. Failed, skipped,
+cancelled, pending and partial runs do not satisfy preflight. If the
+evidence artifacts expired, run the suite again before releasing. This suite
+requires the installed native bridge (including 1D and 3D), C++ JIT, Gmsh,
+PyVista and CTest. Local runs can report unavailable capabilities as skips.
+
+The run summary links to the Actions jobs and their logs. Download
+`full-verification-<attempt>` for the job outcomes and normalized runtime
+evidence, and `full-runtime-<attempt>` for the runtime manifest, JUnit
+report, toolchain details and numerical traces. The workflow can upload
+test artifacts with read-only repository and package access.
