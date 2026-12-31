@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
-import { catalogPages } from '../catalog/pages.mjs'
+import { catalogPages, chapterPath } from '../catalog/pages.mjs'
 import { readCatalog } from '../catalog/validate.mjs'
 import { guideDownloadFile, guides } from './manual.mjs'
 import { notebookChapter, publicationRepository } from './notebook-site.mjs'
@@ -16,6 +16,7 @@ import { github, sitePath } from './site-base.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 const routes = new Map(guides.map((guide) => [guide.source, guide]))
+const publicManual = 'https://dealii.github.io/py-dealii/'
 const tutorialRoutes = new Set(guideCatalog(publicationRepository).map(({ route }) => route))
 const markdownParser = unified().use(remarkParse)
 
@@ -80,11 +81,28 @@ export function displayMath(text) {
 }
 
 function rewriteGuideLinks(tree, source, images) {
-  const currentGuide = routes.get(path.relative(repository, source))
-  if (!currentGuide) return
+  const currentGuide = source && routes.get(path.relative(repository, source))
+  let publishedChapters
   visit(tree, ['link', 'image', 'definition'], (node) => {
     const url = node.url
-    if (/^(?:[a-z][a-z+.-]*:|\/|#|\?)/i.test(url)) return
+    if (node.type !== 'image' && url.startsWith(publicManual)) {
+      const target = url.slice(publicManual.length)
+      const [pathname] = target.split(/[?#]/, 1)
+      const slug = pathname.replace(/\/$/, '')
+      if (guides.some((guide) => guide.slug === slug)) {
+        node.url = sitePath(target)
+        return
+      }
+      publishedChapters ??= new Set([
+        ...readCatalog(publicationRepository).entries
+          .filter(({ status }) => status === 'published').map(chapterPath),
+        ...guideCatalog(publicationRepository)
+          .filter(({ status }) => status === 'published').map(({ route }) => route),
+      ])
+      if (publishedChapters.has(slug)) node.url = sitePath(target)
+      return
+    }
+    if (!currentGuide || /^(?:[a-z][a-z+.-]*:|\/|#|\?)/i.test(url)) return
 
     const [relativeURL] = url.split(/[?#]/, 1)
     const target = path.resolve(path.dirname(source), decodeURIComponent(relativeURL))
@@ -121,7 +139,7 @@ function rewriteGuideLinks(tree, source, images) {
 
 export function linkFromGuide() {
   return (tree, file) => {
-    if (file.path) rewriteGuideLinks(tree, path.resolve(file.path))
+    rewriteGuideLinks(tree, file.path ? path.resolve(file.path) : undefined)
   }
 }
 
@@ -169,7 +187,8 @@ export function withGuides(local) {
         const cacheable = entry || page.collection || tutorialRoutes.has(slug)
         const rendered = renderCacheEnabled && cacheable
           ? await renderPagePart('markdown', slug, [
-            markdown, filePath, filename ? await guideLinkInputs(markdown, filename) : null,
+            markdown, filePath,
+            filename || markdown.includes(publicManual) ? await guideLinkInputs(markdown, filename) : null,
           ], render)
           : await render()
         context.store.set({

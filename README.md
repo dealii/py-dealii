@@ -30,7 +30,8 @@ The image build executes them with the catalog's short profile, saves verified
 inline results, and stages notebooks, Python sources and declared inputs under
 `downloads/<collection>/<slug>/`. This is the same bundle layout used for the
 manual downloads. Open a notebook from Start to see its saved results and
-original chapter link. The adaptive Step 6 notebook shows the disk solution,
+original chapter link. The [adaptive Step 6 chapter](https://dealii.github.io/py-dealii/tutorials/step-6/)
+shows the disk solution,
 Kelly indicators and the mesh changes. Run all cells to recreate its VTUs
 in `step6-output/`, then download them from Jupyter's file browser. The
 notebook starts with three solves. Set `cycles = 8` for the full sequence,

@@ -3,6 +3,26 @@
 #
 # [Original C++ tutorial · step-6](https://dealii.org/9.8.0/doxygen/deal.II/step_6.html) · [C++ source](https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6)
 #
+# Download the Python source and run it with the installed runtime and
+# compiler packages.
+#
+# ```sh
+# python step6.py --mode numpy --cycles 3 --solver cg
+# ```
+#
+# Expect three rows with 20, 38 and 71 active cells and 89, 183 and 325 DoFs.
+# The free residual norms are about `3.312e-7`, `2.219e-7` and `1.083e-7`.
+# The script numbers cycles from zero and the notebook numbers solves from one.
+# Both select NumPy and CG by default. The runtime's general `solve` default
+# is UMFPACK.
+# To create the figures and VTUs, restart the downloaded notebook and run all
+# cells in the [notebook image](https://dealii.github.io/py-dealii/start/notebooks/). The image includes PyVista
+# and is tested on native AMD64 and ARM64. The saved results on this page and
+# in the download come from the three-solve NumPy profile. Set `cycles = 8`
+# in the notebook or use `--cycles 8` with the script for the full sequence.
+#
+# ## Geometry and quadrature
+#
 # Solve $-\nabla\cdot(k\nabla u)=1$ on the unit disk with $u=0$ on boundary ID
 # 0. The disk generator starts with five quadrilaterals and attaches a
 # manifold that places new boundary vertices on the circle. We refine
@@ -11,7 +31,20 @@
 #
 # The coefficient $k$ is 20 for $x^2+y^2<0.25$ and 1 elsewhere. We test
 # this inequality at each physical quadrature point. A cell that crosses
-# the interface can contribute with both values of $k$.
+# the interface can contribute with both values of $k$. A material ID labels
+# a whole cell and a boundary ID labels a face. Neither can resolve a jump
+# inside a cell. The manifold controls where refinement places vertices.
+# `MappingQ1` maps each cell for integration using its four vertices, so an
+# outer edge between vertices remains straight even with a circular manifold.
+#
+# `QGauss(3)` fixes nine tensor-product points on each quadrilateral and
+# matches the C++ tutorial. Across the jump, the integrand is piecewise
+# smooth, so Gauss polynomial exactness does not guarantee exact integration.
+# Using the same rule and mapping isolates differences in assembly from
+# differences in quadrature. See the
+# [mesh and space API](https://dealii.github.io/py-dealii/reference/python/#triangulation-and-function-spaces),
+# [spherical boundary refinement](https://dealii.github.io/py-dealii/reference/python/#spherical-boundary-refinement)
+# and [quadrature API](https://dealii.github.io/py-dealii/reference/python/#quadrature-constraints-and-assembly).
 
 # %% id="setup"
 """Solve the adaptive step-6 diffusion problem with four assembly paths."""
@@ -59,6 +92,26 @@ def disk():
 # and load for each cell. Global UFL uses the same forms and also performs
 # the cell traversal and constrained scatter. The first three paths pass
 # their local tensors to `SystemAssembler`.
+#
+# A geometric cell from `tria.active_cells()` carries geometry and refinement
+# flags. Its counterpart from `space.active_cells()` carries the same cell
+# identity plus the space's DoF indices. Use the latter with `FEValues.reinit`.
+# Its `dof_indices[i]` maps the local basis index $i$ to the global vector.
+# Use the order supplied by deal.II for gathering, evaluating and scattering.
+# Several cells may share a global DoF.
+#
+# For Q2 on this mesh there are nine local basis functions. In the code below,
+# `phi[q, i]` has shape `(9, 9)` and `grad[q, i, d]` has shape `(9, 9, 2)`,
+# with $q$ the quadrature point, $i$ the local basis index and $d$ the physical
+# coordinate direction. `points[q, d]` has shape `(9, 2)` and `weights[q]`
+# has shape `(9,)`. Each weight already includes the mapping Jacobian factor.
+# Both the explicit loops over $q$, $i$ and $j$ and the NumPy contraction make a `(9, 9)`
+# local matrix with test rows and trial columns and a `(9,)` load vector.
+#
+# See the [cell evaluation API](https://dealii.github.io/py-dealii/reference/python/#cell-evaluation),
+# [local assembler](https://dealii.github.io/py-dealii/reference/python/#local-ufl-assembly),
+# [system assembly](https://dealii.github.io/py-dealii/reference/python/#quadrature-constraints-and-assembly)
+# and [UFL compiler reference](https://dealii.github.io/py-dealii/reference/ufl/).
 
 # %% id="assembly"
 def forms(space, *, advection=False):
@@ -139,23 +192,71 @@ def assemble_step6(mode, space, mapping, rule, *, advection=False, cache_dir=Non
     return builder.finalize()
 
 
+# %% [markdown] id="local-tensor-exercise"
+# ### Edit a local tensor
+#
+# Try this in a separate Python session alongside the downloaded `step6.py`.
+# Double the load contribution on the first cell only and scatter it with
+# the same constraint-aware builder. The diffusion matrix stays the same.
+# Multiplication creates a new load array, so it also works with an integrator
+# that reuses its buffers.
+#
+# ```python
+# import dealii as d
+# from step6 import cell_integrator, disk
+#
+# tria = disk()
+# space = d.FunctionSpace(tria, "Q", 2)
+# mapping = d.MappingQ1()
+# integrate = cell_integrator("loops", space, mapping, d.QGauss(3))
+# builder = d.SystemAssembler(space, [d.DirichletBC(space, 0.0, 0)], mapping=mapping)
+# for index, cell in enumerate(space.active_cells()):
+#     local_matrix, local_rhs = integrate(cell)
+#     if index == 0:
+#         local_rhs = 2.0 * local_rhs
+#     builder.add(cell, local_matrix, local_rhs)
+# edited = builder.finalize()
+# ```
+#
 # %% [markdown] id="constraints-explanation"
 # ## Assemble and inspect constraints explicitly
 #
 # At a hanging edge, some Q2 DoFs are interpolated from masters on the
 # adjacent coarse cell. A prescribed boundary row has no masters. Closing
 # the constraints resolves chains and substitutes prescribed master values
-# into offsets. If $u=Cy+g$, the free system is
-# $C^TACy=C^T(b-Ag)$, where $C$ extends the free values and $g$ holds the
-# offsets. Joint matrix and load scatter applies this lifting. Here the
-# prescribed data are zero, so $g=0$.
+# into offsets. In the reconstruction $u=Cy+g$, $C$ extends the free values
+# and $g$ holds the offsets. Joint matrix and load scatter applies the
+# lifting. Here the prescribed data are zero, so $g=0$.
+#
+# With nonzero data, the raw load $b$ generally differs from the lifted load
+# even on free rows. Run the
+# [explicit assembly example](https://github.com/dealii/py-dealii/blob/main/examples/step6/explicit_assembly.md)
+# for a locally refined square with boundary value 1. Its Python script
+# uses the same joint scatter as the disk. In particular, the free equations
+# follow
+#
+# $$
+# C^T A C y = C^T(b - A g).
+# $$
 #
 # The constrained sparsity pattern reserves the extra matrix entries for
-# couplings between masters. Both calls below build the same pattern. We
+# couplings between masters. The assembled matrix and RHS keep all
+# global DoFs, including the constrained slots on deal.II's diagonal
+# equations. Both calls below build the same pattern. We
 # send each NumPy tensor to a fresh explicit system and to a fresh
 # `SystemAssembler` on the same layout. The matrix solve returns
 # algebraic values, so we call `constraints.distribute` to reconstruct
 # the physical field. The system solve already does that reconstruction.
+#
+# In the recorded second solve, global DoF 85 obeys
+# $u_{85}=0.375u_0-0.125u_1+0.75u_6+0$. Substituting the three solved masters
+# gives `0.1302424002`. Global DoF 51 is a boundary row with offset zero and
+# no masters. Read these rows with `entries(i)` and `inhomogeneity(i)` after
+# closing. The values and DoF numbers belong to the recorded mesh and layout.
+#
+# See [affine constraints](https://dealii.github.io/py-dealii/reference/python/#affine-constraints),
+# [DoF sparsity patterns](https://dealii.github.io/py-dealii/reference/python/#dof-sparsity-patterns) and
+# [raw sparse solves](https://dealii.github.io/py-dealii/reference/python/#solving-a-raw-sparse-system).
 
 # %% id="constraint-assembly"
 def compare_constraint_paths(space, mapping, rule):
@@ -218,6 +319,37 @@ def compare_constraint_paths(space, mapping, rule):
     print(f"Free residual from either assembly: {explicit_residual:.6e}")
 
 
+# %% [markdown] id="lifting-exercise"
+# ### Check a nonzero boundary value
+#
+# Try this in a separate Python session alongside `step6.py`. The two
+# systems use identical local tensors. The joint scatter changes the free
+# right-hand side for boundary value 1. After `solve` reconstructs each
+# field, their coefficient vectors differ by 1 everywhere. A constant
+# shift has zero gradient and the Q2 space represents it exactly.
+#
+# ```python
+# import dealii as d
+# from step6 import cell_integrator, disk
+#
+# tria = disk()
+# space = d.FunctionSpace(tria, "Q", 2)
+# mapping = d.MappingQ1()
+# integrate = cell_integrator("numpy", space, mapping, d.QGauss(3))
+#
+# def solve_with_boundary(value):
+#     builder = d.SystemAssembler(space, [d.DirichletBC(space, value, 0)], mapping=mapping)
+#     for cell in space.active_cells():
+#         builder.add(cell, *integrate(cell))
+#     system = builder.finalize()
+#     field = d.Function(space)
+#     d.solve(system, field, backend="cg", rtol=1e-12)
+#     return system, field.snapshot()[1]
+#
+# zero_system, zero_values = solve_with_boundary(0.0)
+# unit_system, unit_values = solve_with_boundary(1.0)
+# ```
+#
 # %% [markdown] id="adaptation-explanation"
 # ## Solve, estimate and adapt
 #
@@ -227,6 +359,13 @@ def compare_constraint_paths(space, mapping, rule):
 # Gauss points on each face, default scaling, empty Neumann data and no
 # coefficient weighting.
 #
+# The jump detects changes in the normal derivative of the discrete field.
+# Use it to rank cells for refinement. Its magnitude is neither an exact
+# error nor a coefficient-weighted flux jump for this discontinuous material.
+# Hanging interfaces are handled by the native estimator. The estimate
+# returns `CellData` in active-cell order. Below, `eta[cell]` reads a
+# live indicator and `np.asarray(eta)` makes a detached copy.
+#
 # Fixed-number marking requests refinement for the highest 30% and
 # coarsening for the lowest 3% by cell count. Integer counts and ties at
 # the cutoffs affect the requests. Preparation can cancel coarsening
@@ -234,6 +373,23 @@ def compare_constraint_paths(space, mapping, rule):
 # mesh regularity. Execution changes the active grid and invalidates the
 # old cells, function spaces and indicator. Save their data before executing
 # and rebuild on the next pass. The final solve leaves its mesh intact.
+#
+# Fixed-fraction marking instead targets a fraction of the sum of the
+# supplied criteria. A few large values can reach that target with fewer
+# cells than fixed-number marking. To override a request, use a current
+# geometric cell. Clear its coarsening flag with `cell.clear_coarsen_flag()`
+# before calling `cell.set_refine_flag()`. Apply overrides after marking and
+# before preparation. The replay helper below uses the same flag methods.
+#
+# Marking alone preserves the DoF layout. After a mesh change, use new cell
+# handles, redistribute DoFs, and rebuild the field, constraints and system.
+# An old indicator or a stale DoF layout raises `ValueError` on access.
+# A saved `u.snapshot()[1]` is an independent vector whose indices still
+# describe the old layout. For return values, invalidation and exceptions,
+# see [cell marking](https://dealii.github.io/py-dealii/reference/python/#cell-data-and-mesh-marking),
+# [Kelly indicators](https://dealii.github.io/py-dealii/reference/python/#kelly-error-indicators),
+# [field snapshots](https://dealii.github.io/py-dealii/reference/python/#fields-and-mutation) and
+# [solver reports](https://dealii.github.io/py-dealii/reference/python/#solves-and-reports).
 
 # %% id="adaptive-driver"
 def read_plan(path):
@@ -403,6 +559,14 @@ if __name__ == "__main__" and not NOTEBOOK:
 # `to_pyvista()` gives us the native grid in memory. We check its topology
 # and fields, write the VTU, then read the file with PyVista and check it
 # independently before making any display surface.
+#
+# Look for `grid.point_data["solution"]` and `grid.cell_data["error"]` in the
+# readback. The latter is the Kelly indicator. Compare both against the
+# in-memory grid and the original field samples. The checks allow absolute
+# error up to `1e-7` for point coordinates. Field comparisons use relative
+# tolerance `1e-7`, with absolute tolerances `1e-8` for solution samples and
+# `1e-9` for the cell indicators.
+# See [function and cell output](https://dealii.github.io/py-dealii/reference/python/#function-output).
 
 # %% id="native-output"
 def check_q2_grid(grid, cell_count, pv):
@@ -511,6 +675,12 @@ if NOTEBOOK:
 # views use the CellIds, field values and geometry saved before the mesh
 # changed. The numbers below show what preparation changed and how many
 # parent cells actually split or reappeared after coarsening.
+#
+# In the recorded second solve, the 38 indicators give 11 refinement
+# requests and one coarsening request. Preparation removes the coarsening
+# request. Splitting 11 quadrilaterals into four children each adds 33
+# active cells, so the third solve uses 71. A single blue cell cannot
+# coarsen without its siblings.
 
 # %% id="plot-helpers"
 def show_png(plotter, alt, caption):
@@ -597,6 +767,11 @@ if NOTEBOOK:
 # The mesh overlay shows where deal.II added resolution. Points in the
 # left column carry Q2 solution samples, and cells in the right column
 # carry one Kelly value each.
+#
+# The renderer tessellates a copy of the surface so the nine Q2 samples,
+# including the central value, influence the displayed solution. It overlays
+# edges from the original grid. The VTU still contains one nine-node cell
+# per active quadrilateral.
 
 # %% id="solution-and-indicator"
 if NOTEBOOK:
@@ -626,6 +801,19 @@ if NOTEBOOK:
 # `step6-output` folder next to this notebook. Right-click a VTU and
 # choose **Download**. Each file contains the mesh, solution and indicator
 # for one solve.
+#
+# In ParaView, open a VTU and select **Apply**. Color by the point array
+# **solution** or the cell array **error**. In PyVista, the
+# preceding cell shows the corresponding `pv.read` and plotting calls.
+# Use the original grid for topology checks and the display surface for
+# coloring. The figures come from the cells that call `show_png`, with the
+# environment, source digest and notebook digest in the execution manifest.
+# From a checkout with the notebook runtime installed, reproduce the saved
+# profile with the project's notebook runner.
+#
+# ```sh
+# python scripts/generate_notebooks.py --step 6 --execute --output build/published
+# ```
 
 # %% id="downloads"
 if NOTEBOOK:
@@ -633,3 +821,41 @@ if NOTEBOOK:
         path = output_dir / f"step6-{cycle:02d}.vtu"
         assert path.stat().st_size > 0
         print(path)
+
+
+# %% [markdown] id="full-reference"
+# ## Eight-solve reference
+#
+# This recorded NumPy run used deal.II 9.8.0, Q2, `QGauss(3)` and seven mesh
+# changes. Each solve starts CG from zero with SSOR(1.2) and the target
+# $10^{-6}\lVert b\rVert_2$ for the assembled, lifted right-hand side.
+# The free residual is measured on the free rows after constraint
+# reconstruction. The Kelly norm is the Euclidean norm of the indicator
+# vector and can rise on a newly adapted mesh.
+#
+# | Solve | Active cells | DoFs | CG steps | Free residual | Kelly norm |
+# | ---: | ---: | ---: | ---: | ---: | ---: |
+# | 1 | 20 | 89 | 15 | 3.312e-7 | 1.081e-1 |
+# | 2 | 38 | 183 | 19 | 2.219e-7 | 9.492e-2 |
+# | 3 | 71 | 325 | 33 | 1.083e-7 | 5.305e-2 |
+# | 4 | 146 | 689 | 49 | 1.580e-7 | 3.830e-2 |
+# | 5 | 284 | 1373 | 63 | 1.176e-7 | 2.610e-2 |
+# | 6 | 599 | 2769 | 92 | 1.026e-7 | 2.719e-2 |
+# | 7 | 1241 | 5833 | 147 | 7.918e-8 | 1.762e-2 |
+# | 8 | 2507 | 11916 | 199 | 8.422e-8 | 1.179e-2 |
+#
+# The [independent C++ oracle](https://github.com/dealii/py-dealii/tree/main/tests/reference/step6)
+# and [acceptance test](https://github.com/dealii/py-dealii/blob/main/tests/integration/step6_acceptance.py)
+# compare all four assembly paths, with both free marking and replay of the
+# native flags. The test matches cells by CellId and DoFs by local order.
+# It scales the norm of the difference by `max(1, norm(reference))`, with
+# tolerances `1e-11` for assembly and `1e-9` for reconstructed solutions.
+# Per-cell Kelly values use relative tolerance `2e-7` and absolute tolerance
+# `1e-12`. Free residual differences must be at most `1e-5` times the
+# native CG target. The test also covers a nonsymmetric locally refined
+# square and rejects doubled quadrature weights.
+#
+# Symmetric cells can tie close to a marking cutoff. Exact ties may increase
+# the request count, and roundoff can change which near-tied cells are
+# requested. Replay isolates assembly and solver comparisons on a fixed
+# mesh sequence. See the [commands for a full comparison](https://github.com/dealii/py-dealii/blob/main/examples/step6/README.md).
