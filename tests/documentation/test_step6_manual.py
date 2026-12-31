@@ -1,6 +1,10 @@
 """Run the Step-6 manual exercises with the installed runtime."""
 
+import hashlib
+import json
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 
@@ -72,3 +76,33 @@ def test_published_step6_lesson_and_native_vtu(tmp_path, monkeypatch):
     )
     with pytest.raises(AssertionError):
         reference["check_q2_grid"](grid, 70, pv)
+
+
+def test_step6_publication_rejects_missing_inline_figure(tmp_path):
+    import nbformat
+
+    root = Path(__file__).resolve().parents[2]
+    command = [sys.executable, str(root / "scripts/generate_notebooks.py"),
+               "--step", "6", "--execute", "--output", str(tmp_path)]
+    subprocess.run(command, cwd=root, check=True)
+    subprocess.run([*command, "--check"], cwd=root, check=True)
+
+    bundle = tmp_path / "tutorial" / "step-6"
+    saved = bundle / "step6.ipynb"
+    notebook = nbformat.read(saved, as_version=4)
+    figure = next(cell for cell in notebook.cells if cell.id == "solution-and-indicator")
+    assert any("image/png" in output.get("data", {}) for output in figure.outputs)
+    figure.outputs = []
+    nbformat.write(notebook, saved)
+
+    # Keep the digest valid so the publication check reaches output validation.
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["notebook"]["sha256"] = hashlib.sha256(saved.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    before = saved.read_bytes(), manifest_path.read_bytes()
+
+    result = subprocess.run([*command, "--check"], cwd=root, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "cell solution-and-indicator: missing expected image output" in result.stderr, result.stderr
+    assert (saved.read_bytes(), manifest_path.read_bytes()) == before
