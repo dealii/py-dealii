@@ -30,6 +30,17 @@ jobs:
           git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
           python3 .github/pr_checks.py --revisions HEAD^1 HEAD < "$RUNNER_TEMP/files" >> "$GITHUB_OUTPUT"
 
+      - name: Verify the README workflow inventory
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- README.md .github/workflows \
+              .github/project_status.py .github/project-status-requirements.txt .github/test_project_status.py; then
+            python3 -m venv "$RUNNER_TEMP/project-status"
+            status_python="$RUNNER_TEMP/project-status/bin/python"
+            "$status_python" -m pip install -r .github/project-status-requirements.txt
+            "$status_python" .github/project_status.py --check
+            "$status_python" -m unittest discover -s .github -p test_project_status.py
+          fi
+
       - name: Verify changed tutorial inventory against the upstream pins
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- site/catalog/upstream.json site/catalog/catalog.json site/catalog/refresh.py; then
