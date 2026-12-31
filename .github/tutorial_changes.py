@@ -52,8 +52,11 @@ def git(*args):
 
 
 def guide_paths(guide):
-    return {guide["source"], *guide.get("downloads", ()),
-            *(item if isinstance(item, str) else item["path"] for item in guide["inputs"])}
+    paths = {guide["source"], *guide.get("downloads", ()),
+             *(item if isinstance(item, str) else item["path"] for item in guide["inputs"])}
+    if "legacy_source" in guide:
+        paths.add(guide["legacy_source"])
+    return paths
 
 
 def catalog_paths(entry):

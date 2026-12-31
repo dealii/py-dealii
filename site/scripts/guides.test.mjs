@@ -76,12 +76,14 @@ test('reports the manifest slug and path for a missing canonical source', async 
 test('routes guide links to the site and preserves source files and images', () => {
   const links = [
     { type: 'link', url: 'tutorials/poisson.md#verification-record' },
+    { type: 'link', url: 'tutorials/hyperelastic.md#initial-timing-protocol' },
     { type: 'link', url: '../README.md#start-jupyter-locally' },
     { type: 'link', url: '../notebooks/Poisson.ipynb' },
   ]
   linkFromGuide()({ type: 'root', children: links }, { path: fileURLToPath(new URL('../../docs/installation.md', import.meta.url)) })
   assert.deepEqual(links.map(({ url }) => url), [
     sitePath('tutorials/poisson/#verification-record'),
+    sitePath('tutorials/hyperelastic/#initial-timing-protocol'),
     sitePath('start/notebooks/'),
     github + '/blob/main/notebooks/Poisson.ipynb',
   ])
@@ -110,4 +112,24 @@ test('standalone guide registration rejects duplicate routes and unknown chapter
   write({ ...original, route: 'tutorials/step-1' })
   const numbered = { entries: [{ collection: 'tutorial', id: 'step-1', slug: 'step-1' }] }
   assert.throws(() => guidePages(numbered, guideCatalog(root)), /conflicts with a catalog page/)
+})
+
+
+test('a runnable guide can preserve a legacy tutorial route and its authored links', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'guides-legacy-route-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const file = path.join(root, 'site/scripts/tutorial-guides.json')
+  mkdirSync(path.dirname(file), { recursive: true })
+  const chapter = { collection: 'tutorial', id: 'step-44', slug: 'step-44', title: 'Hyperelasticity', status: 'planned' }
+  const catalog = { entries: [chapter] }
+  const original = tutorials.find(({ id }) => id === 'hyperelastic')
+  const write = (route) => writeFileSync(file, JSON.stringify({ schema_version: 1, entries: [{ ...original, route }] }))
+  write('tutorials/hyperelastic')
+  const [index, page] = guidePages(catalog, guideCatalog(root))
+  assert.ok(index.body.includes(sitePath('tutorials/hyperelastic/')))
+  assert.equal(page.slug, 'tutorials/hyperelastic')
+  assert.equal(page.entry.slug, 'hyperelastic')
+  assert.equal(page.legacySource, 'docs/tutorials/hyperelastic.md')
+  write('tutorials/step-44')
+  assert.throws(() => guidePages(catalog, guideCatalog(root)), /conflicts with a catalog page/)
 })

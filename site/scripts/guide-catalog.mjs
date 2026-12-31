@@ -22,10 +22,11 @@ export function guideCatalog(root = repository) {
   }
   const ids = new Set()
   const routes = new Set()
-  for (const { id, route, source, status, downloads, inputs } of catalog.entries) {
+  for (const { id, route, source, status, downloads, inputs, legacy_source } of catalog.entries) {
     if (ids.has(id) || routes.has(route)) throw new Error(`Duplicate guide ID or route: ${id} (${route})`)
     const files = [source, ...(downloads ?? []), ...inputs.flatMap((input) =>
       typeof input === 'string' ? [input] : [input.path, input.target])]
+    if (legacy_source) files.push(legacy_source)
     if (!files.every(safePath)) throw new Error(`Unsafe path in guide ${id}`)
     if (status !== 'static' && !source.startsWith(`examples/guides/${id}/`)) {
       throw new Error(`Guide ${id}: expected its source under examples/guides/${id}/`)
@@ -54,7 +55,7 @@ export function guidePages(numbered, guides) {
     const after = links.length ? `## Related chapters\n\n${links.map((link) => `- ${link}`).join('\n')}` : ''
     if (status === 'published') {
       const entry = { ...guide, collection: 'guide', slug: id, python: source, assets: [] }
-      pages.push({ slug: route, title, description, entry, after })
+      pages.push({ slug: route, title, description, entry, after, legacySource: guide.legacy_source })
     } else if (status === 'static') {
       pages.push({ slug: route, source, description, downloads: guide.downloads, after })
     }

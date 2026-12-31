@@ -103,6 +103,31 @@ test('the Poisson guide serves the executed notebook and displays its saved resu
   assert.ok(renderedImage.equals(savedImage), 'expected the exact saved field PNG')
 })
 
+test('the hyperelastic guide preserves its route, links and verified fields', () => {
+  const chapter = page('tutorials/hyperelastic/index.html')
+  const guides = page('guides/index.html')
+  const status = page('verification/results/index.html')
+  const route = `${base}tutorials/hyperelastic/`
+  assert.equal(textOf(pageTitle(chapter)), 'Compressible hyperelasticity in two dimensions')
+  assert.ok(guides.some((node) => attributes(node).href === route))
+  assert.ok(status.some((node) => attributes(node).href === `${route}#initial-timing-protocol`))
+  for (const id of ['build-and-run', 'potential-and-boundary-conditions', 'numerical-acceptance',
+    'initial-timing-protocol']) {
+    assert.ok(chapter.some((node) => attributes(node).id === id), id)
+  }
+  assert.ok(chapter.some((node) => attributes(node).href === `${base}downloads/guide/hyperelastic/stresses.ipynb`))
+  const accepted = chapter.find((node) => attributes(node)['data-notebook-cell'] === 'accepted-state')
+  assert.ok([...elements(accepted)].some((node) => node.tagName === 'caption'
+    && textOf(node).includes('All six fields')))
+  const figures = chapter.filter((node) => node.tagName === 'figure' && [...elements(node)]
+    .some((image) => image.tagName === 'img' && attributes(image).src?.includes('/guide/hyperelastic/')))
+  assert.equal(figures.length, 3)
+  for (const figure of figures) {
+    assert.ok([...elements(figure)].some((node) => node.tagName === 'img' && attributes(node).alt?.trim()))
+    assert.ok([...elements(figure)].some((node) => node.tagName === 'figcaption' && textOf(node).trim()))
+  }
+})
+
 test('Step 5 shows both experiments and the six measured cycles', () => {
   const chapter = page('tutorials/step-5/index.html')
   const cell = (id) => {

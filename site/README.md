@@ -184,7 +184,9 @@ Each input has `path` in the repository, `target` in the bundle and
 `attribution`. `related` takes existing numbered or Code Gallery IDs. Use
 `implemented` while a guide is available for local execution and the notebook
 image only, then use `published` to add it to the Pages Guides index. Existing
-Markdown guides use `static`. The same catalog preserves the Poisson, compiler and hyperelasticity URLs.
+Markdown guides use `static`. When a guide begins to execute, keep its existing
+route and use `legacy_source` to retain links from its previous Markdown source.
+The same catalog preserves the Poisson, compiler and hyperelasticity URLs.
 
 Run the following from the repository root with the pinned notebook conversion
 toolchain. Install `scripts/requirements-notebook-execution.txt` and the guide's

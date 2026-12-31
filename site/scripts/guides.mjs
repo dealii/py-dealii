@@ -7,7 +7,7 @@ import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
 import { catalogPages, chapterPath } from '../catalog/pages.mjs'
 import { readCatalog } from '../catalog/validate.mjs'
-import { guideDownloadFile, guides } from './manual.mjs'
+import { guideDownloadFile, guides, standaloneGuides } from './manual.mjs'
 import { notebookChapter, publicationRepository } from './notebook-site.mjs'
 import { sha256 } from './notebook-artifacts.mjs'
 import { renderCacheEnabled, renderPagePart } from './page-render-cache.mjs'
@@ -17,8 +17,12 @@ import { github, sitePath } from './site-base.mjs'
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 const routes = new Map(guides.map((guide) => [guide.source, guide]))
 const publicManual = 'https://dealii.github.io/py-dealii/'
+// Remark can run in a separate module instance from the content loader.
+const legacyRoutes = new Map(standaloneGuides.filter(({ legacySource }) => legacySource)
+  .map((guide) => [guide.legacySource, guide]))
 const tutorialRoutes = new Set(guideCatalog(publicationRepository).map(({ route }) => route))
 const markdownParser = unified().use(remarkParse)
+const linkedSource = ({ source, legacySource }) => source ?? legacySource
 
 function mapOutsideFences(lines, transform) {
   let fence
@@ -127,7 +131,7 @@ function rewriteGuideLinks(tree, source, images) {
       return
     }
 
-    const guide = routes.get(relativePath)
+    const guide = routes.get(relativePath) ?? legacyRoutes.get(relativePath)
     const encoded = relativePath.split(path.sep).map(encodeURIComponent).join('/')
     const repoRoute = statSync(target).isDirectory() ? 'tree' : 'blob'
     const top = guide?.section?.toLowerCase().replaceAll(' ', '-')
@@ -204,9 +208,11 @@ export function withGuides(local) {
         const standalone = guideCatalog(publicationRepository)
         const pages = [...catalogPages(catalog, standalone),
           ...guidePages(catalog, standalone).filter(({ source }) => !source)]
-        const previousSources = new Set([...previousCatalogPages.values()].map(({ source }) => source))
+        const previousSources = new Set([...previousCatalogPages.values()].map(linkedSource))
         const sources = new Set()
-        for (const { slug, source } of pages) {
+        for (const page of pages) {
+          const { slug } = page
+          const source = linkedSource(page)
           if (guideSlugs.has(slug) || (context.store.has(slug) && !previousCatalogPages.has(slug))) {
             throw new Error(`Catalog route "${slug}" conflicts with a manual page`)
           }
@@ -217,11 +223,13 @@ export function withGuides(local) {
             sources.add(source)
           }
         }
-        for (const { source } of previousCatalogPages.values()) {
+        for (const page of previousCatalogPages.values()) {
+          const source = linkedSource(page)
           if (source) routes.delete(source)
         }
         for (const page of pages) {
-          if (page.source) routes.set(page.source, page)
+          const source = linkedSource(page)
+          if (source) routes.set(source, page)
         }
         await Promise.all(pages.map(loadPage))
         const newCatalogPages = new Map(pages.map((page) => [page.slug, page]))
@@ -244,7 +252,7 @@ export function withGuides(local) {
         context.watcher.on('all', async (event, changed) => {
           if (!['add', 'change', 'unlink'].includes(event)) return
           if (changed !== catalogFile && changed !== pinsFile && !changed.startsWith(examples + path.sep)
-            && ![...previousCatalogPages.values()].some(({ source }) =>
+            && ![...previousCatalogPages.values()].map(linkedSource).some((source) =>
               source && changed === path.resolve(publicationRepository, source))) return
           try {
             await loadCatalog()

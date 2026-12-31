@@ -11,6 +11,9 @@ import numpy as np
 import ufl
 
 
+MU, LAMBDA = 1.7, 2.4
+
+
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
@@ -28,6 +31,20 @@ def accept(metrics):
         require(metrics[key] < limit, f"{key}={metrics[key]:.6g} >= {limit}")
 
 
+def finite_strain_fields(u):
+    """Return the intrinsic 2D fields used in the solve and in postprocessing."""
+    mesh = u.function_space.triangulation
+    F = ufl.Identity(2) + ufl.grad(u)
+    J = ufl.det(F)
+    mu, lam = d.Constant(mesh, MU), d.Constant(mesh, LAMBDA)
+    logJ = ufl.ln(J)
+    psi = mu/2*(ufl.inner(F, F)-2) - mu*logJ + lam/2*logJ**2
+    # Analytic first Piola stress, independent of automatic differentiation.
+    P = mu*F + (lam*logJ-mu)*ufl.inv(F).T
+    sigma = ufl.dot(P, F.T) / J
+    return dict(displacement=u, F=F, J=J, P=P, sigma=sigma, psi=psi)
+
+
 def problem(cells, degree):
     mesh = d.Triangulation()
     d.GridGenerator.subdivided_hyper_rectangle(
@@ -36,20 +53,17 @@ def problem(cells, degree):
     V = d.VectorFunctionSpace(mesh, "Q", degree)
     u = d.Function(V)
     v, du = ufl.TestFunction(V), ufl.TrialFunction(V)
-    F = ufl.Identity(2) + ufl.grad(u)
-    mu, lam = d.Constant(mesh, 1.7), d.Constant(mesh, 2.4)
-    logJ = ufl.ln(ufl.det(F))
-    Pi = (mu/2*(ufl.inner(F, F)-2) - mu*logJ + lam/2*logJ**2)*ufl.dx
+    fields = finite_strain_fields(u)
+    Pi = fields["psi"]*ufl.dx
     R = ufl.derivative(Pi, u, v)
     K = ufl.derivative(R, u, du)
-    # Analytic first Piola stress: independent of differentiation of Pi.
-    P = mu*F + (lam*logJ-mu)*ufl.inv(F).T
-    stress_R = ufl.inner(P, ufl.grad(v))*ufl.dx
+    stress_R = ufl.inner(fields["P"], ufl.grad(v))*ufl.dx
     bcs = [d.DirichletBC(V, (0., 0.), 0), d.DirichletBC(V, (.05, 0.), 1)]
     return u, Pi, R, K, stress_R, bcs
 
 
-def run(cells=16, degree=2, quadrature=6, cache_dir=None, compiler="c++"):
+def solve_and_verify(cells=16, degree=2, quadrature=6, cache_dir=None, compiler="c++"):
+    """Return the accepted displacement and the independent solver checks."""
     u, Pi, R, K, stress_R, bcs = problem(cells, degree)
     options = dict(quadrature=d.QGauss(quadrature), cache_dir=cache_dir, compiler=compiler)
     solver_options = dict(options, atol=1e-11, rtol=1e-10)
@@ -119,9 +133,15 @@ def run(cells=16, degree=2, quadrature=6, cache_dir=None, compiler="c++"):
     fd_error = abs((plus-minus)/(2*eps)-directional)
     require(fd_error < 2e-8, f"energy finite difference error {fd_error}")
     u.assign(solutions[-1])
-    return dict(cells_per_axis=cells, degree=degree, dofs=len(base),
-                quadrature=quadrature, refined_quadrature=quadrature+2,
-                finite_difference_error=fd_error, runs=results)
+    return u, dict(cells_per_axis=cells, degree=degree, dofs=len(base),
+                   quadrature=quadrature, refined_quadrature=quadrature+2,
+                   finite_difference_error=fd_error, runs=results)
+
+
+def run(cells=16, degree=2, quadrature=6, cache_dir=None, compiler="c++"):
+    """Return the numerical verification report for the command-line example."""
+    _, result = solve_and_verify(cells, degree, quadrature, cache_dir, compiler)
+    return result
 
 
 def main():

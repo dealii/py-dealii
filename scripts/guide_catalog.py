@@ -55,6 +55,8 @@ def runnable_guides(repository, chapters):
         if unknown := set(guide["related"]) - chapter_ids:
             raise ValueError(f"{entry_id}: unknown related chapter {min(unknown)}")
         paths = [source, *guide.get("downloads", [])]
+        if "legacy_source" in guide:
+            paths.append(guide["legacy_source"])
         if guide["status"] == "static":
             paths.extend(guide["inputs"])
         else:

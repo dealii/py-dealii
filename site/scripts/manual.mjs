@@ -4,7 +4,7 @@ import { readCatalog } from '../catalog/validate.mjs'
 import { guideCatalog, guidePages } from './guide-catalog.mjs'
 import { publicationRepository } from './notebook-site.mjs'
 
-const standalone = guidePages(readCatalog(publicationRepository), guideCatalog(publicationRepository))
+export const standaloneGuides = guidePages(readCatalog(publicationRepository), guideCatalog(publicationRepository))
 
 export const sections = [
   {
@@ -34,7 +34,7 @@ export const sections = [
   },
   {
     label: 'Guides',
-    guides: standalone,
+    guides: standaloneGuides,
   },
   {
     label: 'Python API',
