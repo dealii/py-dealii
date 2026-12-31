@@ -482,6 +482,7 @@ test('one committed percent script produces a checked chapter, downloads and the
   const guideFile = 'site/scripts/tutorial-guides.json'
   const guideRegistry = JSON.parse(readFileSync(path.join(project, guideFile)))
   guideRegistry.entries = guideRegistry.entries.filter(({ status }) => status === 'static')
+    .map((guide) => ({ ...guide, related: [] }))
   put(guideFile, JSON.stringify(guideRegistry))
   put('examples/step2/step2.py', '# %% [markdown]\n# # Existing sibling\n# %%\nprint(7)\n')
   const base = commit('Publish an existing sibling')

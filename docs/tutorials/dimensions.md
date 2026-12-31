@@ -8,6 +8,9 @@ shows which operations were verified for each cell family. See the
 
 ## Choose a dimension context
 
+In Step 4, the context selects a square or a cube. The embedded surface in
+this guide uses `dim=2` and `spacedim=3`.
+
 `d.Dimensions(dim, spacedim)` selects a deal.II specialization. When
 `spacedim` is omitted, it equals `dim`. The topological dimension `dim`
 sets the number of integration axes on a cell. Its boundary facets use
