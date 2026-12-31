@@ -2551,7 +2551,7 @@ both extents zero. Membership queries outside the shape raise `IndexError`.
 ## Plotting a triangulation
 
 ```text wrap
-d.Triangulation.plot(self, ax=None)
+d.Triangulation.plot(self, ax=None, *, mapping=None)
 ```
 
 `tria.plot()` creates and returns Matplotlib axes for a 2D triangle or
@@ -2560,6 +2560,19 @@ Pass `tria.plot(ax=axes[0])` to draw into existing axes, for example to
 compare meshes or overlay support points. At a coarse/fine interface the plot
 uses the subdivided edges. An existing plot keeps its geometry when the
 mesh is refined.
+
+On a planar quadrilateral mesh, pass a mapping to sample each active edge
+through the mapped reference cell. For example, draw the same coarse disk
+with a linear and a higher-order mapping on existing axes:
+
+```python
+tria.plot(ax=axes[0], mapping=d.MappingQ(1))
+tria.plot(ax=axes[1], mapping=d.MappingQ(4))
+```
+
+The samples include each edge's endpoints and use the same plotting
+resolution for both mappings. Use shared axes limits to compare the
+resulting boundary curves at the same physical scale.
 
 Select a Matplotlib backend in your session as usual. In a notebook with
 `%matplotlib inline`, use `tria.plot()` in a cell. To export an image, call

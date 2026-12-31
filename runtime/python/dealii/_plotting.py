@@ -6,6 +6,7 @@ from numbers import Integral, Real
 
 import numpy as np
 
+from .dimensions import _check_dimensions
 from .dof_tools import DoFTools
 
 
@@ -30,19 +31,24 @@ def _axes(ax, operation):
     return ax
 
 
-def _draw_mesh(tria, ax):
+def _draw_mesh(tria, ax, mapping=None):
     from matplotlib.collections import LineCollection
 
-    ax.add_collection(LineCollection(tria._handle._active_face_segments()))
+    if mapping is None:
+        segments = tria._handle._active_face_segments()
+    else:
+        segments = tria._handle._mapped_active_face_segments(mapping)
+    ax.add_collection(LineCollection(segments))
     ax.autoscale_view()
     ax.set_aspect("equal")
 
 
-def plot_triangulation(tria, ax):
+def plot_triangulation(tria, ax, *, mapping=None):
     operation = "Triangulation.plot"
     _check_mesh_dimensions(tria, operation)
+    _check_dimensions(operation, mapping, expected=(tria.dim, tria.spacedim))
     ax = _axes(ax, operation)
-    _draw_mesh(tria, ax)
+    _draw_mesh(tria, ax, mapping)
     return ax
 
 

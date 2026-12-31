@@ -1,5 +1,9 @@
 #include "triangulation_cells.h"
 
+#include <deal.II/base/geometry_info.h>
+
+#include <algorithm>
+
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -35,25 +39,65 @@ namespace py_dealii
         throw std::out_of_range(description);
       return static_cast<unsigned int>(index);
     }
+    template <class Visit>
+    void
+    for_each_active_face(const NativeTriangulation &tria, const Visit &visit)
+    {
+      if (tria.n_levels() == 0)
+        return;
+      std::unordered_set<int> drawn;
+      for (const auto &cell : tria.active_cell_iterators())
+        for (const auto f : cell->face_indices())
+          {
+            const auto face = cell->face(f);
+            // The fine cells supply the subfaces at a hanging interface.
+            if (!face->has_children() && drawn.insert(face->index()).second)
+              visit(cell, f, face);
+          }
+    }
   } // namespace
 
   std::vector<std::array<CellPoint, 2>>
   active_face_segments(const Mesh &owner)
   {
-    const auto &tria = owner.native();
     std::vector<std::array<CellPoint, 2>> segments;
+    for_each_active_face(owner.native(), [&](const auto &, unsigned int, const auto &face) {
+      segments.push_back({point_coordinates(face->vertex(0)), point_coordinates(face->vertex(1))});
+    });
+    return segments;
+  }
+
+  std::vector<std::vector<CellPoint>>
+  mapped_active_face_segments(const Mesh &owner, const dealii::Mapping<2> &mapping)
+  {
+    const auto &tria = owner.native();
     if (tria.n_levels() == 0)
-      return segments;
-    std::unordered_set<int> drawn;
-    for (const auto &cell : tria.active_cell_iterators())
-      for (const auto f : cell->face_indices())
+      return {};
+    if (owner.native_reference_cell().is_simplex())
+      throw std::invalid_argument("mapped mesh plotting requires quadrilateral cells");
+    owner.validate_mapping_compatibility(mapping);
+
+    // Keep the visual resolution the same across mapping degrees.
+    constexpr unsigned int subdivisions = 32;
+    using Reference = dealii::GeometryInfo<2>;
+    std::vector<std::vector<CellPoint>> segments;
+    for_each_active_face(tria, [&](const auto &cell, const unsigned int f, const auto &face) {
+      auto start = Reference::face_to_cell_vertices(f, 0);
+      auto end = Reference::face_to_cell_vertices(f, 1);
+      if (cell->vertex_index(start) != face->vertex_index(0))
+        std::swap(start, end);
+      const auto a = Reference::unit_cell_vertex(start);
+      const auto b = Reference::unit_cell_vertex(end);
+
+      auto &edge = segments.emplace_back();
+      edge.reserve(subdivisions + 1);
+      for (unsigned int i = 0; i <= subdivisions; ++i)
         {
-          const auto face = cell->face(f);
-          // The fine cells supply the subfaces at a hanging interface.
-          if (!face->has_children() && drawn.insert(face->index()).second)
-            segments.push_back({point_coordinates(face->vertex(0)),
-                                point_coordinates(face->vertex(1))});
+          const double t = static_cast<double>(i) / subdivisions;
+          const auto reference_point = a + t * (b - a);
+          edge.push_back(point_coordinates(mapping.transform_unit_to_real_cell(cell, reference_point)));
         }
+    });
     return segments;
   }
 

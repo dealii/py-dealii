@@ -15,6 +15,9 @@ namespace py_dealii
   std::vector<std::array<CellPoint, 2>>
   active_face_segments(const Mesh &owner);
 
+  std::vector<std::vector<CellPoint>>
+  mapped_active_face_segments(const Mesh &owner, const dealii::Mapping<2> &mapping);
+
   template <int dim>
   void
   check_triangulation_generation(const TriangulationHandle<dim, dim> &owner,
