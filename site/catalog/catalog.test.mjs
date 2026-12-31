@@ -138,6 +138,10 @@ test('build emits both browsable catalogs, valid reading links and existing guid
       .flatMap(({ attrs }) => attrs.filter(({ name }) => name === field).map(({ value }) => value))
   }
 
+  function textOf(node) {
+    return node.value ?? (node.childNodes ?? []).map(textOf).join('')
+  }
+
   const tutorials = page('tutorials')
   const gallery = page('code-gallery')
   const tutorialNodes = attributes(tutorials, 'li', 'id').filter((id) => /^reading-step-/.test(id))
@@ -169,9 +173,9 @@ test('build emits both browsable catalogs, valid reading links and existing guid
   assert.ok(step6Links.includes(upstream.source))
   const guides = attributes(page('guides'), 'a', 'href')
   const registry = guideCatalog()
-  for (const [id, cell, notebook] of [
-    ['step6-flux-jump', 'jump-results', 'flux_jump.ipynb'],
-    ['step6-solution-transfer', 'transfer-results', 'solution_transfer.ipynb'],
+  for (const [id, cell, notebook, output] of [
+    ['step6-flux-jump', 'jump-results', 'flux_jump.ipynb', 'Squared jump integral: 16'],
+    ['step6-solution-transfer', 'transfer-results', 'solution_transfer.ipynb', 'One mesh change: 20'],
   ]) {
     const extension = registry.find((guide) => guide.id === id)
     assert.equal(extension?.status, 'published')
@@ -180,9 +184,13 @@ test('build emits both browsable catalogs, valid reading links and existing guid
     const result = chapter.find(({ attrs }) => attrs.some(({ name, value }) =>
       name === 'data-notebook-cell' && value === cell))
     assert.ok(result, `rendered result cell for ${id}`)
-    const table = [...elements(result)].find(({ tagName }) => tagName === 'table')
-    assert.ok(table, `inline table for ${id}`)
-    assert.equal([...elements(table)].filter(({ tagName }) => tagName === 'tr').length, 3)
+    assert.ok([...elements(result)].some((node) =>
+      node.tagName === 'pre' && textOf(node).includes(output)), `inline result for ${id}`)
+    if (id === 'step6-solution-transfer') {
+      const plot = chapter.find(({ attrs }) => attrs.some(({ name, value }) =>
+        name === 'data-notebook-cell' && value === 'transfer-plot'))
+      assert.ok(plot && attributes([...elements(plot)], 'img', 'src').length, 'inline transfer plot')
+    }
     assert.ok(attributes(chapter, 'a', 'href').includes(sitePath(`downloads/guide/${id}/${notebook}`)))
   }
   for (const { route, status, related } of registry) {
