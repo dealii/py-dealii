@@ -129,39 +129,115 @@ The example checks equilibrium and finite-difference variations at quadrature po
 
 ## Dimension capabilities
 
-The [dimension context API](dimensions-contract.md) dispatches installed
-operations by topological and spatial dimension. The module shorthand and
-`Dimensions(2)` use the same `(2, 2)` registrations. `Dimensions(1)` and
-`Dimensions(3)` enable interval and hexahedral discretization and assembled
-linear solves, respectively. `Dimensions(1, 2)` and `Dimensions(1, 3)` enable
-assembled linear solves on straight embedded intervals. `Dimensions(2, 3)`
-enables an assembled surface path on quadrilateral patches and spheres. The two `(2, 2)` cell
-families share a context.
-UFL facet forms are deferred for all rows, and unsupported operations report
-their dimension pair.
+The [dimensions tutorial](tutorials/dimensions.md) exercises the installed
+runtime alongside the original module API. The [dimension contract](dimensions-contract.md)
+defines the dispatch and ownership rules. The two planar cell families share
+`d.Dimensions(2)` and the shorthand `d`. See the [API reference](reference/python.md)
+and [#218](https://github.com/dealii/py-dealii/issues/218) for generated signatures.
 
-| Pair and reference cell | Grid and DoF layout | Field spaces | Public FEValues and facets | Standalone UFL and JIT for H¹ cell forms |
-| --- | --- | --- | --- | --- |
-| `(1, 1)` interval | Interval generation, endpoint IDs, global refinement and DoF support points tested | Scalar Q1/Q2 and singleton vector tested | Endpoint constraints tested. Public FEValues and point-face evaluation unavailable | Scalar values and physical derivatives tested |
-| `(1, 2)` interval | Straight segment, endpoint IDs, refinement and two-coordinate support points tested | Scalar Q1/Q2 and default two-component Q1 tested | Arclength, tangential gradients and endpoint constraints tested. Public evaluators and normals deferred | Scalar values and ambient gradient slots tested |
-| `(1, 3)` interval | Straight segment, endpoint IDs, refinement and three-coordinate support points tested | Scalar Q1/Q2 and default three-component Q1 tested | Arclength, tangential gradients and endpoint constraints tested. Public evaluators and normals deferred | Scalar and singleton-vector values and ambient gradient slots tested |
-| `(2, 2)` quadrilateral | Tested through the module and context APIs | Scalar and one- or two-component Q1/Q2 tested | Adaptive step-6 and T5 planned | Tested |
-| `(2, 2)` triangle | Geometry and explicit DoF layouts tested | Scalar Lagrange P1/P2 tested through the UFL runtime | T5 planned | P1/P2 physical slots tested |
-| `(2, 3)` quadrilateral | Parallelogram and sphere generation, global refinement and three-coordinate DoF support points tested | Scalar Q1/Q2, default three-component and explicit two-component Q1 tested | Surface measure and tangential gradients tested through cell assembly. Public evaluators and normals deferred | Scalar values and ambient gradient slots tested for quadrilaterals and triangles |
-| `(3, 3)` hexahedron | Cube and tensor grids, global refinement, all-level geometry and DoF traversal, boundary markers and nodal support points tested | Scalar Q1/Q2 and three-component Q1 tested | Public cell FEValues, physical gradients and snapshots tested. Native face measures and normals tested | Tested through the installed runtime |
+**T** means tested within the stated scope. **U** means unavailable through
+the public Python path. **—** means untested in this record. An endpoint
+trace, a native geometry test and a public face evaluator provide different
+evidence. Here `dx` refers to cell integrals and `ds` to exterior facet
+integrals.
 
-| Pair and reference cell | Global cell assembly and constrained solve | FEValues and MatrixFree action | Nonlinear solve | Adaptive traversal, estimator, transfer and output |
-| --- | --- | --- | --- | --- |
-| `(1, 1)` interval | Scalar Q1/Q2 cell assembly and constrained solve tested, including inhomogeneous lifting. Singleton vector Q1 reaction–diffusion tested | Deferred | Deferred | Deferred |
-| `(1, 2)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Two-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
-| `(1, 3)` interval | Scalar Q1/Q2 diffusion and reaction–diffusion with endpoint lifting tested. Three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
-| `(2, 2)` quadrilateral | Tested through the module and context APIs | Tested for scalar and one- or two-component fields | Tested for the intrinsic 2D hyperelastic path | Adaptive step-6 planned |
-| `(2, 2)` triangle | Scalar P1/P2 cell assembly and constrained solve tested | FEValues supports scalar P1/P2 cell action. Native MatrixFree supports scalar P1/P2 cell action with simplex Gauss orders 1–4. See [triangle action verification](#triangle-action-verification). | Deferred | [Local refinement, face and subface traversal, hanging constraints, Kelly and P1/P2 transfer](triangle-amr.md). Coarsening deferred |
-| `(2, 3)` quadrilateral | Scalar cell assembly, constrained planar solve and closed-sphere reaction–diffusion convergence tested. Two- and three-component Q1 mass assembly tested | Deferred | Deferred | Deferred |
-| `(3, 3)` hexahedron | Scalar Q1 convergence and Q2 polynomial reproduction tested. Three-component Q1 mass assembly tested. Manual constrained Q1 assembly and solve match the independent [Step-4 reference](../tests/reference/README.md) | Cell FEValues available for manual integration. Operator actions deferred | Deferred | Global refinement and all-level traversal tested |
+| Pair and reference cell | Mesh | DoFs and scalar space | Vector space | Public FEValues | Boundary geometry and public face evaluation |
+| --- | --- | --- | --- | --- | --- |
+| `(1, 1)` interval | T · tensor grid and global refinement | T · Q1/Q2, support points | T · singleton Q1 | U | T · endpoint IDs and traces. U · face evaluation |
+| `(1, 2)` interval | T · inclined segment, reversal and global refinement | T · Q1/Q2, two-coordinate support points | T · two-component Q1 | U | T · endpoint IDs and traces. U · face evaluation |
+| `(1, 3)` interval | T · inclined segment, reversal and global refinement | T · Q1/Q2, three-coordinate support points | T · three-component Q1 | U | T · endpoint IDs and traces. U · face evaluation and unique cell normal |
+| `(2, 2)` quadrilateral | T · square, disk and active-cell traversal | T · Q1/Q2, support points and local indices | T · one- and two-component Q1/Q2 | T · scalar and vector cell values and gradients | T · edge normals and measures, hanging faces and subfaces |
+| `(2, 2)` triangle | T · simplex grid and active-cell traversal | T · P1/P2, local indices and field gathering | U · scalar elements only | T · scalar cell values and gradients | T · edge normals and measures, hanging faces and subfaces |
+| `(2, 3)` quadrilateral | T · tilted patch, sphere and global refinement | T · Q1/Q2, three-coordinate support points | T · two- and three-component Q1 | U · tangent gradients tested through assembly | T · boundary traces on a patch. U · face evaluation and UFL cell normals |
+| `(3, 3)` hexahedron | T · cube, tensor grid, global refinement and all-level geometry and DoF traversal | T · Q1/Q2, three-coordinate support points | T · three-component Q1 | T · cell FEValues, physical gradients and owned snapshots | T · boundary IDs and traces in Python, face measures and normals in C++. U · public face evaluation |
 
-D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
-T1–T7 refer to the [Triangulation and GridGenerator tracker](https://github.com/dealii/py-dealii/issues/48).
+The standalone UFL compiler and JIT consume physical point data. The
+[runtime tests](../tests/integration/test_mixed_dimensions.py) exercise dispatch
+and cache separation across all six pairs. The
+[compiler tests](../tests/jit/test_dimensions.py) check physical slot widths and
+scalar and batch results, including compiler-only surface triangles. The
+[exterior facet compiler tests](../tests/jit/test_exterior_facets.py) exercise
+scalar triangle `ds` groups with caller-supplied geometry. In serial `(2, 2)`,
+[global exterior assembly tests](../tests/integration/test_global_exterior_assembly.py)
+verify scalar quadrilateral and triangle forms with `ds`, including boundary IDs
+and Robin terms. The other dimension pairs reject global exterior assembly. The
+[local exterior tensor tests](../tests/integration/test_local_exterior_assembly.py)
+verify `LocalAssembler.face` on planar quadrilaterals, including grouped
+`dx` and `ds` forms. Public face evaluation and Dirichlet traces are reported
+above.
+
+| Pair and reference cell | UFL lowering and JIT for H¹ cell forms | Global cell assembly and constrained solve | FEValues action | MatrixFree action | Nonlinear solve |
+| --- | --- | --- | --- | --- | --- |
+| `(1, 1)` interval | T · scalar and singleton Q1 | T · Q1/Q2 scalar Poisson and endpoint lifting, singleton Q1 reaction–diffusion | U | U | U |
+| `(1, 2)` interval | T · scalar derivatives in two axes, ambient vector mass | T · Q1/Q2 scalar diffusion and reaction–diffusion with endpoint lifting | U | U | U |
+| `(1, 3)` interval | T · scalar derivatives in three axes, ambient vector mass | T · Q1/Q2 scalar diffusion and reaction–diffusion with endpoint lifting | U | U | U |
+| `(2, 2)` quadrilateral | T · scalar and vector Q1/Q2 | T · scalar Poisson, adaptive constrained assembly and singleton-vector lifting | T · scalar and vector Q1/Q2 | T · scalar and vector Q1/Q2 | T · vector hyperelasticity |
+| `(2, 2)` triangle | T · scalar P1/P2 | T · scalar P1/P2 Poisson with inhomogeneous lifting and hanging-node constraints | T · scalar P1/P2 cell action | T · scalar P1/P2, simplex Gauss orders 1–4 | T · scalar P2 reaction–diffusion |
+| `(2, 3)` quadrilateral | T · scalar tangent gradients in three axes, ambient vector mass | T · scalar planar lifting and sphere reaction–diffusion convergence | U | U | U |
+| `(3, 3)` hexahedron | T · scalar derivatives in three axes, ambient vector mass | T · scalar Q1 convergence and constrained Q2 reproduction | U | U | U |
+
+| Pair and reference cell | Public manual cell assembly | Local adaptation | Kelly indicators | Solution transfer | VTU |
+| --- | --- | --- | --- | --- | --- |
+| `(1, 1)` interval | U | — | — | — | T · scalar Q1 |
+| `(1, 2)` interval | U | — | — | — | U |
+| `(1, 3)` interval | U | — | — | — | U |
+| `(2, 2)` quadrilateral | T · explicit cell tensors, local `dx` and exterior `ds` | T · marking and execution | T · scalar Q1/Q2 | T · Q1/Q2 | T · scalar and vector fields |
+| `(2, 2)` triangle | T · scalar local `dx`. — · local `ds` | T · [local refinement](triangle-amr.md). U · [coarsening #230](https://github.com/dealii/py-dealii/issues/230) | T · scalar P1/P2 | T · scalar P1/P2 across one local refinement | T · scalar P1/P2 |
+| `(2, 3)` quadrilateral | U | — | — | — | — |
+| `(3, 3)` hexahedron | T · explicit Q1 cell tensors and native constrained scatter. Constrained solve matches the independent [Step-4 reference](../tests/reference/README.md) | — | — | — | T · scalar Q1 |
+
+### Dimension verification
+
+Use the [installed runtime CI job](https://github.com/dealii/py-dealii/actions/workflows/runtime.yml)
+for both tutorial snippets and the runtime regressions. The
+[compiler-only CI job](https://github.com/dealii/py-dealii/actions/workflows/compiler.yml)
+installs only the UFL compiler package.
+
+The initial D8 wheel measurements use the runtime and compiler sources at
+[revision `973fe87`](https://github.com/dealii/py-dealii/tree/973fe87e252f8bf27c78e594a92b8630a695a838).
+Both Linux x86-64 Release builds used GCC 12.3.0, CPython 3.11.6, CMake
+3.31.12, nanobind 2.13.0, UFL 2026.3.0 and NumPy 2.4.6. Both Python
+distributions report version `0.0.1.dev0`.
+
+| Linked deal.II | Native extension (bytes) | Runtime wheel (bytes) | Extension change since D5 (bytes) |
+| --- | ---: | ---: | ---: |
+| [9.8.0](https://github.com/dealii/dealii/tree/v9.8.0) | 9,445,888 | 3,800,103 | +8,036,944 |
+| 9.9.0-pre, `5d7a2dad39c1a3b6afcf1d02d95af1e15dc9d657` | 3,563,944 | 1,546,455 | +2,046,816 |
+
+These are installed extension and wheel sizes. The deltas span the binding
+changes since the [D5 measurement](https://github.com/dealii/py-dealii/pull/125),
+whose stable build also used a different toolchain. D8 changes the guide,
+matrix and tests.
+
+Each runtime passed 193 focused tests, nine selected VTU tests, the native
+hexahedral oracle and three step-6 CTest checks. The VTU selection left 23
+tests outside the local run, including the optional PyVista paths. The
+standalone compiler passed 24 selected tests in a compiler-only environment.
+The [D8 PR](https://github.com/dealii/py-dealii/pull/238) records the full
+command set and tested head.
+
+```bash
+# With the two checkout wheels installed, run the dimension regressions.
+python -m pytest -q tests/integration/test_mixed_dimensions.py \
+  tests/integration/test_{dimensions_legacy,interval_runtime,triangular_runtime,surface_runtime,hexahedral_runtime}.py
+
+# With only the compiler wheel installed, run the point-kernel regressions.
+python -m pytest -q tests/jit/test_{dimensions,triangles,exterior_facets}.py
+
+# Use the C++ step-6 oracle built from tests/reference.
+python tests/integration/step6_acceptance.py --oracle "$reference_build/step6_reference" --full
+```
+
+| Case | Numerical acceptance |
+| --- | --- |
+| [Mixed contexts](../tests/integration/test_mixed_dimensions.py) | Six distinct kernels for the same pointwise density. Affine nodal values and cell measures within `1e-12`, and the legacy square center value `3/32` within `1e-13`. |
+| [Intervals](../tests/integration/test_interval_runtime.py) | Intrinsic interval matrices, loads and lifted solutions agree with their analytic oracle. Both embeddings agree with the interval oracle in forward and reversed node order within `1e-12`. |
+| [Planar simplex and tensor cells](../tests/integration/test_triangular_runtime.py) | Lifted Poisson solutions agree within `1e-12`. The P2 nonlinear problem has squared integrated error below `1e-18`. [Face evaluation](../tests/discretization/test_face_values.py) recovers perimeter 6 and integrated flux 12 within `1e-12`. |
+| [Surface](../tests/integration/test_surface_runtime.py) | Tilted patch stiffness agrees with the intrinsic tensor oracle within `1e-13`. The unit-sphere Q1 L² error reached `0.003922` with rates `1.859`, `1.964` and `1.991` on both builds, within the `0.005` and `1.7` bounds. |
+| [Hexahedron](../tests/integration/test_hexahedral_runtime.py) | Single-cell Q1 stiffness and load within `1e-13` of tensor integrals. Q2 polynomial L² error below `1e-11`. The [native oracle](../tests/discretization/native_hexahedron.cc) checks unit volume, all six face areas and outward normals within `1e-12`. |
+| [Actions](../tests/integration/test_operator_action.py) and [nonlinear](../tests/integration/test_hyperelastic_solve.py) | Planar actions are checked against assembled products. See [triangle action verification](#triangle-action-verification) and [Hyperelastic evidence](#hyperelastic-evidence) for the numerical references and tolerances. |
+| [Local refinement on triangles](triangle-amr.md) | The native and Python comparisons cover 4, 7 and 16 cells. The Kelly tolerance is `2e-7` relative and `1e-12` absolute. |
+| [Legacy adaptive step-6](../tests/integration/step6_acceptance.py) | All four assembly paths match the eight-cycle C++ trace in free and replay modes on both builds. The final grid has 2,507 cells and 11,916 DoFs with 199 CG iterations. The largest scaled solution error is `2.544e-13` against a `1e-9` tolerance. The scaled assembly tolerance is `1e-11`. |
 
 ### Triangle action verification
 
@@ -185,3 +261,6 @@ For orders above four, deal.II's MatrixFree setup cannot infer a face rule
 from the cell quadrature, even for cell-only actions. The Python regression
 checks the diagnostic for both explicit and automatic order five and verifies
 the FEValues action at that order.
+
+D1–D8 refer to the [Dimensions tracker](https://github.com/dealii/py-dealii/issues/35).
+T1–T7 refer to the [Triangulation and GridGenerator tracker](https://github.com/dealii/py-dealii/issues/48).

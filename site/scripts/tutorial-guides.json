@@ -50,6 +50,17 @@
       "title": "Hyperelasticity",
       "status": "static",
       "related": []
+    },
+    {
+      "source": "docs/tutorials/dimensions.md",
+      "description": "Assemble and solve on an embedded surface alongside the planar module API.",
+      "inputs": [],
+      "landingLabel": "Dimensions guide",
+      "id": "dimensions",
+      "route": "tutorials/dimensions",
+      "title": "Solve on a surface and a plane in one Python session",
+      "status": "static",
+      "related": []
     }
   ]
 }

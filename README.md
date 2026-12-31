@@ -182,6 +182,8 @@ See the [Poisson tutorial](docs/tutorials/poisson.md) for wheel installation, mi
 
 The [hyperelastic tutorial](docs/tutorials/hyperelastic.md) starts from a stored energy, derives both variations with UFL, and solves equilibrium with prescribed displacements and free boundaries. For a bilinear form and a compatible increment, `d.apply(form, direction, bcs, method="matrix_free")` applies the operator with homogeneous constraints. Use `method="fe_values"` to compare with direct directional integration. Both paths support scalar and two-component Q1/Q2 fields on the current serial 2D meshes.
 
+The [dimensions tutorial](docs/tutorials/dimensions.md) solves on a tilted surface alongside the original planar API. See the [capability matrix](docs/development-status.md#dimension-capabilities) for verified operations by dimension pair and reference cell.
+
 See the [verification record](docs/development-status.md) for the tested configurations and reproduction steps.
 
 ## Planning documents
