@@ -149,7 +149,7 @@ integrals.
 | `(2, 2)` quadrilateral | T · square, disk and active-cell traversal | T · Q1/Q2, support points and local indices | T · one- and two-component Q1/Q2 | T · scalar and vector cell values and gradients | T · edge normals and measures, hanging faces and subfaces |
 | `(2, 2)` triangle | T · simplex grid and active-cell traversal | T · P1/P2, local indices and field gathering | U · scalar elements only | T · scalar cell values and gradients | T · edge normals and measures, hanging faces and subfaces |
 | `(2, 3)` quadrilateral | T · tilted patch, sphere and global refinement | T · Q1/Q2, three-coordinate support points | T · two- and three-component Q1 | U · tangent gradients tested through assembly | T · boundary traces on a patch. U · face evaluation and UFL cell normals |
-| `(3, 3)` hexahedron | T · cube, tensor grid and global refinement | T · Q1/Q2, three-coordinate support points | T · three-component Q1 | U · manual Python path tracked by [#220](https://github.com/dealii/py-dealii/issues/220) | T · boundary IDs and traces in Python, face measures and normals in C++. U · public face evaluation |
+| `(3, 3)` hexahedron | T · cube, tensor grid, global refinement and all-level geometry and DoF traversal | T · Q1/Q2, three-coordinate support points | T · three-component Q1 | T · cell FEValues, physical gradients and owned snapshots | T · boundary IDs and traces in Python, face measures and normals in C++. U · public face evaluation |
 
 The standalone UFL compiler and JIT consume physical point data. The
 [runtime tests](../tests/integration/test_mixed_dimensions.py) exercise dispatch
@@ -184,7 +184,7 @@ above.
 | `(2, 2)` quadrilateral | T · explicit cell tensors, local `dx` and exterior `ds` | T · marking and execution | T · scalar Q1/Q2 | T · Q1/Q2 | T · scalar and vector fields |
 | `(2, 2)` triangle | T · scalar local `dx`. — · local `ds` | T · [local refinement](triangle-amr.md). U · [coarsening #230](https://github.com/dealii/py-dealii/issues/230) | T · scalar P1/P2 | T · scalar P1/P2 across one local refinement | T · scalar P1/P2 |
 | `(2, 3)` quadrilateral | U | — | — | — | — |
-| `(3, 3)` hexahedron | U · [#220](https://github.com/dealii/py-dealii/issues/220) | — | — | — | T · scalar Q1 |
+| `(3, 3)` hexahedron | T · explicit Q1 cell tensors and native constrained scatter. Constrained solve matches the independent [Step-4 reference](../tests/reference/README.md) | — | — | — | T · scalar Q1 |
 
 ### Dimension verification
 
