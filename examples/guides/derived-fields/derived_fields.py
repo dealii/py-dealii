@@ -199,10 +199,10 @@ field_ax, flux_ax = fig.subplots(1, 2)
 samples = field_ax.scatter(x, y, c=q2.point_data["solution"], s=110, cmap="viridis")
 fig.colorbar(samples, ax=field_ax, label="Solution u")
 arrows = flux_ax.quiver(x, y, fx, fy, angles="xy", scale_units="xy", scale=30)
-flux_ax.quiverkey(arrows, 0.75, 0.9, 10, "10", labelpos="E")
+flux_ax.quiverkey(arrows, 0.35, 0.1, 10, "10", labelpos="E")
 for ax, title in ((field_ax, "Q2 solution samples"), (flux_ax, "Flux samples")):
     ax.set(title=title, xlabel="x", ylabel="y", aspect="equal",
-           xlim=(-0.7, 1.15), ylim=(-0.8, 1.15))
+           xlim=(-0.2, 1.15), ylim=(-0.35, 1.15))
 
 if in_notebook:
     with BytesIO() as png:
