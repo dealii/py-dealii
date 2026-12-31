@@ -1,12 +1,13 @@
 """Check which upstream Actions attempts are eligible for Pages."""
 
 from copy import deepcopy
+import json
 from unittest import TestCase
 
 from pages_publication import changed_workflow_evidence, trusted_event
 from verification_publication import (
     COVERAGE_RUNS, COVERAGE_WORKFLOW, GATE, REPOSITORY, RUNTIME, RUNS_BY_EVENT, WORKFLOW,
-    coverage_plan, plan, run_identity,
+    coverage_plan, instrumented_coverage, plan, run_identity,
 )
 
 
@@ -121,6 +122,51 @@ class VerificationPublicationTests(TestCase):
             {**run_identity(newer_historical), "has_evidence": False},
             {**run_identity(same_revision), "has_evidence": True},
         ])
+
+
+    def test_instrumented_coverage_retains_its_own_run_and_validates_each_language(self):
+        try:
+            import jsonschema  # noqa: F401
+        except ImportError:
+            self.skipTest("jsonschema is required to exercise coverage evidence")
+        source_run = run(2, path=COVERAGE_WORKFLOW, event="push", updated_at="2026-03-02T03:21:00Z")
+        identity = {**run_identity(source_run), "kind": "coverage"}
+        jobs = [
+            {"name": name, "id": index, "conclusion": "success",
+             "started_at": source_run["run_started_at"], "completed_at": source_run["updated_at"]}
+            for index, name in enumerate(("Python coverage", "C++ coverage"), 11)
+        ]
+
+        def fetch(_run_id, name, directory):
+            language = name.split("-")[1]
+            job_id = {"python": 11, "cpp": 12}[language]
+            new_revision = "f" * 40 if language == "cpp" else source_run["head_sha"]
+            code = {
+                "environment": "runtime", "language": {"python": "python", "cpp": "c++"}[language],
+                "tool": "coverage", "kind": "lines", "covered": 0, "total": 5,
+                "revision": new_revision,
+                "source": {"job_id": job_id,
+                           "url": f"https://github.com/{REPOSITORY}/actions/runs/2/job/{job_id}"},
+            }
+            record = {
+                "schema_version": 1,
+                "run": {"repository": REPOSITORY, "revision": new_revision, "id": 2, "attempt": 2,
+                        "timestamp": source_run["run_started_at"],
+                        "scope": {"kind": "partial", "selector": f"{language} code coverage (full)"}},
+                "environments": [{"id": "runtime", "toolchain": {"coverage": "test"}, "image_digest": None}],
+                "cases": [], "measurements": [],
+                "coverage": {"code": [code], "execution": {"executed": 0, "eligible": 0},
+                             "measurements": {"expected": 0, "received": 0, "matched": 0, "missing": []}},
+            }
+            directory.mkdir()
+            (directory / "evidence.json").write_text(json.dumps(record))
+
+        summary = instrumented_coverage(source_run, identity, jobs, fetch)
+        self.assertEqual(summary["workflow"]["id"], source_run["id"])
+        self.assertEqual(summary["workflow"]["revision"], source_run["head_sha"])
+        self.assertEqual(summary["measurements"][0]["rows"][0]["covered"], 0)
+        self.assertEqual(summary["measurements"][1]["rows"], [])
+        self.assertIsNone(instrumented_coverage(source_run, {**identity, "attempt": 1}, jobs, fetch))
 
 
 class VerificationObservationTests(TestCase):

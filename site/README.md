@@ -289,5 +289,8 @@ tutorial IDs to base-prefixed numerical verification URLs). Each entry has:
   null when the workflow did not produce usable case evidence.
 
 Include the latest full attempt even when it did not produce evidence, and
-retain a prior complete success when available. Coverage values come
-exclusively from the evidence record's language-specific measurements.
+retain a prior complete success when available. The optional `coverage`
+object contains a separate `workflow` and language-specific `measurements`
+with their job outcomes and validated coverage rows. Its run and source SHA
+can differ from the latest full verification. Coverage values come
+exclusively from instrumented evidence.

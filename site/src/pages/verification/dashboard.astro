@@ -2,10 +2,11 @@
 import { readFileSync } from 'node:fs'
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
 import VerificationRunSummary from '../../components/VerificationRunSummary.astro'
+import VerificationCoverage from '../../components/VerificationCoverage.astro'
 import { selectDashboardRuns } from '../../../scripts/verification-dashboard.mjs'
 
 const inputPath = process.env.PY_DEALII_VERIFICATION_DASHBOARD_INPUT
-const { entries, documentedRevision, details } = inputPath
+const { entries, documentedRevision, details, coverage } = inputPath
   ? JSON.parse(readFileSync(inputPath, 'utf8'))
   : { entries: [] }
 const { latestFull, lastCompleteSuccess, latestPartial, historicalComparison } = selectDashboardRuns(entries)
@@ -26,4 +27,5 @@ const entriesToShow = [
       <p>{unavailable}</p>
     </section>
   ))}
+  <VerificationCoverage {coverage} />
 </StarlightPage>
