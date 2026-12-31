@@ -386,6 +386,9 @@ def publish(args):
             base = comparison["base"]
             delta = comparison["overall_delta_pp"]
             print(f"\nBase lines replaced or removed · {base['covered']} of {base['total']} covered.")
+            if current["total"] and base["total"]:
+                change = 100 * (current["covered"] / current["total"] - base["covered"] / base["total"])
+                print(f"\nChanged-line coverage difference · {change:+.2f} percentage points.")
             if args.workload == "full":
                 print(f"\nOverall change · {delta:+.2f} percentage points.")
             else:
