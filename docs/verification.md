@@ -279,7 +279,8 @@ measured once. Test commands can still include JIT or other setup internal to
 the test process.
 
 When a pull request supplies an advisory selection plan,
-`focused-runtime.json` records the selectors, trial outcome, execution
-duration and full-suite exit code. A skipped trial retains its reason and has
+`focused-runtime.json` records the selectors, trial outcome, wall time
+for the entire focused invocation and full-suite exit code. This invocation
+can include native setup or a build if reusable outputs are absent. A skipped trial retains its reason and has
 no duration. Compare the focused duration with the full job's recorded phases
 on the same attempt. The focused result remains advisory.

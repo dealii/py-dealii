@@ -208,6 +208,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Save runtime phase timings
+        continue-on-error: true
         if: always() && !inputs.full_reference && env.VERIFICATION_OUTPUT != ''
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
