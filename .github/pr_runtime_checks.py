@@ -171,18 +171,63 @@ def run_trial(plan, report, *, timeout=360):
     return executed
 
 
+def measure_trial(plan, report, *, timing=None, full_status=None):
+    record = {
+        "phase": "advisory",
+        "name": "focused-runtime",
+        "mode": plan["mode"],
+        "reason": plan["reason"],
+        "selectors": plan["selectors"],
+        "full_exit_code": full_status,
+        "duration_seconds": None,
+        "executed_cases": None,
+        "outcome": "skipped",
+    }
+    try:
+        if plan["mode"] != "focused":
+            print(f"Trial not run. {plan['reason']}")
+            return
+
+        record["outcome"] = "unavailable"
+        try:
+            fingerprint = reuse_key()
+        except (OSError, subprocess.SubprocessError):
+            record["reason"] = "Could not fingerprint the installed wheels."
+            raise
+
+        print(f"Trial wheel fingerprint: {fingerprint}", flush=True)
+        started = monotonic()
+        record["outcome"] = "failed"
+        try:
+            record["executed_cases"] = run_trial(plan, report)
+        except subprocess.TimeoutExpired:
+            record["outcome"] = "timed_out"
+            raise
+        finally:
+            record["duration_seconds"] = monotonic() - started
+        record["outcome"] = "passed"
+        print(f"Focused trial passed {record['executed_cases']} pytest case(s) in "
+              f"{record['duration_seconds']:.1f} s using the installed wheels.")
+    finally:
+        if timing:
+            from scripts.runtime_timing import identity
+
+            try:
+                timing.write_text(json.dumps({**identity(), **record}, sort_keys=True) + "\n")
+            except OSError as error:
+                print(f"::warning::Could not record focused runtime timing: {error}", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--timing", type=Path)
+    parser.add_argument("--full-status", type=int)
     args = parser.parse_args()
+    if args.timing:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     plan = json.loads(os.environ["AFFECTED_RUNTIME_PLAN"])
-    if plan["mode"] != "focused":
-        print(f"Trial not run. {plan['reason']}")
-        return
-    print(f"Trial wheel fingerprint: {reuse_key()}", flush=True)
-    started = monotonic()
-    cases = run_trial(plan, args.report)
-    print(f"Focused trial passed {cases} pytest case(s) in {monotonic() - started:.1f} s using the installed wheels.")
+    measure_trial(plan, args.report, timing=args.timing, full_status=args.full_status)
 
 
 if __name__ == "__main__":

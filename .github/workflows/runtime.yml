@@ -17,6 +17,7 @@ on:
     paths:
       - scripts/generate_api_reference.py
       - scripts/dimension_capabilities.json
+      - scripts/runtime_timing.py
       - .github/workflows/runtime.yml
       - .github/dependencies/pull-image.sh
       - docker/Dockerfile
@@ -79,6 +80,7 @@ jobs:
           fi
           docker run --rm -i --pull never --network none --entrypoint bash \
             -e AFFECTED_RUNTIME_PLAN -e CANDIDATE_TREE -e BASE_IMAGE -e FULL_REFERENCE \
+            -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_JOB \
             "${full_mount[@]}" -v "$output:/verification" \
             -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
@@ -96,14 +98,18 @@ jobs:
           export SKBUILD_BUILD_DIR="$workspace/build/wheel" CMAKE_ARGS="-DBUILD_TESTING=OFF"
           export UV_OFFLINE=1
 
-          time uv pip check
-          time uv build --wheel --no-build-isolation --out-dir wheels ./compiler
-          time uv build --wheel --no-build-isolation --out-dir wheels ./runtime
-          time uv pip install --strict wheels/*.whl
+          timed() {
+            python /source/scripts/runtime_timing.py /verification/runtime-timing.jsonl "$@"
+          }
+
+          timed setup dependency-check uv pip check
+          timed build compiler-wheel uv build --wheel --no-build-isolation --out-dir wheels ./compiler
+          timed build runtime-wheel uv build --wheel --no-build-isolation --out-dir wheels ./runtime
+          timed setup install-wheels uv pip install --strict wheels/*.whl
 
           pytest_report=()
           if [[ "$FULL_REFERENCE" == true ]]; then
-            uv pip install --strict --no-deps /full-runtime-wheels/*.whl
+            timed setup install-pandas uv pip install --strict --no-deps /full-runtime-wheels/*.whl
             python -c "import pandas; print('pandas', pandas.__version__)"
             pytest_report=(--junitxml=/verification/runtime-pytest.xml)
             printf '%s\n' "$BASE_IMAGE" > /verification/dependency-image.txt
@@ -121,49 +127,49 @@ jobs:
             export PY_DEALII_REQUIRE_PYVISTA=1 PY_DEALII_REQUIRE_GMSH=1
             targets=(tests examples/hyperelastic/test_acceptance.py)
             if [[ "$FULL_REFERENCE" == true ]]; then
-              python scripts/full_pytest_inventory.py /verification/runtime-inventory.json "${targets[@]}"
+              timed setup pytest-inventory python scripts/full_pytest_inventory.py /verification/runtime-inventory.json "${targets[@]}"
             fi
-            python -m pytest -q "${pytest_report[@]}" "${targets[@]}"
+            timed execution full-pytest python -m pytest -q "${pytest_report[@]}" "${targets[@]}"
 
-            python examples/hyperelastic/hyperelastic.py --cells 4 --degree 2 \
+            timed execution hyperelastic python examples/hyperelastic/hyperelastic.py --cells 4 --degree 2 \
               --cache-dir build/hyperelastic-cache
-            python examples/compiler/reaction_diffusion.py --output-dir build/compiler-example
-            cmake -S examples/compiler -B build/compiler-consumer -G Ninja \
+            timed execution compiler-example python examples/compiler/reaction_diffusion.py --output-dir build/compiler-example
+            timed build "compiler-consumer-configure" cmake -S examples/compiler -B build/compiler-consumer -G Ninja \
               -DCMAKE_BUILD_TYPE=Release -DUSE_VECTORIZED_ARRAY=ON \
               -DGENERATED_DIR="$PWD/build/compiler-example"
-            cmake --build build/compiler-consumer
-            ctest --test-dir build/compiler-consumer --output-on-failure --no-tests=error
-            cmake -S tests/jit/native -B build/conditional-consumer -G Ninja \
+            timed build "compiler-consumer-compile" cmake --build build/compiler-consumer
+            timed execution "compiler-consumer-ctest" ctest --test-dir build/compiler-consumer --output-on-failure --no-tests=error
+            timed build "conditional-consumer-configure" cmake -S tests/jit/native -B build/conditional-consumer -G Ninja \
               -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python"
-            cmake --build build/conditional-consumer
-            ctest --test-dir build/conditional-consumer --output-on-failure --no-tests=error
+            timed build "conditional-consumer-compile" cmake --build build/conditional-consumer
+            timed execution "conditional-consumer-ctest" ctest --test-dir build/conditional-consumer --output-on-failure --no-tests=error
 
-            cmake -S runtime -B build/runtime -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            timed build "runtime-configure" cmake -S runtime -B build/runtime -G Ninja -DCMAKE_BUILD_TYPE=Release \
               -DPython_EXECUTABLE="$VIRTUAL_ENV/bin/python" \
               -Dnanobind_DIR="$(python -m nanobind --cmake_dir)" -DBUILD_TESTING=ON
-            cmake --build build/runtime
-            ctest --test-dir build/runtime --output-on-failure --no-tests=error
+            timed build "runtime-compile" cmake --build build/runtime
+            timed execution "runtime-ctest" ctest --test-dir build/runtime --output-on-failure --no-tests=error
 
             for suite in assembly linear action; do
-              cmake -S "tests/$suite" -B "build/$suite" -G Ninja -DCMAKE_BUILD_TYPE=Release
-              cmake --build "build/$suite"
-              ctest --test-dir "build/$suite" --output-on-failure --no-tests=error
+              timed build "$suite-configure" cmake -S "tests/$suite" -B "build/$suite" -G Ninja -DCMAKE_BUILD_TYPE=Release
+              timed build "$suite-compile" cmake --build "build/$suite"
+              timed execution "$suite-ctest" ctest --test-dir "build/$suite" --output-on-failure --no-tests=error
             done
 
             if [[ -d tests/reference ]]; then
-              cmake -S tests/reference -B build/reference -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              timed build "reference-configure" cmake -S tests/reference -B build/reference -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DPY_DEALII_REFERENCE_RUNTIME_TESTS=ON \
                 -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python"
-              cmake --build build/reference
-              ctest --test-dir build/reference --output-on-failure --no-tests=error
+              timed build "reference-compile" cmake --build build/reference
+              timed execution "reference-ctest" ctest --test-dir build/reference --output-on-failure --no-tests=error
             fi
             if [[ "$FULL_REFERENCE" == true ]]; then
-              python tests/integration/step6_acceptance.py \
+              timed execution step6-full-reference python tests/integration/step6_acceptance.py \
                 --oracle build/reference/step6_reference --full --output-dir /verification/step6
               rm -rf /verification/step6/kernels
-              python tests/reference/step7/python_reference.py --full --json /verification/step7.json
-              python tests/reference/step7/compare.py --full /verification/step7.json
-              python examples/poisson/poisson.py --cells 8 16 32 --quadrature 4 --json /verification/poisson.json
+              timed execution step7-full-study python tests/reference/step7/python_reference.py --full --json /verification/step7.json
+              timed execution step7-approved-reference python tests/reference/step7/compare.py --full /verification/step7.json
+              timed execution poisson-reference python examples/poisson/poisson.py --cells 8 16 32 --quadrature 4 --json /verification/poisson.json
             fi
 
             if [[ -f runtime/cpp/discretization/binding_probe.cc ]]; then
@@ -173,11 +179,11 @@ jobs:
                 else
                   binding_dir=$(python -m nanobind --cmake_dir)
                 fi
-                cmake -S runtime/cpp/discretization -B "build/probe-$binding" -G Ninja \
+                timed build "probe-$binding-configure" cmake -S runtime/cpp/discretization -B "build/probe-$binding" -G Ninja \
                   -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$VIRTUAL_ENV/bin/python" \
                   "-D${binding}_DIR=$binding_dir" -DPY_DEALII_BINDING="$binding"
-                cmake --build "build/probe-$binding"
-                ctest --test-dir "build/probe-$binding" --output-on-failure --no-tests=error
+                timed build "probe-$binding-compile" cmake --build "build/probe-$binding"
+                timed execution "probe-$binding-ctest" ctest --test-dir "build/probe-$binding" --output-on-failure --no-tests=error
               done
             fi
           )
@@ -186,7 +192,8 @@ jobs:
           if [[ -n "${AFFECTED_RUNTIME_PLAN:-}" ]]; then
             echo "Full runtime checks exited with status $full_status. Evaluating the advisory plan."
             if ! PY_DEALII_REQUIRE_PYVISTA=1 PY_DEALII_REQUIRE_GMSH=1 \
-              python /source/.github/pr_runtime_checks.py --report build/affected-runtime.xml; then
+              python /source/.github/pr_runtime_checks.py --report build/affected-runtime.xml \
+                --timing /verification/focused-runtime.json --full-status "$full_status"; then
               echo "::warning::The focused runtime trial failed. The full runtime result still applies."
             fi
           fi
@@ -198,4 +205,14 @@ jobs:
         with:
           name: full-runtime-${{ github.run_attempt }}
           path: ${{ env.VERIFICATION_OUTPUT }}
+          if-no-files-found: warn
+
+      - name: Save runtime phase timings
+        if: always() && !inputs.full_reference && env.VERIFICATION_OUTPUT != ''
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: runtime-timing-${{ github.run_attempt }}
+          path: |
+            ${{ env.VERIFICATION_OUTPUT }}/runtime-timing.jsonl
+            ${{ env.VERIFICATION_OUTPUT }}/focused-runtime.json
           if-no-files-found: warn

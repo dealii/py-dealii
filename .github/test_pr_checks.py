@@ -1,6 +1,7 @@
 """Exercise the advisory PR plan and retained suite requirements offline."""
 
 import ast
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import re
@@ -13,6 +14,8 @@ from unittest.mock import patch
 
 from pr_checks import SUITES, selection, selection_summary
 from pr_runtime_checks import FEATURES, LESSONS, NATIVE_TEST, PYTEST_FILE, command, run_trial, runtime_plan
+import pr_runtime_checks as trial
+from scripts import runtime_timing
 import test_tutorial_ci
 
 
@@ -211,3 +214,69 @@ class TrialTest(unittest.TestCase):
             test_tutorial_ci.RequiredChecksTest.run_gate("pr.yml", {name: job for name, job in statuses.items()
                                                     if name != "runtime"}), 0,
         )
+
+
+class RuntimeTimingTest(unittest.TestCase):
+    def setUp(self):
+        resources = ExitStack()
+        self.addCleanup(resources.close)
+        self.temp = resources.enter_context(tempfile.TemporaryDirectory())
+        self.root = Path(self.temp)
+        resources.enter_context(patch.dict("os.environ", {
+            "GITHUB_REPOSITORY": "dealii/py-dealii",
+            "GITHUB_SHA": "a" * 40,
+            "GITHUB_RUN_ID": "123",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_JOB": "runtime",
+            "CANDIDATE_TREE": "b" * 40,
+        }))
+
+    def test_build_and_execution_use_real_exit_codes(self):
+        report = self.root / "runtime-timing.jsonl"
+        for phase, status in (("build", 0), ("execution", 4)):
+            code = runtime_timing.run(report, phase, "sample", [sys.executable, "-c", f"raise SystemExit({status})"])
+            self.assertEqual(code, status)
+        build, execution = map(json.loads, report.read_text().splitlines())
+        self.assertEqual((build["phase"], build["outcome"]), ("build", "passed"))
+        self.assertEqual((execution["phase"], execution["outcome"]), ("execution", "failed"))
+        self.assertGreater(build["duration_seconds"], 0)
+        self.assertEqual(execution["exit_code"], 4)
+        self.assertEqual(execution["attempt"], 2)
+        self.assertEqual(execution["candidate_tree"], "b" * 40)
+
+    def test_timing_write_failure_does_not_replace_required_result(self):
+        with patch.object(runtime_timing, "append", side_effect=OSError("report unavailable")):
+            code = runtime_timing.run(self.root, "execution", "sample",
+                                      [sys.executable, "-c", "raise SystemExit(4)"])
+        self.assertEqual(code, 4)
+
+    def test_command_that_did_not_start_has_no_duration(self):
+        report = self.root / "runtime-timing.jsonl"
+        code = runtime_timing.run(report, "build", "sample", [str(self.root / "missing")])
+        record = json.loads(report.read_text())
+        self.assertEqual(code, 127)
+        self.assertEqual(record["outcome"], "unavailable")
+        self.assertIsNone(record["duration_seconds"])
+
+    def test_skipped_trial_has_a_reason_and_no_duration(self):
+        report = self.root / "focused-runtime.json"
+        plan = {"mode": "full", "reason": "Shared input changed.", "selectors": []}
+        trial.measure_trial(plan, self.root / "junit.xml", timing=report, full_status=0)
+        record = json.loads(report.read_text())
+        self.assertEqual(record["outcome"], "skipped")
+        self.assertEqual(record["reason"], plan["reason"])
+        self.assertIsNone(record["duration_seconds"])
+        self.assertEqual(record["full_exit_code"], 0)
+
+    def test_timeout_preserves_advisory_and_required_outcomes(self):
+        report = self.root / "focused-runtime.json"
+        plan = {"mode": "focused", "reason": "Mapped input.", "selectors": ["test_example.py"]}
+        with patch.object(trial, "reuse_key", return_value="fingerprint"):
+            with patch.object(trial, "run_trial", side_effect=subprocess.TimeoutExpired("pytest", 360)):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    trial.measure_trial(plan, self.root / "junit.xml", timing=report, full_status=1)
+        record = json.loads(report.read_text())
+        self.assertEqual(record["outcome"], "timed_out")
+        self.assertIsNotNone(record["duration_seconds"])
+        self.assertIsNone(record["executed_cases"])
+        self.assertEqual(record["full_exit_code"], 1)
