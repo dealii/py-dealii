@@ -15,16 +15,27 @@ LESSON = (Path(__file__).resolve().parents[2]
           / "examples/native/adaptive-poisson/adaptive_poisson.py")
 
 
-def test_native_adaptive_poisson(monkeypatch):
+def test_native_adaptive_poisson(monkeypatch, capsys):
     pytest.importorskip("pyvista")
     solve = d.solve
     refine = d.Triangulation.execute_coarsening_and_refinement
     solves = []
     mesh_changes = []
+    handlers = []
+    warm_solves = []
 
     def observe_solve(equation, field, *args, **kwargs):
-        report = solve(equation, field, *args, **kwargs)
         space = field.function_space
+        handler = space.dof_handler
+        if kwargs.get("initial_guess") == "current":
+            assert handler is handlers[0]
+            boundaries = d.VectorTools.interpolate_boundary_values(handler, 0, 0.0)
+            _, transferred = field.snapshot()
+            assert np.isfinite(transferred).all() and np.linalg.norm(transferred) > 0
+            np.testing.assert_array_equal(transferred[list(boundaries)], 0.0)
+            warm_solves.append(len(solves))
+        handlers.append(handler)
+        report = solve(equation, field, *args, **kwargs)
         mesh = space.triangulation
         _, values = field.snapshot()
         assert report.converged
@@ -55,6 +66,8 @@ def test_native_adaptive_poisson(monkeypatch):
     lesson = runpy.run_path(str(LESSON), run_name="__main__")
 
     assert len(solves) == 8
+    assert warm_solves == [1]
+    assert f"CG iterations from the transferred field: {lesson['warm_iterations']}." in capsys.readouterr().out
     # refine_global calls native code directly; the seven explicit changes are observed here.
     assert mesh_changes == solves[:-1]
     assert solves == sorted(set(solves))
