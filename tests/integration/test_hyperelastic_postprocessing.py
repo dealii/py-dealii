@@ -1,6 +1,7 @@
 """Check the postprocessing helpers used by the executed hyperelastic guide."""
 
 from pathlib import Path
+from runpy import run_path
 
 import dealii as d
 import numpy as np
@@ -21,6 +22,12 @@ def guide_modules(monkeypatch, tmp_path):
 
 def test_guide_affine_stresses_and_vtu_agree(guide_modules, tmp_path):
     example, export = guide_modules
+    undeformed = export.manufactured_displacement(lambda points: np.zeros_like(points))
+    reference = export.write_and_check(
+        d.DataOut(**example.finite_strain_fields(undeformed)), tmp_path / "undeformed.vtu",
+    )
+    export.check_finite_strain(reference, np.eye(2))
+    np.testing.assert_array_equal(reference.point_data["J"], 1.)
     F = export.AFFINE_F
     u = export.manufactured_displacement(lambda points: points @ (F - np.eye(2)).T)
     grid = export.write_and_check(d.DataOut(**example.finite_strain_fields(u)), tmp_path / "affine.vtu")
@@ -42,3 +49,28 @@ def test_guide_invalid_export_preserves_mask_from_previous_open(guide_modules, t
     rerun = export.check_invalid_samples(out, path)
     export.compare_vtu(first, rerun)
     assert np.count_nonzero(rerun.point_data["psi_valid"] == 0) == 3
+
+
+def test_guide_exports_the_converged_displacement(guide_modules, monkeypatch, tmp_path):
+    _, export = guide_modules
+    guide = Path(__file__).resolve().parents[2] / "examples/guides/hyperelastic/stresses.py"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYVISTA_OFF_SCREEN", "true")
+    result = run_path(str(guide), run_name="__main__")
+
+    import pyvista as pv
+
+    assert result["report"].converged
+    assert result["u"].function_space.n_dofs == 2178
+    reference = result["reference"]
+    assert np.min(reference.point_data["J"]) > 0
+    export.compare_vtu(reference, pv.read(tmp_path / "hyperelastic-output/hyperelastic.vtu"))
+    export.check_finite_strain(reference)
+    export.check_interior_sample(result["u"], reference)
+    displacement = reference.point_data["displacement"]
+    np.testing.assert_allclose(
+        result["deformed"].points, reference.points + result["warp_factor"] * displacement,
+        atol=export.SAMPLE_TOLERANCE, rtol=0,
+    )
+    for name in ("area-and-energy.png", "shear-stresses.png"):
+        assert (tmp_path / "hyperelastic-output" / name).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")

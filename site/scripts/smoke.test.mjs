@@ -117,11 +117,11 @@ test('the hyperelastic guide preserves its route, links and verified fields', ()
   }
   assert.ok(chapter.some((node) => attributes(node).href === `${base}downloads/guide/hyperelastic/stresses.ipynb`))
   const accepted = chapter.find((node) => attributes(node)['data-notebook-cell'] === 'accepted-state')
-  assert.ok([...elements(accepted)].some((node) => node.tagName === 'caption'
-    && textOf(node).includes('All six fields')))
+  assert.ok([...elements(accepted)].some((node) => node.tagName === 'pre'
+    && textOf(node).includes('Exported 2178 DoFs')))
   const figures = chapter.filter((node) => node.tagName === 'figure' && [...elements(node)]
     .some((image) => image.tagName === 'img' && attributes(image).src?.includes('/guide/hyperelastic/')))
-  assert.equal(figures.length, 3)
+  assert.equal(figures.length, 2)
   for (const figure of figures) {
     assert.ok([...elements(figure)].some((node) => node.tagName === 'img' && attributes(node).alt?.trim()))
     assert.ok([...elements(figure)].some((node) => node.tagName === 'figcaption' && textOf(node).trim()))
