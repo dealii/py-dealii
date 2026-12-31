@@ -1,21 +1,10 @@
 {
-  "description": "Check UFL-derived point samples and cell-local traces in VTU and PyVista.",
+  "description": "Export a scalar solution, its gradient, and a conductivity-weighted flux.",
   "related": [
-    "step-3",
+    "step-3#export-and-view-the-solution",
     "step-5"
   ],
   "expected_outputs": [
-    {
-      "cell": "readback",
-      "kind": "text"
-    },
-    {
-      "cell": "interface",
-      "kind": "text"
-    },
-    {
-      "cell": "figure",
-      "kind": "image"
-    }
+    {"cell": "figure", "kind": "image"}
   ]
 }
