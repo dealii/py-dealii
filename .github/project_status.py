@@ -353,7 +353,20 @@ def coverage_measurement(run, job, language, download):
     return measurement
 
 
-def coverage_assets(destination, api, download, revision):
+def coverage_inputs_current(root, workflow, measured, current):
+    if measured == current:
+        return True
+    paths = (workflow["events"].get("push") or {}).get("paths", [])
+    if not paths or any(re.search(r"[!*?\[\]]", path.removesuffix("/**")) for path in paths):
+        return False
+    result = subprocess.run(
+        ["git", "diff", "--quiet", measured, current, "--", *(path.removesuffix("/**") for path in paths)],
+        cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
+    return result.returncode == 0
+
+
+def coverage_assets(destination, api, download, revision, inputs_current=None):
     run = latest_coverage_run(api)
     jobs = latest_attempt_jobs(api, run) if run else []
     sections = []
@@ -373,7 +386,9 @@ def coverage_assets(destination, api, download, revision):
             total = measurement["totals"]["total"]
             value, color = f"{100 * covered / total:.1f}%", "#245b8f"
             measured_revision = measurement["revision"]
-            stale = revision and measured_revision != revision
+            stale = revision and measured_revision != revision and (
+                not inputs_current or not inputs_current(measured_revision, revision)
+            )
             if stale:
                 value += " (stale)"
             section.append(f"<p>{covered} of {total} source lines covered."
@@ -403,7 +418,8 @@ def coverage_assets(destination, api, download, revision):
     return sections
 
 
-def write_assets(workflows, destination, api=github_api, download=download_coverage, revision=None):
+def write_assets(workflows, destination, api=github_api, download=download_coverage, *,
+                 revision=None, repository_root=None):
     destination.mkdir(parents=True, exist_ok=True)
     sections = []
     for name in ordered(workflows):
@@ -417,7 +433,12 @@ def write_assets(workflows, destination, api=github_api, download=download_cover
             continue
         sections.append(evidence_section(name, workflow["name"], evidence))
     if "coverage" in workflows:
-        sections.extend(coverage_assets(destination, api, download, revision))
+        inputs_current = None
+        if repository_root is not None:
+            inputs_current = lambda measured, current: coverage_inputs_current(
+                repository_root, workflows["coverage"], measured, current,
+            )
+        sections.extend(coverage_assets(destination, api, download, revision, inputs_current))
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     page = (
         '<!doctype html><html lang="en"><meta charset="utf-8">'
@@ -444,7 +465,7 @@ def main():
     workflows = workflow_inventory(root)
     if args.write_assets:
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-        write_assets(workflows, args.write_assets, revision=revision)
+        write_assets(workflows, args.write_assets, revision=revision, repository_root=root)
         return
     readme = root / "README.md"
     actual = readme.read_text(encoding="utf-8")
