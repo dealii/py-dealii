@@ -5,17 +5,21 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { displayMath, guideContent, linkFromGuide, readGuide } from './guides.mjs'
-import { sections } from './manual.mjs'
+import { sections, standaloneGuides } from './manual.mjs'
 import { github, sitePath } from './site-base.mjs'
 import { guideCatalog, guidePages } from './guide-catalog.mjs'
 
 const tutorials = guideCatalog()
 
-test('published and static guides are included in the manual navigation', () => {
+test('the manual links directly to the index of published and static guides', () => {
   const navigation = sections.find(({ label }) => label === 'Guides')
+  assert.deepEqual(navigation, { label: 'Guides', slug: 'guides' })
   const visible = tutorials.filter(({ status }) => status !== 'implemented')
-  assert.deepEqual(navigation.guides.map(({ slug }) => slug).sort(),
+  assert.deepEqual(standaloneGuides.map(({ slug }) => slug).sort(),
     ['guides', ...visible.map(({ route }) => route)].sort())
+  for (const { route } of visible) {
+    assert.ok(standaloneGuides.find(({ slug }) => slug === 'guides').body.includes(`(${sitePath(route + '/')})`))
+  }
 })
 
 test('guide downloads are tracked as publication inputs', () => {
