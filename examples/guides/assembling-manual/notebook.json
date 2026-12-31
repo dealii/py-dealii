@@ -1,0 +1,11 @@
+{
+  "description": "Integrate Q1 Poisson tensors with FEValues and scatter them into the global system.",
+  "order": 20,
+  "related": ["step-3#assemble-the-system"],
+  "expected_outputs": [
+    {
+      "cell": "result",
+      "kind": "text"
+    }
+  ]
+}
