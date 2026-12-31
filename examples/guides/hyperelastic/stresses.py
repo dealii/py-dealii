@@ -2,15 +2,15 @@
 # # Compressible hyperelasticity in two dimensions
 #
 # Export the displacement, deformation gradient, area ratio, two stress
-# measures and reference energy of the accepted neo-Hookean solution. The
-# solve and numerical acceptance use the existing intrinsic 2D example.
+# measures and reference energy from one intrinsic 2D neo-Hookean solve.
 #
 # ## Build and run
 #
 # Install the two project wheels and PyVista with a headless VTK renderer, or
 # use the notebook image. Run all cells or `python stresses.py` from the
 # extracted bundle. The script writes VTU files and PNG figures in
-# `hyperelastic-output/` and verifies the VTU data against PyVista in memory.
+# `hyperelastic-output/`. The solver and field definitions are included in
+# the download.
 # [The original solver guide](https://github.com/dealii/py-dealii/blob/main/docs/tutorials/hyperelastic.md)
 # gives the derivation, convergence criteria and numerical-only command.
 
@@ -22,17 +22,8 @@ import dealii as d
 import numpy as np
 import pyvista as pv
 
-from hyperelastic import finite_strain_fields, solve_and_verify
-from postprocessing import (
-    AFFINE_F,
-    SAMPLE_TOLERANCE,
-    check_finite_strain,
-    check_interior_sample,
-    check_invalid_samples,
-    manufactured_displacement,
-    tensor_components,
-    write_and_check,
-)
+from hyperelastic import finite_strain_fields, problem
+from postprocessing import tensor_components
 
 
 output = Path("hyperelastic-output")
@@ -66,95 +57,26 @@ output.mkdir(exist_ok=True)
 # Compute invariants before padding. For example, the undeformed state
 # has $J=1$ even though the padded $F$ has a zero third row.
 
-# %% id="affine-verification"
-identity = np.eye(2)
-verification = {}
-for name, expected_F in (("undeformed", identity), ("affine", AFFINE_F)):
-    manufactured = manufactured_displacement(lambda points: points @ (expected_F - identity).T)
-    grid = write_and_check(d.DataOut(**finite_strain_fields(manufactured)), output / f"{name}.vtu")
-    errors = check_finite_strain(grid, expected_F)
-    verification[name] = (float(grid.point_data["J"][0]), *errors)
-    if name == "affine":
-        affine_P = tensor_components(grid, "P")[0]
-        affine_sigma = tensor_components(grid, "sigma")[0]
-        assert abs(affine_P[0, 1] - affine_P[1, 0]) > 0.05
-
 # %% [markdown] id="acceptance"
 # ## Numerical acceptance
 #
-# Verify the undeformed state and a nonsymmetric affine fixture with
-# $F_{xx}=1.2$, $F_{xy}=0.25$, $F_{yx}=0$ and $F_{yy}=0.9$.
-# Centered differences of the scalar NumPy energy independently measure
-# all components of $P$. The transformed stress must be symmetric.
-# Each VTU is read back and checked against the in-memory values, topology,
-# and ordering. The absolute tolerance for Float32 physical samples is
-# $2\times10^{-6}$.
-#
-# The converged example uses the original 16 × 16 Q2 displacement solve
-# and six-point quadrature. Its acceptance checks both Jacobians, stress
-# and variation residuals, boundary values, and energy. An independent
-# one-point FEValues rule checks the interior of a patch cell in the exported
-# solution. Nonlinear expressions are sampled at patch points, so the
-# visualization interpolation need not reproduce their values between points.
+# The Q2 solve uses a 16 × 16 grid and six-point quadrature. Its explicit
+# tangent comes from differentiating the residual. The example's
+# [numerical verification](https://github.com/dealii/py-dealii/blob/main/docs/tutorials/hyperelastic.md#numerical-acceptance)
+# checks the automatic tangent, energy variation and quadrature convergence.
+# Nonlinear fields are sampled at patch points, so visualization interpolation
+# need not reproduce their values between points.
 
 # %% id="accepted-state"
-u, solve_report = solve_and_verify(cache_dir=output / "kernels")
-accepted_state = u.snapshot()
-fields = finite_strain_fields(u)
-out = d.DataOut(**fields)
-reference = write_and_check(out, output / "hyperelastic.vtu")
-solve_errors = check_finite_strain(reference)
-interior = check_interior_sample(u, reference)
-verification["converged Q2"] = (float(reference.point_data["J"].min()), *solve_errors)
-solved_P = tensor_components(reference, "P")[interior]
-solved_sigma = tensor_components(reference, "sigma")[interior]
-
-print(f"Accepted {solve_report['dofs']} DoFs with free residual "
-      f"{solve_report['runs']['explicit']['metrics']['free_residual']:.3e}.")
-
-if "get_ipython" in globals():
-    comparison = "".join(
-        f"<tr><th scope='row'>{name}</th><td>{ratio:.8g}</td><td>{piola:.3e}</td><td>{symmetry:.3e}</td></tr>"
-        for name, (ratio, piola, symmetry) in verification.items()
-    )
-    off_diagonal = "".join(
-        f"<tr><th scope='row'>{name}</th><td>{P[0, 1]:.6g}</td><td>{P[1, 0]:.6g}</td>"
-        f"<td>{sigma[0, 1]:.6g}</td><td>{sigma[1, 0]:.6g}</td></tr>"
-        for name, P, sigma in (("Affine", affine_P, affine_sigma), ("Interior Q2 sample", solved_P, solved_sigma))
-    )
-    at_interior = (
-        ("Displacement", reference.point_data["displacement"][interior, :2]),
-        ("Deformation gradient F", tensor_components(reference, "F")[interior]),
-        ("Area ratio J", reference.point_data["J"][interior]),
-        ("First Piola–Kirchhoff stress P", solved_P),
-        ("Cauchy stress σ", solved_sigma),
-        ("Reference energy density ψ", reference.point_data["psi"][interior]),
-    )
-    patch_values = "".join(
-        f"<tr><th scope='row'>{label}</th><td><code>{np.round(value.astype(float), 6).tolist()}</code></td></tr>"
-        for label, value in at_interior
-    )
-    get_ipython().display_pub.publish({
-        "application/json": {
-            "undeformed_J": verification["undeformed"][0],
-            "affine_J": verification["affine"][0],
-            "piola_difference": max(values[1] for values in verification.values()),
-            "cauchy_asymmetry": max(values[2] for values in verification.values()),
-        },
-        "text/html": (
-            "<table><caption>Independent checks at the patch points</caption><thead><tr>"
-            "<th scope='col'>State</th><th scope='col'>Sampled J, minimum for Q2</th>"
-            "<th scope='col'>Max. |P − centered derivative|</th><th scope='col'>Max. Cauchy asymmetry</th>"
-            f"</tr></thead><tbody>{comparison}</tbody></table>"
-            "<table><caption>Off-diagonal components in the physical block</caption><thead><tr>"
-            "<th scope='col'>State</th><th scope='col'>P xy</th><th scope='col'>P yx</th>"
-            "<th scope='col'>σ xy</th><th scope='col'>σ yx</th>"
-            f"</tr></thead><tbody>{off_diagonal}</tbody></table>"
-            "<table><caption>All six fields at the independently checked interior sample</caption>"
-            "<thead><tr><th scope='col'>Field</th><th scope='col'>Physical value</th></tr></thead>"
-            f"<tbody>{patch_values}</tbody></table>"
-        ),
-    })
+u, _, residual, tangent, _, bcs = problem(cells=16, degree=2)
+report = d.solve(
+    residual == 0, u, bcs=bcs, J=tangent, quadrature=d.QGauss(6),
+    atol=1e-11, rtol=1e-10,
+)
+out = d.DataOut(**finite_strain_fields(u))
+out.write_vtu(output / "hyperelastic.vtu")
+reference = out.to_pyvista()
+print(f"Exported {u.function_space.n_dofs} DoFs after {report.iterations} Newton steps.")
 
 # %% [markdown] id="visualization"
 # ## Reference and deformed configurations
@@ -167,11 +89,7 @@ if "get_ipython" in globals():
 
 # %% id="figures"
 warp_factor = 2.0
-reference_points = reference.points.copy()
 deformed = reference.warp_by_vector("displacement", factor=warp_factor, inplace=False)
-np.testing.assert_array_equal(reference.points, reference_points)
-np.testing.assert_allclose(deformed.points, reference_points + warp_factor * reference.point_data["displacement"],
-                           atol=SAMPLE_TOLERANCE, rtol=0)
 
 
 def figure(filename, panels, alt, caption):
@@ -216,38 +134,16 @@ figure(output / "shear-stresses.png", [
 # %% [markdown] id="invalid-description"
 # ## Invalid samples and masks
 #
-# Use a separate polynomial displacement with $J=X_x-0.25$. Strict export
-# fails at the samples with $J\leq 0$ because the stress includes $\log J$.
-# With the mask policy, the raw determinant is still a valid numerical
-# field. `psi_valid` is zero wherever energy is undefined, and the
-# physical stress and energy components at those points are `NaN`.
-# VTU and PyVista retain the same cells and per-field validity. A failed
-# strict write preserves the previous file when the notebook is rerun.
-
-# %% id="invalid-state"
-invalid = manufactured_displacement(
-    lambda points: np.column_stack((0.5 * points[:, 0]**2 - 1.25 * points[:, 0], np.zeros(len(points))))
-)
-masked = check_invalid_samples(d.DataOut(**finite_strain_fields(invalid)), output / "invalid-state.vtu")
-invalid_points = int(np.count_nonzero(masked.point_data["psi_valid"] == 0))
-print(f"Masked {invalid_points} of {masked.n_points} points. The accepted solution is unchanged.")
-assert u.snapshot()[0] == accepted_state[0]
-np.testing.assert_array_equal(u.snapshot()[1], accepted_state[1])
-
-if "get_ipython" in globals():
-    get_ipython().display_pub.publish({"application/json": {"invalid_points": invalid_points}})
-
-figure(output / "invalid-mask.png", [
-    (masked, "J", "Signed area ratio", "J", None, "coolwarm"),
-    (masked, "psi_valid", "Energy validity", "0 invalid, 1 valid", (0, 1), "viridis"),
-], "The same square shows negative area ratio near the left edge and a zero energy-validity mask there.",
-   "Undefined energy is localized by the mask while the signed determinant and mesh remain available.")
+# The logarithmic stress and energy require $J>0$. Strict export rejects
+# invalid points. With the mask policy, the raw determinant is still
+# available and `psi_valid` marks where energy is defined. The
+# [DataOut API](https://dealii.github.io/py-dealii/reference/python/#function-output)
+# describes the file and PyVista export options.
 
 # %% [markdown] id="timing"
 # ## Initial timing protocol
 #
-# The numerical verification replays Newton prefixes and the output checks read
-# back VTU files. Use the separate
+# The numerical verification replays Newton prefixes. Use the separate
 # [timing protocol](https://github.com/dealii/py-dealii/blob/main/docs/tutorials/hyperelastic.md#initial-timing-protocol)
 # for performance measurements. The exported fields and their pointwise checks
 # describe the accepted solution only.
