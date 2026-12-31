@@ -316,6 +316,8 @@ for g in (0.0, 0.25):
 # needed. `to_pyvista()` builds an independent grid in memory. Compare the
 # three files and the grid by coordinates, since patch vertices may repeat
 # and their order need not match the DoF numbering.
+# The [derived fields guide](https://dealii.github.io/py-dealii/guides/derived-fields/)
+# shows how to export `gradient=ufl.grad(u)` at the output points.
 
 # %% id="vtu"
 out = d.DataOut()

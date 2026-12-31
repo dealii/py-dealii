@@ -61,6 +61,24 @@
       "title": "Solve on a surface and a plane in one Python session",
       "status": "static",
       "related": []
+    },
+    {
+      "id": "derived-fields",
+      "route": "guides/derived-fields",
+      "title": "Export gradients and fluxes with DataOut",
+      "description": "Check UFL-derived point samples and cell-local traces in VTU and PyVista.",
+      "status": "published",
+      "source": "examples/guides/derived-fields/derived_fields.py",
+      "inputs": [],
+      "related": ["step-3", "step-5"],
+      "run_profile": {
+        "command": "python derived_fields.py"
+      },
+      "expected_outputs": [
+        {"cell": "readback", "kind": "text"},
+        {"cell": "interface", "kind": "text"},
+        {"cell": "figure", "kind": "image"}
+      ]
     }
   ]
 }

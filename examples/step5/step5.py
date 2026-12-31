@@ -106,6 +106,10 @@ show_figure(
 # exactly the same points with `fe.evaluate(k)` and contract it against the
 # same gradients. `SystemAssembler` scatters the NumPy tensors with the
 # boundary constraints. The UFL contraction here is a local check.
+#
+# The [derived fields guide](https://dealii.github.io/py-dealii/guides/derived-fields/)
+# exports `flux=-k * ufl.grad(u)` using the same conditional at output
+# points and explains how those samples relate to a projected field.
 
 # %% id="assemble"
 def assemble_explicit(V, rule, mapping, bcs, k):
