@@ -3,8 +3,6 @@
 import hashlib
 import json
 from pathlib import Path
-import subprocess
-import sys
 
 import numpy as np
 
@@ -80,12 +78,28 @@ def test_published_step6_lesson_and_native_vtu(tmp_path, monkeypatch):
 
 def test_step6_publication_rejects_missing_inline_figure(tmp_path):
     import nbformat
+    import pytest
+
+    from scripts.generate_notebooks import stage
+    from scripts.tutorial_catalog import example_files, local_options, notebook_options
 
     root = Path(__file__).resolve().parents[2]
-    command = [sys.executable, str(root / "scripts/generate_notebooks.py"),
-               "--step", "6", "--execute", "--output", str(tmp_path)]
-    subprocess.run(command, cwd=root, check=True)
-    subprocess.run([*command, "--check"], cwd=root, check=True)
+    directory = "examples/step6"
+    source = f"{directory}/step6.py"
+    files = example_files(root)
+    options = local_options(directory, files, lambda path: (root / path).read_bytes())
+    # Runtime CI has the lesson and its options, but no site-wide catalog.
+    entry = {
+        "collection": "tutorial", "id": "step-6", "slug": "step-6",
+        "status": "published", "python": source,
+        "upstream": {
+            "documentation": "https://dealii.org/9.8.0/doxygen/deal.II/step_6.html",
+            "source": "https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6",
+        },
+        **notebook_options(source, directory, options, files),
+    }
+    assert not stage([entry], tmp_path, root, check=False, all_entries=False, execute=True)
+    assert not stage([entry], tmp_path, root, check=True, all_entries=False, execute=True)
 
     bundle = tmp_path / "tutorial" / "step-6"
     saved = bundle / "step6.ipynb"
@@ -102,7 +116,6 @@ def test_step6_publication_rejects_missing_inline_figure(tmp_path):
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     before = saved.read_bytes(), manifest_path.read_bytes()
 
-    result = subprocess.run([*command, "--check"], cwd=root, capture_output=True, text=True)
-    assert result.returncode != 0
-    assert "cell solution-and-indicator: missing expected image output" in result.stderr, result.stderr
+    with pytest.raises(ValueError, match="cell solution-and-indicator: missing expected image output"):
+        stage([entry], tmp_path, root, check=True, all_entries=False, execute=True)
     assert (saved.read_bytes(), manifest_path.read_bytes()) == before
