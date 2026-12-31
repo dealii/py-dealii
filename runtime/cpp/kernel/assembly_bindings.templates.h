@@ -17,6 +17,7 @@
 #include "linear/serial_system.h"
 
 #include <deal.II/base/quadrature.h>
+#include <deal.II/fe/fe_nothing.h>
 #include <deal.II/fe/mapping.h>
 
 #include <nanobind/stl/array.h>
@@ -54,6 +55,7 @@ namespace py_dealii::detail
     using Mapping = dealii::Mapping<dim, spacedim>;
     using Dofs = dealii::DoFHandler<dim, spacedim>;
     using DofLayout = DofLayoutHandle<dim, spacedim>;
+    using Mesh = TriangulationHandle<dim, spacedim>;
     using Vector   = dealii::Vector<double>;
     using Constraints = dealii::AffineConstraints<double>;
     using BoundaryValues = assembly::BoundaryConditions<Dofs::space_dimension>;
@@ -425,6 +427,22 @@ namespace py_dealii::detail
       });
     }
 
+    static double
+    integrate_geometry(const Mesh &mesh,
+                       const Mapping &mapping,
+                       typename GroupedIntegrals::VolumeRules volume,
+                       typename GroupedIntegrals::ExteriorRules exterior)
+    {
+      mesh.validate_mapping_compatibility(mapping);
+      const dealii::FE_Nothing<dim, spacedim> element(mesh.native_reference_cell());
+      GroupedIntegrals evaluate(nullptr, mapping, element, {0},
+                                std::move(volume), std::move(exterior));
+      double integral = 0.;
+      for (const auto &cell : mesh.native().active_cell_iterators())
+        integral += evaluate.assemble(cell)[0].functional;
+      return integral;
+    }
+
     static auto
     assemble_grouped_system(const std::shared_ptr<DofLayout> &layout,
                             const std::shared_ptr<const Mapping> &mapping,
@@ -776,6 +794,8 @@ namespace py_dealii::detail
       }, "matrix"_a, "omega"_a);
       if constexpr (dim == 2 && spacedim == 2)
         {
+          module.def("_integrate_geometry", &integrate_geometry, "mesh"_a, "mapping"_a,
+                     "volume"_a, "exterior"_a);
           module.def("_assemble_grouped_form", &assemble_grouped_form, "layout"_a,
                      "mapping"_a, "rank"_a, "volume"_a, "exterior"_a);
           module.def("_assemble_grouped_system", &assemble_grouped_system, "layout"_a,

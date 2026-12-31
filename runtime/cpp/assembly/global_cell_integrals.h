@@ -13,6 +13,7 @@ namespace py_dealii::assembly
   {
     using Dofs = dealii::DoFHandler<dim, spacedim>;
     using Mapping = dealii::Mapping<dim, spacedim>;
+    using Element = dealii::FiniteElement<dim, spacedim>;
     using Volume = IntegralBatch<dim, spacedim, KernelForm, false>;
     using Exterior = IntegralBatch<dim, spacedim, KernelForm, true>;
 
@@ -23,10 +24,16 @@ namespace py_dealii::assembly
     GlobalCellIntegrals(const Dofs &dofs, const Mapping &mapping,
                         std::vector<unsigned int> ranks,
                         VolumeRules volume_rules, ExteriorRules exterior_rules)
+      : GlobalCellIntegrals(&dofs, mapping, dofs.get_fe(), std::move(ranks),
+                            std::move(volume_rules), std::move(exterior_rules))
+    {}
+
+    GlobalCellIntegrals(const Dofs *dofs, const Mapping &mapping, const Element &element,
+                        std::vector<unsigned int> ranks,
+                        VolumeRules volume_rules, ExteriorRules exterior_rules)
       : ranks(std::move(ranks))
       , totals(this->ranks.size())
     {
-      const auto &element = dofs.get_fe();
       const auto n_dofs = element.n_dofs_per_cell();
       for (std::size_t i = 0; i < totals.size(); ++i)
         if (this->ranks[i] == 1)
@@ -53,8 +60,9 @@ namespace py_dealii::assembly
       add_batches(exterior_rules, exterior);
     }
 
+    template <typename Cell>
     const std::vector<CellTensor> &
-    assemble(const typename Dofs::cell_iterator &cell)
+    assemble(const Cell &cell)
     {
       for (std::size_t i = 0; i < totals.size(); ++i)
         if (ranks[i] == 2)

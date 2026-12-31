@@ -32,6 +32,11 @@ namespace py_dealii::assembly
 
     IntegralBatch(const Dofs &dofs, const Mapping &mapping, const Element &element,
                   Description description)
+      : IntegralBatch(&dofs, mapping, element, std::move(description))
+    {}
+
+    IntegralBatch(const Dofs *dofs, const Mapping &mapping, const Element &element,
+                  Description description)
       : mapping(mapping)
       , element(element)
       , rule(std::move(description.first))
@@ -51,11 +56,11 @@ namespace py_dealii::assembly
         }
     }
 
-    // The caller supplies an active DoF cell and a checked exterior face
+    // The caller supplies an active cell and a checked exterior face
     // index for face batches. Each matching group contributes once.
-    template <typename Add>
+    template <typename Cell, typename Add>
     void
-    assemble(const typename Dofs::cell_iterator &cell,
+    assemble(const Cell &cell,
              const std::optional<unsigned int> face, Add &&add)
     {
       auto boundary = dealii::numbers::internal_face_boundary_id;
@@ -97,7 +102,7 @@ namespace py_dealii::assembly
     struct Entry
     {
       Entry(const std::size_t index, const std::optional<dealii::types::boundary_id> marker,
-            std::shared_ptr<const KernelForm> kernel, const Dofs &dofs)
+            std::shared_ptr<const KernelForm> kernel, const Dofs *dofs)
         : index(index)
         , marker(marker)
         , kernel(std::move(kernel))

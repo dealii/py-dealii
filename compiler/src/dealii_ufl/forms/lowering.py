@@ -391,7 +391,8 @@ def _check_integral(integral, domain, arguments):
                     "expected everywhere or a nonnegative integer boundary ID"
                 )
             selector = int(selector)
-        if len(arguments) not in (1, 2) or any(arg.ufl_shape for arg in arguments):
+        pair = (domain.topological_dimension, domain.geometric_dimension)
+        if any(arg.ufl_shape for arg in arguments) or (not arguments and pair != (2, 2)):
             raise FormLoweringError("Exterior facets require a scalar H1 linear or bilinear form")
     else:
         raise FormLoweringError(
