@@ -75,6 +75,9 @@ namespace py_dealii
     void
     validate_mapping(const dealii::Mapping<dim, spacedim> &mapping) const;
 
+    void
+    validate_mapping_compatibility(const dealii::Mapping<dim, spacedim> &mapping) const;
+
     bool
     has_affine_cells() const;
 
