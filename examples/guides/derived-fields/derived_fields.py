@@ -47,7 +47,8 @@ atol = 2e-6
 # Also sample the conductivity used in [step-5](https://dealii.github.io/py-dealii/tutorials/step-5/):
 # it is 20 when $x^2+y^2<1/4$ and 1 elsewhere, including at radius $1/2$.
 # Export the sampled coefficient and the corresponding flux of the same
-# manufactured solution.
+# manufactured solution. Also export the squared gradient magnitude
+# $\nabla u\cdot\nabla u$ as a scalar derived from $u$.
 
 # %% id="quadratic-output"
 def quadratic_output(family):
@@ -64,8 +65,10 @@ def quadratic_output(family):
     X = ufl.SpatialCoordinate(tria)
     k = 1 + X[0]
     material = ufl.conditional(ufl.lt(ufl.dot(X, X), 0.25), 20., 1.)
-    return d.DataOut(solution=u, gradient=ufl.grad(u), flux=-k * ufl.grad(u),
-                     material=material, material_flux=-material * ufl.grad(u))
+    gradient = ufl.grad(u)
+    return d.DataOut(solution=u, gradient=gradient, flux=-k * gradient,
+                     gradient_squared=ufl.inner(gradient, gradient),
+                     material=material, material_flux=-material * gradient)
 
 
 # %% [markdown] id="readback-notes"
@@ -98,7 +101,9 @@ def read_back(out):
 
 
 def check_quadratic_samples(grid, cell_type, nodes_per_cell):
-    assert set(grid.point_data) == {"solution", "gradient", "flux", "material", "material_flux"}
+    assert set(grid.point_data) == {
+        "solution", "gradient", "flux", "gradient_squared", "material", "material_flux",
+    }
     assert not grid.cell_data and not grid.field_data
     np.testing.assert_array_equal(grid.celltypes, cell_type)
     np.testing.assert_array_equal(np.diff(grid.offset), nodes_per_cell)
@@ -115,6 +120,7 @@ def check_quadratic_samples(grid, cell_type, nodes_per_cell):
         "solution": x*x + 2*x*y + 3*y*y,
         "gradient": gradient,
         "flux": -(1 + x[:, None]) * gradient,
+        "gradient_squared": (gradient**2).sum(axis=1),
         "material": material,
         "material_flux": -material[:, None] * gradient,
     }.items():
@@ -215,6 +221,16 @@ else:
     fig.savefig("derived-fields.png")
 
 # %% [markdown] id="interpretation"
+# ## Inspect the grid interactively
+#
+# In a live PyVista session, color the mesh by `solution` or inspect the
+# flux as glyphs. The saved plot above is available without a live viewer.
+#
+# ```python
+# q2.plot(scalars="solution", show_edges=True)
+# q2.glyph(orient="flux", scale="flux", factor=0.03).plot()
+# ```
+#
 # ## Choose what to export
 #
 # Point samples evaluate the UFL formula on each cell at the output
