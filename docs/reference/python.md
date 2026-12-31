@@ -1860,6 +1860,7 @@ d.LocalAssembler(form, L=None, *, mapping=None, quadrature=None, cache_dir=None,
 d.LocalAssembler.assemble(self, cell)
 d.LocalAssembler.cell(self, cell)
 d.LocalAssembler.face(self, cell, face_no)
+d.LocalAssembler.assemble_workstream(self, constraints)
 ```
 
 `LocalAssembler` in the serial 2D runtime uses the triangulation's default
@@ -1910,6 +1911,28 @@ for cell in V.active_cells():
         b += extra_load(cell)
     builder.add(cell, A, b)
 ```
+
+Use `assemble_workstream(constraints)` to assemble a compiled bilinear and
+linear form pair in the serial 2D runtime with native worker threads. Pass
+closed constraints created by `s.prepare_constraints(V, bcs, mapping=mapping)`
+for the assembler's exact DoF handler and mapping. Prepare Python boundary
+callbacks before calling the method.
+
+```python
+s = d.Dimensions(2)
+target = s.prepare_constraints(V, bcs, mapping=mapping)
+local = d.LocalAssembler(a, L, mapping=mapping, quadrature=d.QGauss(3))
+system = local.assemble_workstream(target)
+```
+
+The call snapshots coefficients once, visits the active cells and their
+matching exterior faces, and applies the prepared constraints during scatter.
+It returns a finalized `AssembledSystem`. Each native worker owns mutable
+scratch and evaluates only compiled kernels. The calling thread retains the
+Python lock during traversal to exclude mesh or input mutations. Configure
+the thread limit with `DEAL_II_NUM_THREADS` before starting Python. A failed
+assembly leaves the prepared constraints and earlier results available for
+reuse. Recreate the assembler and constraints after any layout change.
 
 ## Entrywise sparse matrix assembly
 

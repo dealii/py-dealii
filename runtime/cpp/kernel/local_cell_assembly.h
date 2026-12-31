@@ -2,6 +2,7 @@
 #define PY_DEALII_LOCAL_CELL_ASSEMBLY_H
 
 #include "integral_batch.h"
+#include "assembly/workstream_system.h"
 #include "discretization/dof_cells.h"
 
 #include <nanobind/ndarray.h>
@@ -20,6 +21,7 @@ namespace py_dealii::assembly
   {
   public:
     using Mapping = dealii::Mapping<2>;
+    using Constraints = LayoutConstraints<DofLayout, 2>;
     using Volume = IntegralBatch<2, 2, KernelForm, false>;
     using Exterior = IntegralBatch<2, 2, KernelForm, true>;
     using VolumeRules = std::vector<typename Volume::Description>;
@@ -37,13 +39,15 @@ namespace py_dealii::assembly
       , ranks(std::move(ranks))
       , generation(this->layout->layout_generation())
       , geometry_only(geometry_only)
+      , volume_rules(std::move(volume_rules))
+      , exterior_rules(std::move(exterior_rules))
     {
       const auto &dofs = this->layout->native();
       this->layout->triangulation()->validate_mapping(*this->mapping);
-      for (auto &rule : volume_rules)
-        volume.emplace_back(dofs, *this->mapping, *element, std::move(rule));
-      for (auto &rule : exterior_rules)
-        exterior.emplace_back(dofs, *this->mapping, *element, std::move(rule));
+      for (const auto &rule : this->volume_rules)
+        volume.emplace_back(dofs, *this->mapping, *element, rule);
+      for (const auto &rule : this->exterior_rules)
+        exterior.emplace_back(dofs, *this->mapping, *element, rule);
     }
 
     LocalCellEvaluator(const LocalCellEvaluator &) = delete;
@@ -64,6 +68,18 @@ namespace py_dealii::assembly
       if (!dof_cell->face(face_no)->at_boundary())
         throw std::invalid_argument("local face assembly requires an exterior face");
       return assemble(dof_cell, static_cast<unsigned int>(face_no), exterior);
+    }
+
+    auto assemble_workstream(const std::shared_ptr<Constraints> &constraints) const
+    {
+      if (ranks != std::vector<unsigned int>{2, 1})
+        throw std::invalid_argument("WorkStream assembly requires a bilinear and a linear form");
+      check_dof_generation(*layout, generation);
+      constraints->validate_for(*layout);
+      if (constraints->mapping.get() != mapping.get())
+        throw std::invalid_argument("WorkStream constraints must use the assembler's mapping");
+      return assemble_workstream_system<2, 2, KernelForm>(layout, constraints, volume_rules,
+                                                         exterior_rules);
     }
 
   private:
@@ -150,6 +166,8 @@ namespace py_dealii::assembly
     std::vector<unsigned int> ranks;
     std::uint64_t generation;
     bool geometry_only;
+    VolumeRules volume_rules;
+    ExteriorRules exterior_rules;
     std::vector<Volume> volume;
     std::vector<Exterior> exterior;
   };

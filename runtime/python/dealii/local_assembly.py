@@ -3,8 +3,10 @@
 from numbers import Integral
 from threading import Lock
 
+import numpy as np
+
 from .assembly import (
-    _bind, _has_exterior_integrals, _integration_rules, _mapping_for_forms, _native_integral_batches, _reference_space,
+    AssembledSystem, _bind, _has_exterior_integrals, _integration_rules, _mapping_for_forms, _native_integral_batches, _reference_space,
 )
 from .dimensions import _check_dimensions
 from .model.objects import _native
@@ -89,3 +91,20 @@ class LocalAssembler:
                 "Use cell(cell) and add face(cell, face_no) for each exterior face."
             )
         return self._evaluate("cell", cell)
+
+    def assemble_workstream(self, constraints):
+        """Assemble a bilinear/linear pair on the current layout with native threads.
+
+        Pass a closed target from prepare_constraints using the same space and
+        mapping. The call snapshots coefficients once, visits every active cell
+        and matching exterior face, and returns a finalized AssembledSystem.
+        Python callbacks must be resolved before entering this method.
+        """
+        _check_dimensions("LocalAssembler.assemble_workstream", constraints)
+        if self._ranks != (2, 1):
+            raise ValueError("WorkStream assembly requires a bilinear and a linear form")
+        with self._lock:
+            self._space.validate_layout()
+            self._refresh()
+            matrix, rhs, state = self._evaluator.assemble_workstream(constraints)
+            return AssembledSystem._from_space(matrix, np.asarray(rhs), state, self._space)
