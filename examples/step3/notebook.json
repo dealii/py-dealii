@@ -1,0 +1,6 @@
+{
+  "expected_outputs": [
+    {"cell": "elimination", "kind": "text"},
+    {"cell": "field", "kind": "image"}
+  ]
+}
