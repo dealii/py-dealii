@@ -1,0 +1,20 @@
+{
+  "description": "Solve one 2D neo-Hookean equilibrium and export Piola and Cauchy stresses.",
+  "order": 30,
+  "inputs": [
+    {
+      "path": "examples/hyperelastic/hyperelastic.py",
+      "target": "hyperelastic.py",
+      "attribution": "Supplied with the py-dealii example"
+    },
+    {
+      "path": "examples/hyperelastic/postprocessing.py",
+      "target": "postprocessing.py",
+      "attribution": "Supplied with the py-dealii example"
+    }
+  ],
+  "expected_outputs": [
+    {"cell": "solve", "kind": "text"},
+    {"cell": "stress-figure", "kind": "image"}
+  ]
+}

@@ -62,6 +62,16 @@ def problem(cells, degree):
     return u, Pi, R, K, stress_R, bcs
 
 
+def solve_equilibrium(cells=16, degree=2, quadrature=6):
+    """Solve the displacement problem once for stress postprocessing."""
+    u, _, residual, tangent, _, bcs = problem(cells, degree)
+    report = d.solve(
+        residual == 0, u, bcs=bcs, J=tangent, quadrature=d.QGauss(quadrature),
+        atol=1e-11, rtol=1e-10,
+    )
+    return u, report
+
+
 def solve_and_verify(cells=16, degree=2, quadrature=6, cache_dir=None, compiler="c++"):
     """Return the accepted displacement and the independent solver checks."""
     u, Pi, R, K, stress_R, bcs = problem(cells, degree)

@@ -51,9 +51,10 @@ def test_guide_invalid_export_preserves_mask_from_previous_open(guide_modules, t
     assert np.count_nonzero(rerun.point_data["psi_valid"] == 0) == 3
 
 
-def test_guide_exports_the_converged_displacement(guide_modules, monkeypatch, tmp_path):
+def test_guide_and_native_export_the_same_converged_displacement(guide_modules, monkeypatch, tmp_path):
     _, export = guide_modules
-    guide = Path(__file__).resolve().parents[2] / "examples/guides/hyperelastic/stresses.py"
+    examples = Path(__file__).resolve().parents[2] / "examples"
+    guide = examples / "guides/hyperelastic/stresses.py"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PYVISTA_OFF_SCREEN", "true")
     result = run_path(str(guide), run_name="__main__")
@@ -74,3 +75,19 @@ def test_guide_exports_the_converged_displacement(guide_modules, monkeypatch, tm
     )
     for name in ("area-and-energy.png", "shear-stresses.png"):
         assert (tmp_path / "hyperelastic-output" / name).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+    native = examples / "native/hyperelastic-stress/finite_strain.py"
+    native_dir = tmp_path / "native"
+    native_dir.mkdir()
+    monkeypatch.chdir(native_dir)
+    worked = run_path(str(native), run_name="__main__")
+    assert worked["report"].converged
+    assert worked["report"].iterations == result["report"].iterations
+    export.compare_vtu(reference, worked["reference"])
+    native_output = native_dir / "hyperelastic-output"
+    export.compare_vtu(reference, pv.read(native_output / "hyperelastic.vtu"))
+    np.testing.assert_array_equal(
+        worked["deformed"].point_data["Cauchy shear stress"],
+        export.tensor_components(reference, "sigma")[:, 0, 1],
+    )
+    assert (native_output / "cauchy-shear.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")

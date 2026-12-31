@@ -133,7 +133,7 @@ test('a runnable guide can preserve a legacy tutorial route and its authored lin
   mkdirSync(path.dirname(file), { recursive: true })
   const chapter = { collection: 'tutorial', id: 'step-44', slug: 'step-44', title: 'Hyperelasticity', status: 'planned' }
   const catalog = { entries: [chapter] }
-  const original = registryRecord(tutorials.find(({ id }) => id === 'hyperelastic'))
+  const original = { ...registryRecord(tutorials.find(({ id }) => id === 'hyperelastic')), related: [chapter.id] }
   const write = (route) => writeFileSync(file, JSON.stringify({ schema_version: 1, entries: [{ ...original, route }] }))
   write('tutorials/hyperelastic')
   const [index, page] = guidePages(catalog, guideCatalog(root))
@@ -141,6 +141,7 @@ test('a runnable guide can preserve a legacy tutorial route and its authored lin
   assert.equal(page.slug, 'tutorials/hyperelastic')
   assert.equal(page.entry.slug, 'hyperelastic')
   assert.equal(page.legacySource, 'docs/tutorials/hyperelastic.md')
+  assert.ok(page.after.includes(sitePath('tutorials/#reading-step-44')))
   write('tutorials/step-44')
   assert.throws(() => guidePages(catalog, guideCatalog(root)), /conflicts with a catalog page/)
 })
