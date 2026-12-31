@@ -24,6 +24,7 @@ _NATIVE_EXPORTS = {
 }
 
 _SHARED_EXPORTS = {
+    "ComponentMask": "kelly_estimator",
     "ConvergenceTable": "convergence_table",
     "DynamicSparsityPattern": "_native",
     "SparsityPattern": "_native",
