@@ -851,9 +851,9 @@ V = s.FunctionSpace(tria, "Lagrange", 2)
 d.DataOut(**fields)
 d.DataOut.attach_dof_handler(self, dh)
 d.DataOut.add_data_vector(self, field, name)
-d.DataOut.build_patches(self, n_subdivisions=None, *, mapping=None)
-d.DataOut.write_vtu(self, path)
-d.DataOut.to_pyvista(self)
+d.DataOut.build_patches(self, n_subdivisions=None, *, mapping=None, invalid="raise")
+d.DataOut.write_vtu(self, path, *, invalid="raise")
+d.DataOut.to_pyvista(self, *, invalid="raise")
 d.write_vtu(path, **fields)
 ```
 
@@ -950,8 +950,36 @@ the previous build. Active field edits, foreign triangulations, incompatible
 handlers, and layouts invalidated by refinement, redistribution or
 renumbering raise an error. Create a fresh output with the current fields
 after a layout change.
-A failed kernel reports the field, cell and patch point. Failed sampling or
-writing preserves an existing destination file.
+
+The default `invalid="raise"` checks each expression at its actual patch
+points. A numerical failure raises a `RuntimeError` with the field name,
+active cell ID, physical point, failing operation and offending value.
+The kernel checks the active branch of each UFL conditional. For example,
+a negative determinant is valid in a determinant field and invalid as
+an argument to `ufl.ln`. A failed build retains the previous explicit
+snapshot. Failed sampling or writing preserves an existing destination file.
+
+Use `invalid="mask"` to show where expressions fail. Both VTU and PyVista
+retain all cells and points. Each expression field `name` gets a scalar
+point array `name_valid`, with 1 for valid samples and 0 for invalid samples.
+At each failed sample, the expression's physical components become NaN.
+Structural vector and tensor padding stays zero, and each other field keeps
+its own values and validity. Mask names must be distinct from all registered
+field names, including cell fields. Layout, ownership, compilation and file
+errors still raise exceptions.
+
+```python
+out = d.DataOut(J=J, log_J=ufl.ln(J))
+out.build_patches(invalid="mask")
+out.write_vtu("diagnostics.vtu", invalid="mask")
+grid = out.to_pyvista(invalid="mask")
+valid = grid.point_data["log_J_valid"] == 1
+```
+
+An export with a different policy from the explicit snapshot samples the
+current fields using the same geometry and subdivision settings. The
+standalone `d.write_vtu(path, **fields)` uses strict evaluation and accepts
+`invalid` as a field name. Use the `DataOut` methods to request masks.
 
 The default geometry is `tria.get_default_mapping()`. Pass a compatible
 degree-one `mapping=` to `build_patches()` to override it, for example

@@ -14,8 +14,13 @@
 
 #include <algorithm>
 #include <exception>
+#include <iomanip>
+#include <limits>
+#include <locale>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -43,8 +48,10 @@ namespace py_dealii::data_out
                             const ExpressionData &data,
                             const Handler &handler,
                             const Mapping &mapping,
-                            const unsigned int subdivisions)
+                            const unsigned int subdivisions,
+                            const bool mask_invalid)
       : name(name)
+      , mask_invalid(mask_invalid)
       , mapping(mapping)
       , constants(std::get<4>(data))
       , library(dlopen(std::get<0>(data).c_str(), RTLD_NOW | RTLD_LOCAL))
@@ -83,6 +90,11 @@ namespace py_dealii::data_out
           output_count != components)
         throw std::invalid_argument("DataOut field " + name + ": kernel buffer sizes do not match");
       batch = symbol<Batch>("dealii_ufl_batch_v1");
+      if (!mask_invalid)
+        {
+          diagnose = symbol<Diagnose>("dealii_ufl_diagnose_v1");
+          flags |= dealii::update_quadrature_points;
+        }
 
       // The first vector is sampled by DataOut. A coefficient-free expression
       // still needs an attached vector to register a native postprocessor.
@@ -152,13 +164,19 @@ namespace py_dealii::data_out
     std::vector<std::string>
     get_names() const override
     {
-      return std::vector<std::string>(components, name);
+      std::vector<std::string> names(components, name);
+      if (mask_invalid)
+        names.push_back(name + "_valid");
+      return names;
     }
 
     std::vector<dealii::DataComponentInterpretation::DataComponentInterpretation>
     get_data_component_interpretation() const override
     {
-      return std::vector(components, kind);
+      std::vector interpretations(components, kind);
+      if (mask_invalid)
+        interpretations.push_back(dealii::DataComponentInterpretation::component_is_scalar);
+      return interpretations;
     }
 
     dealii::UpdateFlags
@@ -186,6 +204,13 @@ namespace py_dealii::data_out
     {
       if (failure)
         std::rethrow_exception(failure);
+    }
+
+    void
+    raise_invalid_sample() const
+    {
+      if (invalid_sample)
+        throw assembly::PointwiseEvaluationError(invalid_sample->message);
     }
 
   private:
@@ -224,6 +249,39 @@ namespace py_dealii::data_out
 
     using Count = unsigned int (*)();
     using Batch = int (*)(int, const unsigned char *, const double *, double *);
+    using Diagnose = const char *(*)(const double *, double *, double *);
+
+    struct InvalidSample
+    {
+      unsigned int cell_index;
+      std::string message;
+    };
+
+    template <typename Cell>
+    void
+    record_invalid_sample(const Cell &cell,
+                          const std::size_t sample,
+                          const dealii::Point<spacedim> &point,
+                          const double *input,
+                          double *output) const
+    {
+      double value;
+      const char *operation = diagnose(input, output, &value);
+      if (operation == nullptr)
+        throw std::logic_error("DataOut checked kernel and diagnostic replay disagree");
+      std::lock_guard lock(failure_mutex);
+      const auto cell_index = cell->active_cell_index();
+      // Each cell is visited once and the batch reports its first failing point.
+      if (invalid_sample && invalid_sample->cell_index <= cell_index)
+        return;
+      std::ostringstream message;
+      message.imbue(std::locale::classic());
+      message << std::setprecision(std::numeric_limits<double>::max_digits10)
+              << "DataOut field '" << name << "', cell " << cell->id().to_string()
+              << ", patch point " << sample << " at (" << point << "): "
+              << operation << ", offending value " << value;
+      invalid_sample = InvalidSample{cell_index, message.str()};
+    }
 
     template <typename Signature>
     Signature
@@ -306,22 +364,45 @@ namespace py_dealii::data_out
           }
       const std::vector<unsigned char> active(n_points, 1);
       std::vector<double> result(n_points * components);
-      if (const int status = batch(n_points, active.data(), packed.data(), result.data()))
-        throw assembly::PointwiseEvaluationError(
-          "DataOut field '" + name + "', cell " + cell->id().to_string() +
-          ", patch point " + std::to_string(status - 1) + ": non-finite result or invalid domain");
+      if (mask_invalid)
+        for (auto &point : output)
+          point[components] = 1.;
+      for (std::size_t start = 0; start < n_points;)
+        {
+          const int status = batch(n_points - start, active.data() + start,
+                                   packed.data() + start * inputs.size(),
+                                   result.data() + start * components);
+          if (status == 0)
+            break;
+          if (status < 0 || static_cast<std::size_t>(status) > n_points - start)
+            throw std::logic_error("DataOut checked kernel returned an invalid batch status");
+          const std::size_t sample = start + status - 1;
+          auto *row = result.data() + sample * components;
+          if (!mask_invalid)
+            {
+              record_invalid_sample(cell, sample, input.evaluation_points[sample],
+                                    packed.data() + sample * inputs.size(), row);
+              return;
+            }
+          std::fill_n(row, components, std::numeric_limits<double>::quiet_NaN());
+          output[sample][components] = 0.;
+          // Earlier rows succeeded. Resume at the next point after the failure.
+          start = sample + 1;
+        }
       for (std::size_t q = 0; q < n_points; ++q)
         for (unsigned int component = 0; component < components; ++component)
           output[q][component] = result[q * components + component];
     }
 
     const std::string name;
+    const bool mask_invalid;
     unsigned int components;
     dealii::DataComponentInterpretation::DataComponentInterpretation kind;
     const Mapping &mapping;
     const std::vector<double> constants;
     const std::unique_ptr<void, LibraryClose> library;
     Batch batch;
+    Diagnose diagnose = nullptr;
     std::vector<Input> inputs;
     std::vector<dealii::Vector<double>> fields;
     std::vector<dealii::UpdateFlags> field_flags;
@@ -330,6 +411,7 @@ namespace py_dealii::data_out
     dealii::Quadrature<dim> secondary_rule;
     mutable std::mutex failure_mutex;
     mutable std::exception_ptr failure;
+    mutable std::optional<InvalidSample> invalid_sample;
   };
 }
 

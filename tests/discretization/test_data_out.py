@@ -333,7 +333,7 @@ def test_validation_and_atomic_replace(tmp_path, monkeypatch):
             temporary.write_bytes(b"partial output")
             raise RuntimeError("simulated write failure")
 
-    monkeypatch.setattr(out, "_patches_for_output", FailedWrite)
+    monkeypatch.setattr(out, "_patches_for_output", lambda invalid: FailedWrite())
     with pytest.raises(OSError, match=r"Could not write VTU.*solution.vtu"):
         out.write_vtu(path)
     assert path.read_bytes() == original
@@ -537,6 +537,8 @@ def test_pyvista_matches_native_vtu(tmp_path, monkeypatch, pyvista, triangle, de
     def unexpected_io(*args, **kwargs):
         pytest.fail("to_pyvista() attempted a filesystem round trip")
 
+    patch_type = type(explicit._patches_for_output("raise"))
+
     # Import the optional dependency and read the reference before blocking I/O.
     # Also intercept the native writer in case it is called directly.
     with monkeypatch.context() as blocked:
@@ -545,7 +547,7 @@ def test_pyvista_matches_native_vtu(tmp_path, monkeypatch, pyvista, triangle, de
         blocked.setattr(os, "open", unexpected_io)
         blocked.setattr("dealii.data_out.TemporaryDirectory", unexpected_io)
         blocked.setattr(pyvista, "read", unexpected_io)
-        blocked.setattr(type(explicit._built), "write_vtu", unexpected_io)
+        blocked.setattr(patch_type, "write_vtu", unexpected_io)
         for out in (explicit, d.DataOut(**fields)):
             grid = out.to_pyvista()
             assert isinstance(grid, pyvista.UnstructuredGrid)
