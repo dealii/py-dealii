@@ -476,7 +476,7 @@ test('one committed percent script produces a checked chapter, downloads and the
   put('examples/step2/step2.py', '# %% [markdown]\n# # Existing sibling\n# %%\nprint(7)\n')
   const base = commit('Publish an existing sibling')
   const script = 'examples/step104/step104.py'
-  const source = '# %% [markdown]\n# # One-file Stokes fixture\n# %% id="answer"\nprint("verified value", 6 * 7)\n'
+  const source = readFileSync(path.join(project, 'tests/documentation/fixtures/teaching_curve.py'), 'utf8')
   const executions = path.join(root, 'executions')
   const cold = path.join(root, 'baseline')
   const stage = path.join(project, 'scripts/notebook_reuse.py')
@@ -488,7 +488,7 @@ test('one committed percent script produces a checked chapter, downloads and the
   const head = commit('Add the canonical script only')
   assert.equal(git('diff', '--name-status', base, head), 'A\t' + script)
   const entry = readCatalog(repository).entries.find(({ id }) => id === 'step-104')
-  assert.equal(entry.title, 'One-file Stokes fixture')
+  assert.equal(entry.title, 'Plot a quadratic')
   assert.deepEqual(entry.prerequisites, ['step-22', 'step-64'])
   assert.match(entry.description, /Portable matrix-free Stokes solver/)
   assert.match(entry.upstream.program, /examples\/step-104\/step-104\.cc$/)
@@ -523,7 +523,9 @@ test('one committed percent script produces a checked chapter, downloads and the
   assert.ok(landing.includes('id="reading-step-104"'))
   assert.ok(landing.includes('href="/py-dealii/tutorials/#reading-step-64"'))
   const article = readFileSync(path.join(dist, chapter, 'index.html'), 'utf8')
-  assert.match(article, /<pre>verified value 42/)
+  const curve = [...elements(parse(article))].find((node) =>
+    node.tagName === 'img' && attrs(node).alt === 'Figure from cell curve')
+  assert.ok(curve, 'ordinary Matplotlib display appears inline with alt text')
   assert.ok(article.includes(entry.upstream.documentation))
   assert.ok(article.includes(entry.upstream.program))
   const map = [...elements(parse(article))].find(({ tagName }) => tagName === 'tutorial-map')
@@ -547,7 +549,14 @@ test('one committed percent script produces a checked chapter, downloads and the
   const notebook = JSON.parse(Buffer.from(zip['step104.ipynb']))
   assert.match(notebook.cells[0].source, /Original C\+\+ tutorial/)
   assert.equal(notebook.cells[1].execution_count, 1)
-  assert.match(JSON.stringify(notebook.cells[1].outputs), /verified value 42/)
+  assert.ok(notebook.cells[1].source.includes('plt.show()'))
+  assert.equal(notebook.cells.length, 2)
+  const output = notebook.cells[1].outputs.find((output) => output.data?.['image/png'])
+  assert.ok(output, 'the same figure is in the downloaded notebook')
+  const siteFigure = readFileSync(path.join(dist, attrs(curve).src.replace(/^\/py-dealii\//, '')))
+  const pixels = (bytes) => sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.deepEqual(await pixels(siteFigure), await pixels(Buffer.from(output.data['image/png'], 'base64')))
+  assert.deepEqual(JSON.parse(Buffer.from(zip['manifest.json'])).execution.checks, [])
 
   const image = path.join(root, 'image')
   assert.match(py(['-c', [
@@ -563,9 +572,25 @@ test('one committed percent script produces a checked chapter, downloads and the
   assert.deepEqual(readFileSync(path.join(image, 'downloads', prefix, 'step104.ipynb')),
     Buffer.from(zip['step104.ipynb']))
 
+  const test = 'tests/documentation/test_curve.py'
+  put(test, 'def test_curve():\n    assert True\n')
+  const testOnly = commit('Add an external verification test')
+  const selection = py([path.join(project, '.github/pr_checks.py'), '--revisions', head, testOnly], {
+    input: Buffer.from(test + '\0'), stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  assert.match(selection, /runtime=true/)
+  assert.match(selection, /docs=false/)
+  py(['-c', [
+    'import sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'from pages_publication import publication',
+    'before, after = sys.argv[2:]',
+    'assert not publication(after, after, before, manual=False)[0]',
+  ].join('\n'), path.join(project, '.github'), head, testOnly])
+
   rmSync(path.join(repository, script))
   const deleted = commit('Remove the canonical script only')
-  const removal = py([path.join(project, '.github/pr_checks.py'), '--revisions', head, deleted],
+  const removal = py([path.join(project, '.github/pr_checks.py'), '--revisions', testOnly, deleted],
     { input: paths, stdio: ['pipe', 'pipe', 'pipe'] })
   assert.match(removal, /notebook=true/)
   const clean = path.join(root, 'removed')

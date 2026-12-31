@@ -200,11 +200,13 @@ def clean_outputs(notebook, settings, private_paths):
                 if data:
                     metadata = output.metadata.get("image/png", {})
                     output.metadata = {}
-                    if "image/png" in data and isinstance(metadata, dict):
-                        labels = {key: redact(metadata[key], private_paths) for key in ("alt", "caption")
-                                  if isinstance(metadata.get(key), str)}
-                        if labels:
-                            output.metadata["image/png"] = labels
+                    if "image/png" in data:
+                        labels = {"alt": f"Figure from cell {cell.id}"}
+                        if isinstance(metadata, dict):
+                            labels.update({key: redact(metadata[key], private_paths)
+                                           for key in ("alt", "caption")
+                                           if isinstance(metadata.get(key), str) and metadata[key].strip()})
+                        output.metadata["image/png"] = labels
                     output.data = data
                     outputs.append(output)
             if widget and not any("image/png" in output.get("data", {}) for output in outputs):
@@ -259,6 +261,8 @@ def inspect_outputs(notebook, entry, settings):
         checks.append({**check, "actual": actual})
     if reported:
         raise ValueError("undeclared numerical measurements")
+    if not outputs:
+        raise ValueError("no visible notebook results")
     return [{"cell": cell, "kinds": sorted(kinds)} for cell, kinds in outputs.items()], checks
 
 
