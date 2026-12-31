@@ -1,0 +1,11 @@
+{
+  "description": "Display a scalar solution with mesh edges and export the same field to VTU.",
+  "order": 40,
+  "related": [
+    "step-3#export-and-view-the-solution",
+    "native/adaptive-poisson#solve-estimate-mark-and-refine"
+  ],
+  "expected_outputs": [
+    {"cell": "solution-with-mesh-edges", "kind": "image"}
+  ]
+}
