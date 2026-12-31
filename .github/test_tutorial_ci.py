@@ -157,6 +157,17 @@ class TutorialTreeTest(unittest.TestCase):
         self.assertEqual(len(changes["entries"]), 2)
         self.assertEqual(changes["catalog_landings"], [])
 
+    def test_runtime_test_only_change_keeps_trusted_pages_inputs(self):
+        _, catalog_base = self.catalog_fixture()
+        changed_test = "tests/integration/test_example.py"
+        self.write(changed_test, "def test_fixture():\n    assert True\n")
+        candidate = self.commit()
+        before, after = snapshot(catalog_base), snapshot(candidate)
+        self.assertEqual(before, after)
+        self.assertEqual(select([changed_test], tutorials=before != after, revisions=(before, after)),
+                         {"runtime"})
+        self.assertFalse(self.eligible(candidate, candidate, catalog_base))
+
     def test_catalog_tracks_labels_on_both_ends_of_reading_links(self):
         entries, catalog_base = self.catalog_fixture()
         entries[0]["title"] = "Updated tutorial title"

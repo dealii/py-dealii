@@ -16,6 +16,7 @@ jobs:
       docs: ${{ steps.paths.outputs.docs }}
       compiler: ${{ steps.paths.outputs.compiler }}
       runtime: ${{ steps.paths.outputs.runtime }}
+      runtime_plan: ${{ steps.paths.outputs.runtime_plan }}
       notebook: ${{ steps.paths.outputs.notebook }}
       notebook_generation: ${{ steps.paths.outputs.notebook_generation }}
       dependencies: ${{ steps.paths.outputs.dependencies }}
@@ -24,11 +25,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Test the affected-check plan and required gate
+        run: python3 -m unittest discover -s .github -p test_pr_checks.py
+
       - name: Select tests from the merge commit and its base parent
         id: paths
         run: |
           git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
-          python3 .github/pr_checks.py --revisions HEAD^1 HEAD < "$RUNNER_TEMP/files" >> "$GITHUB_OUTPUT"
+          python3 .github/pr_checks.py --revisions HEAD^1 HEAD \
+            --summary "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/files" >> "$GITHUB_OUTPUT"
 
       - name: Verify changed tutorial inventory against the upstream pins
         run: |
@@ -48,6 +53,8 @@ jobs:
       contents: read
       packages: read
     uses: ./.github/workflows/runtime.yml
+    with:
+      affected_runtime_plan: ${{ needs.changes.outputs.runtime_plan }}
 
   notebook:
     needs: changes
@@ -96,6 +103,7 @@ jobs:
           if changes["result"] != "success":
               raise SystemExit("Could not select the required tests")
           selected = changes["outputs"]
+          selected.pop("runtime_plan", None)
           if not jobs or set(selected) != set(jobs):
               raise SystemExit("Test selection and required jobs disagree")
           for name, job in jobs.items():
