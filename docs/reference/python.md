@@ -2293,40 +2293,72 @@ execution belong to the [proposed adaptive contract](../adaptive-contract.md)
 and [project plan](../plan.md). The [standalone compiler](ufl.md) has its own,
 separate element and form coverage.
 
-## Convergence tables
+## Data tables
 
-A `ConvergenceTable` owns its data and is available on the module and every
-dimension context. The same column selection and order apply to text, TeX,
-notebook display and DataFrame export.
+`TableHandler` stores ordered rows in native deal.II table storage. Both
+`TableHandler` and `ConvergenceTable` are available on the module and on
+every dimension context. Text, TeX, HTML and DataFrame export share the
+selected columns and their order.
 
-```python
-d.ConvergenceTable()
-d.ConvergenceTable.add_value(self, key, value)
-d.ConvergenceTable.add_row(self, **values)
-d.ConvergenceTable.evaluate_convergence_rates(self, key, mode)
-d.ConvergenceTable.set_column_order(self, keys)
-d.ConvergenceTable.add_column_to_supercolumn(self, key, superkey)
-d.ConvergenceTable.set_precision(self, key, digits)
-d.ConvergenceTable.set_scientific(self, key, enabled=True)
-d.ConvergenceTable.set_tex_caption(self, key, caption)
-d.ConvergenceTable.set_tex_supercaption(self, superkey, caption)
-d.ConvergenceTable.set_tex_table_caption(self, caption)
-d.ConvergenceTable.set_tex_table_label(self, label)
-d.ConvergenceTable.set_tex_format(self, key, format="c")
-d.ConvergenceTable.write_text(self, path=None)
-d.ConvergenceTable.write_tex(self, path, with_header=True)
-d.ConvergenceTable.to_pandas(self)
+```text wrap
+d.TableHandler()
+d.TableHandler.add_value(self, key, value)
+d.TableHandler.add_row(self, **values)
+d.TableHandler.set_column_order(self, keys)
+d.TableHandler.add_column_to_supercolumn(self, key, superkey)
+d.TableHandler.set_precision(self, key, digits)
+d.TableHandler.set_scientific(self, key, enabled=True)
+d.TableHandler.set_tex_caption(self, key, caption)
+d.TableHandler.set_tex_supercaption(self, superkey, caption)
+d.TableHandler.set_tex_table_caption(self, caption)
+d.TableHandler.set_tex_table_label(self, label)
+d.TableHandler.set_tex_format(self, key, format="c")
+d.TableHandler.write_text(self, path=None)
+d.TableHandler.write_tex(self, path, with_header=True)
+d.TableHandler.to_dataframe(self)
+d.TableHandler.to_pandas(self)
 ```
 
 `add_row` validates every entry before appending. The first call establishes or
 fixes the schema, and later calls provide the same columns in any keyword
 order. Use `add_value` to fill a row one column at a time. With this method
 alone, new columns can be introduced while filling the first row. Finish each
-row before adding another entry to the same column, using `add_row`, evaluating
-rates, or exporting. Invalid or incomplete rows raise a Python exception.
-Values are finite real numbers, strings or integers in the native range
-(`int` for negative integers, `uint64_t` for nonnegative integers).
-Scientific formatting and rate calculation require numeric columns.
+row before adding another entry to the same column, using `add_row` or
+exporting. Values can be finite real numbers, strings or integers in the
+native range (`int` for negative integers, `uint64_t` for nonnegative integers).
+Scientific formatting requires a numeric column.
+
+```python
+import dealii as d
+
+table = d.TableHandler()
+table.add_value("cells", 64)
+table.add_value("area", 3.141592653589793)
+table.add_row(cells=256, area=3.141592653589793)
+table.set_precision("area", 6)
+table  # In a notebook, render the table as the final expression.
+```
+
+`write_text()` returns the formatted text. Both writers accept filesystem
+paths and raise `OSError` on file errors. TeX captions are passed to deal.II as
+TeX, and column alignment accepts `"l"`, `"c"`, or `"r"`. The inline
+HTML representation escapes column headers and cell text. To export an
+independent DataFrame, install the optional dependency with `pip install pandas`
+and call `table.to_dataframe()`. The original `to_pandas()` spelling also
+works. Both methods expand groups to distinct columns and preserve values
+before display rounding, including large integer values in mixed columns.
+
+## Convergence tables
+
+`ConvergenceTable` offers the same table operations and adds deal.II rate
+calculation. Finish the current row before asking for rates.
+
+```text wrap
+d.ConvergenceTable()
+d.ConvergenceTable.evaluate_convergence_rates(self, key, mode)
+d.ConvergenceTable.to_dataframe(self)
+d.ConvergenceTable.to_pandas(self)
+```
 
 `reduction_rate` is the preceding value divided by the current value.
 `reduction_rate_log2` (also `"log2"`) is the base-2 logarithm of the absolute
@@ -2339,14 +2371,6 @@ the same rate again reuses its column. Group each rate source under its own
 name, as deal.II does automatically. Other columns can be grouped under custom
 headings. Use a group name in the column order to display all its members.
 
-`write_text()` returns the formatted text. Both writers accept filesystem
-paths and raise `OSError` on file errors. TeX captions are passed to deal.II as
-TeX, and column alignment accepts `"l"`, `"c"`, or `"r"`. `display(table)`
-provides an escaped HTML table with plain text available in Jupyter. Call
-`to_pandas()` after installing the optional dependency with `pip install pandas`.
-The returned DataFrame owns its data. It expands groups to distinct column keys
-such as `L2` and `L2...red.rate.log2`, and uses values before display rounding.
-
 ```python
 import dealii as d
 
@@ -2357,7 +2381,7 @@ table.evaluate_convergence_rates("L2", "log2")
 table.set_tex_caption("L2", r"$L^2$")
 table.set_tex_supercaption("L2", r"$L^2$ error and order")
 table.write_tex("convergence.tex", with_header=False)
-print(table.write_text())
+table  # Render the error and rate columns inline in a notebook.
 ```
 
 The [convergence table example](../../examples/convergence_table/convergence_table.py)
