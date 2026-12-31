@@ -43,6 +43,7 @@ nanobind_add_module(_native
   cpp/discretization/triangulation_manifold_bindings.cc
   ${pair_sources})
 target_sources(_native PRIVATE cpp/discretization/kelly_estimator.cc)
+target_sources(_native PRIVATE cpp/discretization/derivative_approximation.cc)
 target_include_directories(_native PRIVATE cpp "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(_native PRIVATE dealii::dealii ${CMAKE_DL_LIBS})
 set_target_properties(_native PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)

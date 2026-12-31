@@ -1631,6 +1631,30 @@ the active-cell count from four to ten.
 python examples/adaptation/kelly_refine.py
 ```
 
+## Cellwise gradient approximation
+
+```text wrap
+d.DerivativeApproximation.approximate_gradient(solution, *, component=0, mapping=None)
+```
+
+Pass a constraint-distributed scalar or homogeneous vector FE_Q function
+on a planar quadrilateral mesh. A compatible explicit mapping overrides
+the default linear mapping. The optional zero-based component selects a
+single field component for the reconstruction. The operation is also
+available on `d.Dimensions(2)`.
+
+The result is mesh-bound `CellData` in active-cell index order, with the
+native float precision preserved. Each value is the unscaled Euclidean
+norm of the gradient reconstructed from neighboring cell midpoint values.
+Pointwise UFL differentiation and Kelly face jumps measure different
+quantities. Apply any cell-size weighting separately before marking for
+refinement.
+
+Nonconforming neighbors participate in the reconstruction. A cell with
+insufficient independent midpoint directions raises `ValueError`. The
+underlying deal.II namespace also contains a second-derivative approximation
+and a per-cell derivative tensor API for possible extensions.
+
 ## Exact error norms
 
 Use `errornorm` for one global scalar and `errornorms` for a dictionary of

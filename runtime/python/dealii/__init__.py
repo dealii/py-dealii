@@ -6,6 +6,7 @@ from .assembly import AssembledSystem, DirichletBC, assemble, assemble_system
 from .action import apply
 from .cell_data import CellData, GridRefinement
 from .data_out import DataOut, write_vtu
+from .derivative_approximation import DerivativeApproximation
 from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
@@ -34,6 +35,7 @@ __all__ = [
     "Constant",
     "ConvergenceTable",
     "DataOut",
+    "DerivativeApproximation",
     "Dimensions",
     "DirichletBC",
     "DoFHandler",

@@ -92,6 +92,7 @@ _NAMESPACES = {
     "GridRefinement": {
         "refine_and_coarsen_fixed_number", "refine_and_coarsen_fixed_fraction",
     },
+    "DerivativeApproximation": {"approximate_gradient"},
     "KellyErrorEstimator": {"estimate"},
 }
 

@@ -15,6 +15,8 @@
 
 namespace py_dealii
 {
+  void register_derivative_approximation(nb::module_ &module);
+
   void
   register_pair_2_2(nb::module_ &module)
   {
@@ -31,6 +33,7 @@ namespace py_dealii
     register_triangulation_manifolds(module, triangulation);
     register_dof_cells(module, handler);
     register_cell_data(module);
+    register_derivative_approximation(module);
     register_kelly_estimator(module);
     register_fe_values<2>(module);
     register_dof_support_points(module);
