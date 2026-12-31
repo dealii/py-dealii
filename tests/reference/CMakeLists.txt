@@ -30,6 +30,9 @@ add_executable(poisson_reference poisson_reference.cc)
 deal_ii_setup_target(poisson_reference)
 add_test(NAME reference_poisson_mixed COMMAND poisson_reference mixed)
 
+add_executable(step10_reference step10/step10_reference.cc)
+deal_ii_setup_target(step10_reference)
+
 add_executable(triangle_amr_reference triangle_amr/triangle_amr.cc)
 deal_ii_setup_target(triangle_amr_reference)
 add_test(NAME reference_triangle_amr COMMAND triangle_amr_reference)
@@ -69,6 +72,9 @@ if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
   add_test(NAME reference_step4_manual_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step4/check_manual.py"
             $<TARGET_FILE:step4_reference>)
+  add_test(NAME reference_step10_runtime
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step10/check.py"
+            $<TARGET_FILE:step10_reference>)
   add_test(NAME reference_step6_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../integration/step6_acceptance.py"
             --oracle $<TARGET_FILE:step6_reference>)
