@@ -6,6 +6,9 @@
 # follows the deal.II authors' [Step-5 source and numerical results](https://github.com/dealii/dealii/tree/02c5025ef5e042381dbd5772a73691520a4b1aea/examples/step-5).
 # It is self-contained and uses NumPy, UFL, Matplotlib, and PyVista.
 #
+# The [tagged Gmsh mesh Guide](https://dealii.github.io/py-dealii/guides/gmsh/)
+# shows how to generate a mesh and import its physical groups in one notebook.
+#
 # Extract the complete bundle so that `circle-grid.inp` sits beside the Python
 # file and notebook. Run `python step5.py` from the extracted directory with
 # `py-dealii[plot]` and PyVista installed. This writes six native VTUs and
