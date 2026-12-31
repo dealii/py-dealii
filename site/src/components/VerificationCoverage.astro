@@ -1,6 +1,4 @@
 ---
-import { sitePath } from '../../scripts/site-base.mjs'
-
 const { coverage } = Astro.props
 const workflow = coverage?.workflow
 const root = workflow && `https://github.com/${workflow.repository}`
@@ -9,8 +7,8 @@ const outcomes = {
   skipped: 'Skipped', in_progress: 'Running', queued: 'Queued', pending: 'Pending',
 }
 const languages = [
-  { id: 'python', label: 'Python', status: 'python' },
-  { id: 'c++', label: 'C++', status: 'cpp' },
+  { id: 'python', label: 'Python' },
+  { id: 'c++', label: 'C++' },
 ].map((language) => ({
   ...language,
   result: coverage?.measurements.find(({ language: id }) => id === language.id),
@@ -26,7 +24,7 @@ const languages = [
       Source commit <a href={`${root}/commit/${workflow.revision}`}><code>{workflow.revision.slice(0, 12)}</code></a>.
     </p>
   )}
-  {languages.map(({ label, status, result }) => (
+  {languages.map(({ label, result }) => (
     <section>
       <h3>{label} code coverage</h3>
       <p>Job outcome: {outcomes[result?.outcome] ?? 'Unavailable'}.</p>
@@ -43,7 +41,6 @@ const languages = [
           ))}</tbody>
         </table>
       ) : <p>Measurement unavailable.</p>}
-      <p><a href={`${sitePath('project-status/')}#coverage-${status}`}>{label} measurement details</a></p>
     </section>
   ))}
 </section>
