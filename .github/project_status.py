@@ -98,6 +98,8 @@ def scope(workflows, name):
                 labels.append("Reusable")
         elif event == "push" and "main" in (events[event] or {}).get("branches", ()):
             labels.append("Main pushes")
+        elif event == "workflow_run" and (events[event] or {}).get("workflows"):
+            labels.append("After " + " / ".join(events[event]["workflows"]))
         else:
             labels.append(EVENT_LABELS.get(event, event.replace("_", " ")))
     return " · ".join(dict.fromkeys(labels))

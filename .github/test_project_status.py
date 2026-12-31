@@ -59,6 +59,7 @@ class ProjectStatusTests(unittest.TestCase):
         self.assertIn("pr.yml/badge.svg?event=pull_request", table)
         self.assertIn("runtime.yml/badge.svg?event=push&branch=main", table)
         self.assertIn("dependencies.yml/badge.svg?event=workflow_dispatch", table)
+        self.assertIn("After Full verification / Code coverage", table)
 
     def test_coverage_zero_is_measured_and_failed_rerun_does_not_find_older_data(self):
         older = {**run(40, event="push"), "run_attempt": 1}
