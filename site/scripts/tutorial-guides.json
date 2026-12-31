@@ -167,14 +167,122 @@
       "status": "published",
       "source": "examples/guides/derived-fields/derived_fields.py",
       "inputs": [],
-      "related": ["step-3", "step-5"],
+      "related": [
+        "step-3",
+        "step-5"
+      ],
       "run_profile": {
         "command": "python derived_fields.py"
       },
       "expected_outputs": [
-        {"cell": "readback", "kind": "text"},
-        {"cell": "interface", "kind": "text"},
-        {"cell": "figure", "kind": "image"}
+        {
+          "cell": "readback",
+          "kind": "text"
+        },
+        {
+          "cell": "interface",
+          "kind": "text"
+        },
+        {
+          "cell": "figure",
+          "kind": "image"
+        }
+      ]
+    },
+    {
+      "id": "step6-flux-jump",
+      "route": "guides/step6-flux-jump",
+      "title": "Step 6 extension · A custom face jump indicator",
+      "description": "Integrate squared normal derivative jumps across a hanging interface.",
+      "source": "examples/guides/step6-flux-jump/flux_jump.py",
+      "status": "published",
+      "inputs": [],
+      "related": [
+        "step-6"
+      ],
+      "run_profile": {
+        "command": "python flux_jump.py",
+        "execution": {
+          "checks": [
+            {
+              "cell": "jump-results",
+              "name": "affine_integral",
+              "expected": 0,
+              "atol": 1e-12,
+              "rtol": 0
+            },
+            {
+              "cell": "jump-results",
+              "name": "manufactured_integral",
+              "expected": 16,
+              "atol": 1e-12,
+              "rtol": 0
+            }
+          ]
+        }
+      },
+      "expected_outputs": [
+        {
+          "cell": "jump-results",
+          "kind": "table"
+        }
+      ]
+    },
+    {
+      "id": "step6-solution-transfer",
+      "route": "guides/step6-solution-transfer",
+      "title": "Step 6 extension · Transfer a solution and start CG from it",
+      "description": "Transfer a constrained field through one mesh change and compare two CG starts.",
+      "source": "examples/guides/step6-solution-transfer/solution_transfer.py",
+      "status": "published",
+      "inputs": [],
+      "related": [
+        "step-6"
+      ],
+      "run_profile": {
+        "command": "python solution_transfer.py",
+        "execution": {
+          "checks": [
+            {
+              "cell": "transfer-results",
+              "name": "polynomial_error",
+              "expected": 0,
+              "atol": 1e-13,
+              "rtol": 0
+            },
+            {
+              "cell": "transfer-results",
+              "name": "old_cells",
+              "expected": 20,
+              "atol": 0,
+              "rtol": 0
+            },
+            {
+              "cell": "transfer-results",
+              "name": "adapted_cells",
+              "expected": 38,
+              "atol": 0,
+              "rtol": 0
+            },
+            {
+              "cell": "transfer-results",
+              "name": "same_target",
+              "expected": 1,
+              "atol": 0,
+              "rtol": 0
+            }
+          ]
+        }
+      },
+      "expected_outputs": [
+        {
+          "cell": "transfer-results",
+          "kind": "table"
+        },
+        {
+          "cell": "transfer-results",
+          "kind": "text"
+        }
       ]
     }
   ]

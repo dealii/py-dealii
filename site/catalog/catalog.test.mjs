@@ -162,10 +162,33 @@ test('build emits both browsable catalogs, valid reading links and existing guid
   assert.ok(step6Links.includes(upstream.documentation))
   assert.ok(step6Links.includes(upstream.source))
   const guides = attributes(page('guides'), 'a', 'href')
-  for (const { route, status, landingLabel } of guideCatalog()) {
+  const registry = guideCatalog()
+  for (const [id, cell, notebook] of [
+    ['step6-flux-jump', 'jump-results', 'flux_jump.ipynb'],
+    ['step6-solution-transfer', 'transfer-results', 'solution_transfer.ipynb'],
+  ]) {
+    const extension = registry.find((guide) => guide.id === id)
+    assert.equal(extension?.status, 'published')
+    assert.ok(extension.related.includes('step-6'))
+    const chapter = page(extension.route)
+    const result = chapter.find(({ attrs }) => attrs.some(({ name, value }) =>
+      name === 'data-notebook-cell' && value === cell))
+    assert.ok(result, `rendered result cell for ${id}`)
+    const table = [...elements(result)].find(({ tagName }) => tagName === 'table')
+    assert.ok(table, `inline table for ${id}`)
+    assert.equal([...elements(table)].filter(({ tagName }) => tagName === 'tr').length, 3)
+    assert.ok(attributes(chapter, 'a', 'href').includes(sitePath(`downloads/guide/${id}/${notebook}`)))
+  }
+  for (const { route, status, landingLabel, related } of registry) {
     if (status === 'implemented') continue
     if (landingLabel) assert.ok(tutorialLinks.includes(sitePath(`${route}/`)), `landing link for ${route}`)
     assert.ok(guides.includes(sitePath(`${route}/`)), `Guide index link for ${route}`)
-    assert.ok(page(route).length)
+    const guide = page(route)
+    assert.ok(guide.length)
+    if (related.includes('step-6')) {
+      assert.ok(step6Links.includes(sitePath(`${route}/`)), `Step 6 link to ${route}`)
+      assert.ok(attributes(guide, 'a', 'href').includes(sitePath('tutorials/step-6/')),
+        `${route} link back to Step 6`)
+    }
   }
 })
