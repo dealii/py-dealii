@@ -54,7 +54,7 @@ def _error_integration_inputs(operation, u, exact, quadrature, mapping, *, defau
     layout_generation = handler.layout_generation
     if (space.ufl_element().reference_value_shape or
             not isinstance(space.finite_element, _native().FE_Q)):
-        raise NotImplementedError("Error integration requires a scalar Q1 or Q2 field")
+        raise NotImplementedError("Error integration requires a scalar FE_Q field")
     mapping = _resolve_mapping(tria, mapping)
     if quadrature is not None or not defaults:
         quadrature = _native_quadrature(quadrature)
@@ -70,7 +70,7 @@ def _error_integration_inputs(operation, u, exact, quadrature, mapping, *, defau
 
 
 def errornorm(exact, u, norm, *, quadrature=None, mapping=None):
-    """Return one global error norm for a scalar Q1 or Q2 field."""
+    """Return one global error norm for a scalar FE_Q field."""
     return errornorms(exact, u, (norm,), quadrature=quadrature, mapping=mapping)[norm]
 
 
@@ -134,7 +134,7 @@ class VectorTools:
 
     @staticmethod
     def integrate_difference(u, exact, *, quadrature, norm, mapping=None):
-        """Return owning cellwise error norms for a snapshot of a scalar Q1 or Q2 field."""
+        """Return owning cellwise error norms for a snapshot of a scalar FE_Q field."""
         norm_name = _norm_name(norm)
         tria, inputs = _error_integration_inputs(
             "VectorTools.integrate_difference", u, exact, quadrature, mapping,

@@ -92,10 +92,13 @@ namespace py_dealii
       });
 
     nb::class_<ScalarElement, Element>(module, "FE_Q")
-      .def(nb::new_([](const unsigned int degree) {
-        if (degree == 0)
-          throw std::invalid_argument("FE_Q needs a positive degree");
-        return std::make_unique<ScalarElement>(degree);
+      .def(nb::new_([](const nb::typed<nb::handle, nb::int_> degree) {
+        if (PyBool_Check(degree.ptr()) || !PyIndex_Check(degree.ptr()))
+          throw nb::type_error("FE_Q degree must be an integer");
+        unsigned int value = 0;
+        if (!nb::try_cast(degree, value) || value == 0)
+          throw std::invalid_argument("FE_Q needs a positive degree representable by the native unsigned integer type");
+        return std::make_unique<ScalarElement>(value);
       }), nb::arg("degree"));
 
     if constexpr (dim == 2 && spacedim == 2)

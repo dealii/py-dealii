@@ -300,8 +300,10 @@ def _scalar_element(cell, family, degree):
     expected = "P" if cell == ufl.triangle else "Q"
     if family not in (expected, "Lagrange"):
         raise ValueError(f"Unsupported {cell} finite element family {family!r} for this reference cell")
-    if isinstance(degree, bool) or not isinstance(degree, Integral) or degree not in (1, 2):
-        raise ValueError("Expected a Lagrange element of degree 1 or 2")
+    if isinstance(degree, bool) or not isinstance(degree, Integral) or degree < 1:
+        raise ValueError("Expected a positive integer Lagrange degree")
+    if cell == ufl.triangle and degree > 2:
+        raise ValueError("Expected a Lagrange element of degree 1 or 2 on triangles")
     native = _native()
     constructor = native.FE_SimplexP if cell == ufl.triangle else native.FE_Q
     return constructor(int(degree))
@@ -336,10 +338,12 @@ class FunctionSpace(ufl.FunctionSpace):
             raise ValueError("The DoF handler belongs to a different triangulation")
         if handler.finite_element is not element:
             raise ValueError("The DoF handler was not distributed with the supplied finite element")
-        if element.degree not in (1, 2) or not 1 <= element.n_components <= triangulation.spacedim:
+        if element.degree < 1 or not 1 <= element.n_components <= triangulation.spacedim:
             raise ValueError(
-                f"Expected a degree 1 or 2 element with up to {triangulation.spacedim} components"
+                f"Expected a positive degree element with up to {triangulation.spacedim} components"
             )
+        if cell == ufl.triangle and element.degree > 2:
+            raise ValueError("Expected a Lagrange element of degree 1 or 2 on triangles")
         if cell == ufl.triangle and element.n_components != 1:
             raise NotImplementedError("Triangle spaces currently support scalar elements")
 

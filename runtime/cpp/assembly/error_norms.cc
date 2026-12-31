@@ -153,9 +153,8 @@ namespace py_dealii::assembly
       validate_layout(layout, mesh_generation, layout_generation);
       const auto &dofs = layout.native();
       const auto &element = dofs.get_fe();
-      if (dynamic_cast<const FE_Q<2> *>(&element) == nullptr ||
-          (element.degree != 1 && element.degree != 2))
-        throw std::invalid_argument("error integration requires a scalar Q1 or Q2 element");
+      if (dynamic_cast<const FE_Q<2> *>(&element) == nullptr)
+        throw std::invalid_argument("error integration requires a scalar FE_Q element");
       if (values.size() != dofs.n_dofs())
         throw std::invalid_argument("the error integration field snapshot has the wrong size");
       const auto *const end = values.data() + values.size();

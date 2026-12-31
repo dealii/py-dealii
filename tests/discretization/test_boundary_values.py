@@ -123,13 +123,12 @@ def test_dof_change_before_result_creation_is_detected(monkeypatch):
         d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
 
 
-@pytest.mark.parametrize("element", [lambda: d.FE_Q(3), lambda: d.FESystem(d.FE_Q(1), 2)])
-def test_unsupported_element(element):
+def test_unsupported_vector_element():
     tria = d.Triangulation()
     d.GridGenerator.hyper_cube(tria)
     dh = d.DoFHandler(tria)
-    dh.distribute_dofs(element())
-    with pytest.raises(ValueError, match="scalar Q1 or Q2"):
+    dh.distribute_dofs(d.FESystem(d.FE_Q(1), 2))
+    with pytest.raises(ValueError, match="scalar FE_Q"):
         d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
 
 

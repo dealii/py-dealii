@@ -1,7 +1,7 @@
 # Python API
 
 Import the runtime as `import dealii as d`. The real-double serial runtime
-supports scalar P1/P2 on triangles and Q1/Q2 tensor elements on the grids
+supports scalar P1/P2 on triangles and positive-degree FE_Q tensor elements on the grids
 listed under [Dimension contexts](#dimension-contexts). Vector Q spaces
 use repeated scalar elements with Cartesian components. See the [installation guide](../installation.md)
 for dependency requirements and the [Poisson](../tutorials/poisson.md) and
@@ -83,7 +83,10 @@ places new vertices on the sphere. The default mapping uses bilinear cells
 between those vertices. See the [surface example](../dimensions-contract.md#surface-reactiondiffusion).
 
 `FunctionSpace(tria, "Lagrange", degree)` selects P on triangles and Q on
-quadrilaterals. Use `"P"` or `"Q"` to require one family. The explicit form
+quadrilaterals. Use `"P"` or `"Q"` to require one family. For example,
+`FunctionSpace(tria, "Q", 5)` uses the native degree-five tensor-product
+element. The explicit `FE_Q(5)` and convenience paths accept the same
+positive integer degree. The explicit form
 `FunctionSpace(tria, fe, dh)` retains an already distributed handler and the
 element it was distributed with. On quadrilaterals,
 `VectorFunctionSpace(tria, "Q", degree)` or `"Lagrange"` uses the physical
@@ -91,6 +94,11 @@ dimension for the component count. Set `components=1` for a singleton vector
 with UFL shape `(1,)`. Use the actual space in UFL arguments
 and fields. `V.triangulation`, `V.n_dofs`, `V.dof_handler` and
 `V.finite_element` expose the runtime layout.
+
+Automatic polynomial quadrature uses the degree of the bound space. A
+cached pointwise kernel can be shared by forms with the same arithmetic
+and slot layout. Each assembly still evaluates the basis and quadrature for
+its own space.
 
 The mapping, finite element and geometric handle types below are lazy native exports.
 Importing `dealii` loads the Python module, while requesting one of these
@@ -220,7 +228,7 @@ changes, DoF redistribution, or deletion of the handler.
 
 The default is `dh.triangulation.get_default_mapping()`. Pass a compatible
 `mapping=` to override it for one call. In 2D the operation supports
-scalar Q1/Q2 and P1/P2, and repeated Q elements constructed with
+scalar FE_Q and P1/P2, and repeated Q elements constructed with
 `FESystem`. It is also available as
 `d.Dimensions(2).DoFTools.map_dofs_to_support_points`.
 
@@ -459,7 +467,7 @@ d.SolutionTransfer.prepare(self)
 d.SolutionTransfer.interpolate(self, space, *, bcs=())
 ```
 
-`d.SolutionTransfer(u)` transfers a serial scalar Q1 or Q2 field across
+`d.SolutionTransfer(u)` transfers a serial scalar FE_Q field across
 one local adaptation of a quadrilateral mesh, or a P1 or P2 field across
 one local refinement of a triangular mesh. The same constructor is
 available as `d.Dimensions(2).SolutionTransfer(u)`. See the
@@ -1006,9 +1014,12 @@ The default geometry is `tria.get_default_mapping()`. Pass a compatible
 degree-one `mapping=` to `build_patches()` to override it, for example
 `d.MappingQ1()` on quadrilaterals. The field degree sets the sampling
 order independently of this geometry. Degree-one fields use standard linear
-VTK cells. Q2 quadrilaterals and P2 triangles use one VTK Lagrange cell per
-active cell with nine and six points, respectively. If supplied,
-`n_subdivisions` must equal the field degree.
+VTK cells. Higher-order FE_Q fields and P2 triangles use one VTK Lagrange
+cell per active cell. On a degree-`p` quadrilateral, each patch contains
+`(p + 1)**2` equispaced reference samples mapped to physical coordinates.
+The exported values are evaluated at those samples, which generally differ
+from the FE_Q DoF support points. For a P2 triangle there are six samples.
+If supplied, `n_subdivisions` must equal the field degree.
 
 VTU coordinates and point data use Float32. Each scalar Function produces
 one array under its registered name. A two-component vector uses one
@@ -1090,7 +1101,7 @@ coloring menu to choose the point solution or the cell indicator.
 d.VectorTools.interpolate_boundary_values(dh, boundary_id, value, constraints=None, *, mapping=None)
 ```
 
-Use a distributed serial scalar Q1/Q2 or triangular P1/P2 handler. Pass a
+Use a distributed serial scalar FE_Q or triangular P1/P2 handler. Pass a
 finite real number, a scalar coordinate UFL expression such as
 `ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(dh.triangulation)`, or a
 discrete `Function` whose space uses that exact handler, element and current
@@ -1109,7 +1120,7 @@ An absent ID raises `ValueError`.
 
 Pass an open [`AffineConstraints`](#affine-constraints) object as the fourth
 argument to add boundary prescriptions through the same mapped trace. This
-form returns `None` and supports serial scalar Q1/Q2 in two dimensions.
+form returns `None` and supports serial scalar FE_Q in two dimensions.
 
 Use this snapshot to inspect prescribed values or when eliminating boundary
 DoFs explicitly. Use `DirichletBC` for assembly and solves that prepare
@@ -1591,7 +1602,7 @@ vt.compute_global_error(tria, errors, norm)
 
 Both operations are also available on `d.VectorTools`. The supported norms
 are `vt.L2_norm`, `vt.H1_norm`, `vt.H1_seminorm` and `vt.Linfty_norm`.
-Pass a scalar Q1 or Q2 `Function` on a serial quadrilateral mesh.
+Pass a scalar FE_Q `Function` on a serial quadrilateral mesh.
 The global wrappers follow the same field, mapping and exact-solution
 contracts. Distribution of constraints belongs to the caller. Integration reads a
 snapshot of the current coefficient vector, uses the function's DoF handler
@@ -2134,7 +2145,7 @@ d.apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadratu
 `apply` evaluates the action of a bilinear form on a compatible
 `Function` increment without constructing a global matrix. Both paths support
 serial scalar P1/P2 triangle cell forms and scalar or one- or two-component
-Q1/Q2 quadrilateral cell forms. For triangles, `QGauss(n)` resolves to the
+FE_Q quadrilateral cell forms. For triangles, `QGauss(n)` resolves to the
 native simplex rule of order `n`. MatrixFree accepts `QGauss`, with orders 1
 through 4 on triangles. The FEValues path accepts other compatible
 prescriptions and higher simplex Gauss orders. Both paths use the selected map. Use the default
