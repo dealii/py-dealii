@@ -4,10 +4,15 @@ import starlight from '@astrojs/starlight'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { linkFromGuide } from './scripts/guides.mjs'
-import { sections } from './scripts/manual.mjs'
+import { guideDownloadFile, guides, sections } from './scripts/manual.mjs'
 import { publicationRepository } from './scripts/notebook-site.mjs'
 import { notebookDownloads } from './scripts/notebook-downloads.mjs'
 import { base, github } from './scripts/site-base.mjs'
+
+const guideDownloads = guides.flatMap((guide) => (guide.downloads ?? []).map((source) => ({
+  params: { file: guideDownloadFile(guide, source) },
+  props: { url: new URL(`../${source}`, import.meta.url).href, source },
+})))
 
 export default defineConfig({
   site: process.env.PY_DEALII_SITE_URL,
@@ -17,6 +22,7 @@ export default defineConfig({
   vite: {
     // The prerender bundle lives outside the repository source tree.
     define: {
+      __PY_DEALII_GUIDE_DOWNLOADS__: JSON.stringify(guideDownloads),
       __PY_DEALII_CATALOG__: JSON.stringify({
         root: publicationRepository,
         loader: new URL('./catalog/validate.mjs', import.meta.url).href,

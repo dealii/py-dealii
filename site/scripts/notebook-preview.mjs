@@ -240,7 +240,10 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
           }
         }
         const legacy = [...elements(parse(await (await get(`${prefix}tutorials/poisson/`)).text()))]
-        assert.ok(legacy.some((node) => attrs(node).href === `${prefix}downloads/tutorials/poisson/Poisson.ipynb`))
+        const legacyDownload = `${prefix}downloads/tutorials/poisson/Poisson.ipynb`
+        assert.ok(legacy.some((node) => attrs(node).href === legacyDownload))
+        assert.deepEqual(Buffer.from(await (await get(legacyDownload)).arrayBuffer()),
+          readFileSync(path.join(site, '../notebooks/Poisson.ipynb')))
         if (directory === 'project') {
           const clean = path.join(root, 'offline-guide')
           for (const [filename, bytes] of Object.entries(guideZip)) {
