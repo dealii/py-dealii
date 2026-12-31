@@ -1,0 +1,8 @@
+{
+  "description": "Evaluate squared normal flux jumps from a solved Poisson field across two hanging subfaces.",
+  "order": 20,
+  "expected_outputs": [
+    {"cell": "jumps", "kind": "text"},
+    {"cell": "result", "kind": "image"}
+  ]
+}

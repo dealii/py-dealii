@@ -1,6 +1,7 @@
 {
   "description": "Integrate squared normal derivative jumps across a hanging interface.",
   "related": [
+    "native/adaptive-flux-jumps#count-each-hanging-segment-once",
     "step-6"
   ],
   "expected_outputs": [
