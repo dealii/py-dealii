@@ -2,7 +2,7 @@
 #define PY_DEALII_NATIVE_TYPES_TEMPLATES_H
 
 #include "native_types.h"
-#include "discretization/mapping_q_cache.h"
+#include "mapping_q_cache.h"
 
 #include <deal.II/base/point.h>
 #include <deal.II/dofs/dof_renumbering.h>

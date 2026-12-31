@@ -3,7 +3,7 @@
 
 #include "finite_element_system.h"
 #include "native_types.h"
-#include "discretization/mapping_q_cache.h"
+#include "mapping_q_cache.h"
 
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_nothing.h>

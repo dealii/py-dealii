@@ -1,7 +1,7 @@
 #ifndef PY_DEALII_MAPPING_Q_CACHE_H
 #define PY_DEALII_MAPPING_Q_CACHE_H
 
-#include "discretization/native_types.h"
+#include "native_types.h"
 
 #include <deal.II/fe/mapping_q_cache.h>
 #include <boost/signals2/connection.hpp>
