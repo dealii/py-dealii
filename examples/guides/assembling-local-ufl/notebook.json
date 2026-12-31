@@ -1,0 +1,8 @@
+{
+  "description": "Evaluate local UFL tensors and assemble a constrained Poisson system on a locally refined grid.",
+  "order": 30,
+  "related": ["step-6#assemble-and-adapt"],
+  "expected_outputs": [
+    {"cell": "result", "kind": "text"}
+  ]
+}
