@@ -115,6 +115,8 @@ d.MappingQ1()
 d.FE_Q(degree)
 d.FE_SimplexP(degree)
 d.FESystem(base_element, multiplicity)
+d.FE_Q(degree) ** multiplicity
+d.FESystem(base_element, multiplicity, other_element, other_multiplicity, ...)
 ```
 
 `Mapping` is the native mapping base type. `MappingQ(degree)` supplies a
@@ -131,6 +133,23 @@ or P2 triangle element handle. With the explicit space construction path, distri
 inspect the layout with `dh.n_dofs()`. The handler and space retain the same
 triangulation. The space checks the identity of the triangulation and the
 element the handler was distributed with.
+
+Power is equivalent to repeating a single FE_Q base with the two-argument
+`FESystem` constructor. For multiple FE_Q bases, supply consecutive pairs with
+positive integer multiplicities. deal.II copies each base, retains the
+supplied order and assigns components in that order. For example,
+`d.FESystem(d.FE_Q(2), 2, d.FE_Q(1), 1)` has three components and 22 local
+DoFs on a quadrilateral. Its read-only `base_elements` property gives the
+ordered `(degree, multiplicity)` pairs, and `system_to_component_index(i)`
+returns the native `(component, component_local_index)` pair for local DoF
+`i`. The same constructors work in explicit `Dimensions` contexts and all
+bases must belong to that context.
+
+`is_mixed` identifies systems that combine different FE_Q degrees. You can
+distribute these elements with `DoFHandler` and inspect their native DoF
+layout. `FunctionSpace` and the cell, face and subface evaluators explicitly
+reject mixed elements. Mixed UFL spaces, per-subspace boundary conditions,
+block operators and mixed solvers remain outside this interface.
 
 The triangulation supplies `n_active_cells()`, `boundary_ids()` and
 `refine_global(steps)`, and its `dim`, `spacedim` and `generation`

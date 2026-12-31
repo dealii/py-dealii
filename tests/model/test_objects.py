@@ -63,6 +63,8 @@ class _FE_Q:
 
 
 class _FESystem:
+    is_mixed = False
+
     def __init__(self, element, multiplicity):
         self.degree = element.degree
         self.n_components = multiplicity

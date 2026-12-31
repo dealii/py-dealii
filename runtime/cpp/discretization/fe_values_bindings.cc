@@ -1,5 +1,6 @@
 #include "fe_values_bindings.h"
 #include "dof_cells.h"
+#include "finite_element_system.h"
 #include "quadrature_rule.h"
 
 #include <deal.II/fe/fe_system.h>
@@ -110,6 +111,9 @@ namespace py_dealii
         , flags(checked_flags(requested_flags, volume ? default_flags : face_default_flags))
         , vector(vector.value_or(dynamic_cast<const FESystem<dim> *>(this->element.get()) != nullptr))
       {
+        if (const auto *system = dynamic_cast<const FESystem<dim> *>(this->element.get());
+            system && is_mixed_system(*system))
+          throw std::invalid_argument("FEValues does not support mixed FESystem elements");
         if (this->layout && this->layout->finite_element() != this->element)
           throw std::invalid_argument("the finite element does not match the DoF layout");
         if (!this->vector && this->element->n_components() != 1)

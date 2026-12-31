@@ -1,6 +1,7 @@
 #ifndef PY_DEALII_NATIVE_BINDINGS_TEMPLATES_H
 #define PY_DEALII_NATIVE_BINDINGS_TEMPLATES_H
 
+#include "finite_element_system.h"
 #include "native_types.h"
 
 #include <deal.II/fe/fe_q.h>
@@ -13,11 +14,13 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <limits>
 #include <memory>
 #include <limits>
 #include <stdexcept>
@@ -141,27 +144,80 @@ namespace py_dealii
           return std::make_unique<dealii::FE_SimplexP<dim, spacedim>>(degree);
         }), nb::arg("degree"));
 
-    const auto make_system = [](const ScalarElement &base, const unsigned int multiplicity) {
-      if (multiplicity == 0)
-        throw std::invalid_argument("FESystem needs a positive multiplicity");
-      return std::make_unique<SystemElement>(base, multiplicity);
+    const auto checked_base = [](const nb::handle base) -> const ScalarElement & {
+      const ScalarElement *element = nullptr;
+      if (nb::try_cast(base, element) && element)
+        return *element;
+      if (nb::hasattr(base, "dim") && nb::hasattr(base, "spacedim"))
+        {
+          const auto actual_dim = nb::cast<int>(base.attr("dim"));
+          const auto actual_spacedim = nb::cast<int>(base.attr("spacedim"));
+          if (actual_dim != dim || actual_spacedim != spacedim)
+            throw std::invalid_argument(
+              "FESystem expects dimensions (" + std::to_string(dim) + ", " +
+              std::to_string(spacedim) + "), got (" + std::to_string(actual_dim) + ", " +
+              std::to_string(actual_spacedim) + ")");
+        }
+      throw nb::type_error("FESystem expects a native FE_Q base element");
+    };
+    const auto checked_multiplicity = [](const nb::handle count,
+                                         const unsigned int dofs_per_copy,
+                                         unsigned int &remaining_dofs) {
+      if (PyBool_Check(count.ptr()) || !PyIndex_Check(count.ptr()))
+        throw nb::type_error("FESystem multiplicity must be an integer");
+      unsigned int value = 0;
+      if (!nb::try_cast(count, value) || value == 0 || value > remaining_dofs / dofs_per_copy)
+        throw std::invalid_argument(
+          "FESystem needs a positive multiplicity and representable local DoF count");
+      remaining_dofs -= value * dofs_per_copy;
+      return value;
+    };
+    const auto make_system = [checked_multiplicity](
+                               const ScalarElement &base, const nb::handle multiplicity) {
+      unsigned int remaining_dofs = std::numeric_limits<unsigned int>::max();
+      return std::make_unique<SystemElement>(
+        base, checked_multiplicity(multiplicity, base.n_dofs_per_cell(), remaining_dofs));
     };
     auto system = nb::class_<SystemElement, Element>(module, "FESystem");
-    system.def(nb::new_(make_system), nb::arg("base_element"), nb::arg("multiplicity"));
-    if constexpr (dim != 2 || spacedim != 2)
-      system.def(nb::new_([](nb::handle base, const unsigned int) -> std::unique_ptr<SystemElement> {
-        if (nb::hasattr(base, "dim") && nb::hasattr(base, "spacedim"))
-          {
-            const auto actual_dim = nb::cast<int>(base.attr("dim"));
-            const auto actual_spacedim = nb::cast<int>(base.attr("spacedim"));
-            if (actual_dim != dim || actual_spacedim != spacedim)
-              throw std::invalid_argument(
-                "FESystem expects dimensions (" + std::to_string(dim) + ", " +
-                std::to_string(spacedim) + "), got (" + std::to_string(actual_dim) + ", " +
-                std::to_string(actual_spacedim) + ")");
-          }
-        throw nb::type_error("FESystem expects a native FE_Q base element");
-      }), nb::arg("base_element"), nb::arg("multiplicity"));
+    system
+      .def(nb::new_([checked_base, make_system](
+                      const nb::typed<nb::handle, ScalarElement> base,
+                      const nb::typed<nb::handle, nb::int_> multiplicity) {
+        return make_system(checked_base(base), multiplicity);
+      }), nb::arg("base_element"), nb::arg("multiplicity"))
+      .def(nb::new_([checked_base, checked_multiplicity](
+                      const nb::handle first_base, const nb::handle first_multiplicity,
+                      const nb::args &remaining_pairs) {
+        if (remaining_pairs.size() == 0 || remaining_pairs.size() % 2 != 0)
+          throw nb::type_error("FESystem expects complete (base element, multiplicity) pairs");
+        std::vector<const Element *> bases;
+        std::vector<unsigned int> multiplicities;
+        unsigned int remaining_dofs = std::numeric_limits<unsigned int>::max();
+        const auto append = [&](const nb::handle candidate, const nb::handle count) {
+          const auto &base = checked_base(candidate);
+          bases.push_back(&base);
+          multiplicities.push_back(
+            checked_multiplicity(count, base.n_dofs_per_cell(), remaining_dofs));
+        };
+        append(first_base, first_multiplicity);
+        for (std::size_t i = 0; i < remaining_pairs.size(); i += 2)
+          append(remaining_pairs[i], remaining_pairs[i + 1]);
+        return std::make_unique<SystemElement>(bases, multiplicities);
+      }))
+      .def_prop_ro("base_elements", [](const SystemElement &fe) {
+        nb::list elements;
+        for (unsigned int i = 0; i < fe.n_base_elements(); ++i)
+          elements.append(nb::make_tuple(fe.base_element(i).degree, fe.element_multiplicity(i)));
+        return nb::tuple(elements);
+      })
+      .def_prop_ro("is_mixed", &is_mixed_system<dim, spacedim>)
+      .def("system_to_component_index", [](const SystemElement &fe, const unsigned int i) {
+        if (i >= fe.n_dofs_per_cell())
+          throw nb::index_error("FESystem local DoF index is out of range");
+        return fe.system_to_component_index(i);
+      }, nb::arg("index"));
+    nb::borrow<nb::class_<ScalarElement, Element>>(nb::type<ScalarElement>())
+      .def("__pow__", make_system, nb::arg("multiplicity"), nb::is_operator());
 
     auto handler = nb::class_<DofLayout>(module, "DoFHandler");
     handler.def(nb::init<std::shared_ptr<Mesh>>(), nb::arg("triangulation"))

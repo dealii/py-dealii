@@ -340,6 +340,9 @@ class FunctionSpace(ufl.FunctionSpace):
             if not isinstance(handler, DoFHandler):
                 raise TypeError("Expected a dealii DoFHandler")
 
+        if isinstance(element, _native().FESystem) and element.is_mixed:
+            raise NotImplementedError("FunctionSpace does not support mixed FESystem elements")
+
         if handler.triangulation is not triangulation:
             raise ValueError("The DoF handler belongs to a different triangulation")
         if handler.finite_element is not element:

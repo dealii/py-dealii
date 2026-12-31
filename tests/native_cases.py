@@ -90,6 +90,7 @@ CASES = {
         "native_face_values": ("_native", "test_reference_face_values"),
         "native_mapping_q": ("_native", "test_reference_mapping_q"),
         "native_affine_constraints": ("_native", "test_reference_cells"),
+        "native_fesystem": ("_native", "test_reference_cells"),
         "native_boundary_values": ("_native", "test_reference_boundary_values"),
         "native_solution_transfer": ("_native", "test_reference_solution_transfer"),
         "native_dof_support_points": ("_native", "test_reference_support_points"),
