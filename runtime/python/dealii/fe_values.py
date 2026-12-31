@@ -23,7 +23,7 @@ def FEValues(space_or_mapping, element_or_rule=None, quadrature=None, *, mapping
     and derivatives in physical coordinates. Vector shapes place the
     component axis after the local DoF.
     Use evaluate(expression) to sample a real scalar UFL coordinate expression
-    in quadrature order with update_quadrature_points enabled.
+    in quadrature order. Coordinate inputs require update_quadrature_points.
     """
     return _evaluator("FEValues", space_or_mapping, element_or_rule, quadrature, mapping, flags)
 
@@ -33,6 +33,9 @@ def FEFaceValues(space_or_mapping, element_or_rule=None, quadrature=None, *, map
 
     Call reinit(cell, face_no). The one-dimensional rule yields physical
     points, weights and outward unit normals in addition to shape and field data.
+    Use evaluate(expression) to sample a real scalar UFL expression of the
+    current points and normals. Coordinate and normal inputs require their
+    respective update flags. Samples are returned in quadrature order.
     """
     return _evaluator("FEFaceValues", space_or_mapping, element_or_rule, quadrature, mapping, flags)
 

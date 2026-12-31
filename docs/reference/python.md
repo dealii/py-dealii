@@ -320,8 +320,8 @@ np.testing.assert_allclose(load, phi.T @ weights, atol=1e-12)
 
 ### Evaluate a UFL coordinate expression
 
-Call `fe.evaluate(expression)` after `fe.reinit(cell)` with
-`d.update_quadrature_points` enabled. The result is a read-only
+Call `fe.evaluate(expression)` after `fe.reinit(cell)`. Coordinate inputs
+require `d.update_quadrature_points`. The result is a read-only
 `float64` snapshot of shape `(q,)` in `fe.quadrature_points` row order,
 using the evaluator's current mapping and cell. The expression must use the
 active cell's UFL mesh domain or be a domain-free UFL scalar literal.
@@ -376,6 +376,16 @@ Face and subface numbers are zero-based. Invalid indices raise `IndexError`.
 Subface evaluation requires a refined neighbor across the selected face.
 An incompatible or stale cell raises `ValueError`.
 
+After `fv.reinit(cell, face_no)`, call `fv.evaluate(expression)` to sample
+a real scalar UFL expression of `ufl.SpatialCoordinate(tria)` and
+`ufl.FacetNormal(tria)` on the current cell's face. These inputs require
+`d.update_quadrature_points` and `d.update_normal_vectors`, respectively.
+The result is an independent read-only `float64` snapshot of shape `(q,)`
+in the evaluator's face quadrature order. Apply weights and basis
+contractions separately. The [cell expression restrictions](#evaluate-a-ufl-coordinate-expression)
+also apply here. `FacetNormal` requires a face evaluator. Access before
+`reinit` or with a required flag missing raises `RuntimeError`.
+
 The following notebook cell samples a mapped rectangle at the iterated
 trapezoid nodes and integrates a function along its left edge with a custom
 rule. The physical points and weights use the same row order.
@@ -383,6 +393,7 @@ rule. The physical points and weights use the same row order.
 ```python
 import dealii as d
 import numpy as np
+import ufl
 
 s = d.Dimensions(2)
 tria = s.Triangulation()
@@ -404,6 +415,13 @@ np.testing.assert_allclose(fv.quadrature_points, [[1, -1.8], [1, 1.8]])
 np.testing.assert_allclose(fv.JxW, [2.4, 3.6])
 edge_integral = fv.JxW @ (1 + fv.quadrature_points[:, 1])
 np.testing.assert_allclose(edge_integral, 8.16)
+
+x = ufl.SpatialCoordinate(tria)
+n = ufl.FacetNormal(tria)
+u_exact = x[0]**2 + x[1]
+gq = fv.evaluate(ufl.dot(ufl.grad(u_exact), n))
+b_face = fv.shape_values.T @ (gq * fv.JxW)
+np.testing.assert_allclose(b_face.sum(), -12)
 ```
 
 - At a conforming interior face, use `cell.neighbor(f)` for the opposite
