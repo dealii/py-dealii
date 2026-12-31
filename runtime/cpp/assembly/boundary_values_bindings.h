@@ -27,9 +27,9 @@ namespace py_dealii::assembly
     bool simplex = false;
     if constexpr (dim == 2)
       simplex = dynamic_cast<const dealii::FE_SimplexP<dim, spacedim> *>(&element);
-    if ((!tensor && !simplex) || (element.degree != 1 && element.degree != 2))
+    if (!tensor && !(simplex && (element.degree == 1 || element.degree == 2)))
       throw std::invalid_argument(
-        "boundary interpolation requires a scalar Q1 or Q2 element or a triangular P1 or P2 element");
+        "boundary interpolation requires a scalar FE_Q element or a triangular P1 or P2 element");
 
     layout.triangulation()->validate_mapping(mapping);
     return dofs;

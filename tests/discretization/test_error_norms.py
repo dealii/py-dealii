@@ -296,7 +296,7 @@ def test_invalid_arguments_and_quadrature_before_sampling():
         d.Dimensions(3).VectorTools.integrate_difference(
             None, exact, quadrature=s.QGauss(2), norm=vt.L2_norm,
         )
-    with pytest.raises(NotImplementedError, match="scalar Q1 or Q2"):
+    with pytest.raises(NotImplementedError, match="scalar FE_Q"):
         measure(s.Function(s.VectorFunctionSpace(tria, "Q", 1)), exact, vt.L2_norm)
 
 
@@ -511,7 +511,7 @@ def test_global_wrappers_validate_arguments_before_visiting_cells(monkeypatch):
         triangles, [1, 1], (0., 0.), (1., 1.),
     )
     triangle_field = s.Function(s.FunctionSpace(triangles, "Lagrange", 1))
-    with pytest.raises(NotImplementedError, match="scalar Q1 or Q2"):
+    with pytest.raises(NotImplementedError, match="scalar FE_Q"):
         s.errornorm(fail, triangle_field, "Linfty")
 
 

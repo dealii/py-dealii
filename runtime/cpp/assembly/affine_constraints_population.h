@@ -25,9 +25,8 @@ namespace py_dealii::assembly
       }
     const auto &dofs = layout.native();
     const auto &fe = dofs.get_fe();
-    if (dynamic_cast<const dealii::FE_Q<dim, spacedim> *>(&fe) == nullptr ||
-        fe.degree < 1 || fe.degree > 2)
-      throw std::invalid_argument("explicit constraint population requires scalar Q1 or Q2");
+    if (dynamic_cast<const dealii::FE_Q<dim, spacedim> *>(&fe) == nullptr)
+      throw std::invalid_argument("explicit constraint population requires a scalar FE_Q element");
     return dofs;
   }
 

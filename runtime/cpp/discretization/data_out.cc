@@ -68,8 +68,9 @@ namespace py_dealii
         mesh.validate_mapping(*this->mapping);
 
         const auto &element = handler.get_fe();
-        if (element.degree != 1 && element.degree != 2)
-          throw std::invalid_argument("DataOut supports degree-one and degree-two Lagrange fields");
+        if (element.degree == 0 ||
+            (cell.is_simplex() && element.degree != 1 && element.degree != 2))
+          throw std::invalid_argument("DataOut needs a positive FE_Q degree or triangle degree 1 or 2");
         if (subdivisions != element.degree)
           throw std::invalid_argument(
             "DataOut needs n_subdivisions=" + std::to_string(element.degree) +

@@ -23,7 +23,7 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     and constants are captured afresh on every call. ``method='fe_values'``
     explicitly assembles the directional residual, without a global matrix.
     Cell forms on scalar P1/P2 triangles and scalar or one- or two-component
-    Q1/Q2 quadrilaterals are supported. Physical state coefficients must
+    FE_Q quadrilaterals are supported. Physical state coefficients must
     already carry their prescribed boundary values.
     MatrixFree accepts QGauss rules. FEValues also accepts other compatible
     quadrature prescriptions.
@@ -48,7 +48,7 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
         if any(integral.integral_type() != "cell" for integral in form.integrals()):
             raise NotImplementedError("Triangle actions support only cell integrals")
     if shape not in ((), (1,), (2,)):
-        raise NotImplementedError("apply supports scalar and one- or two-component Q1/Q2 spaces")
+        raise NotImplementedError("apply supports scalar and one- or two-component Lagrange spaces")
     if (arguments[1].ufl_function_space().dof_handler is not space.dof_handler or
             direction.function_space.dof_handler is not space.dof_handler):
         raise ValueError("form and direction must use the same DoF handler")

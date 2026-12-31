@@ -120,8 +120,8 @@ class DataOut:
             n_subdivisions = handler.finite_element.degree
         elif isinstance(n_subdivisions, bool) or not isinstance(n_subdivisions, Integral):
             raise TypeError("DataOut n_subdivisions must be an integer")
-        elif not 1 <= n_subdivisions <= 2:
-            raise ValueError("DataOut n_subdivisions must be 1 or 2 and preserve the field order")
+        elif n_subdivisions < 1:
+            raise ValueError("DataOut n_subdivisions must be positive")
 
         if mapping is None:
             mapping = handler.triangulation.get_default_mapping()
