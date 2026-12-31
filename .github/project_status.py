@@ -315,7 +315,7 @@ def planned_coverage_run(api, identity):
         return None
     run = response[0]
     expected = {key: value for key, value in identity.items() if key != "kind"}
-    if not upstream_coverage(run) or run_identity(run) != expected:
+    if not upstream_coverage(run, completed=False) or run_identity(run) != expected:
         return None
     return run
 

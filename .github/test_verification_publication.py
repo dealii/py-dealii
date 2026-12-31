@@ -3,7 +3,7 @@
 from copy import deepcopy
 from unittest import TestCase
 
-from pages_publication import trusted_event
+from pages_publication import changed_workflow_evidence, trusted_event
 from verification_publication import (
     COVERAGE_RUNS, COVERAGE_WORKFLOW, GATE, REPOSITORY, RUNTIME, RUNS_BY_EVENT, WORKFLOW,
     coverage_plan, plan, run_identity,
@@ -49,6 +49,21 @@ class VerificationPublicationTests(TestCase):
         identity = coverage_plan(responses.__getitem__, lambda sha, tip: sha <= tip, latest["head_sha"])
         self.assertEqual(identity, {**run_identity(latest), "kind": "coverage"})
         self.assertIsNone(coverage_plan(responses.__getitem__, lambda *_: False, latest["head_sha"]))
+
+    def test_pending_latest_coverage_replaces_the_old_report_identity(self):
+        older = run(1, path=COVERAGE_WORKFLOW, event="push")
+        latest = run(2, path=COVERAGE_WORKFLOW, event="push", status="in_progress", conclusion=None)
+        response = {COVERAGE_RUNS: {"workflow_runs": [older, latest]}}
+        identity = coverage_plan(response.__getitem__, lambda *_: True, latest["head_sha"])
+        self.assertEqual(identity, {**run_identity(latest), "kind": "coverage"})
+        self.assertFalse(trusted_event(REPOSITORY, "refs/heads/main", "workflow_run", latest))
+
+    def test_matching_deployed_plan_skips_a_repeat_workflow_completion(self):
+        source = run(2, path=COVERAGE_WORKFLOW, event="push")
+        plan = [{**run_identity(source), "kind": "coverage"}]
+        self.assertFalse(changed_workflow_evidence(source, plan, "same", None, lambda _: "same"))
+        self.assertTrue(changed_workflow_evidence(source, plan, "new", None, lambda _: "old"))
+        self.assertFalse(changed_workflow_evidence({**source, "run_attempt": 1}, plan, "new", None, lambda _: "old"))
 
     def test_select_latest_failed_and_last_complete_artifact_on_the_ancestry(self):
         good = run(1)

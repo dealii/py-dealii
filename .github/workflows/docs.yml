@@ -293,6 +293,14 @@ jobs:
                     'publication_digest': os.environ['EXPECTED_PUBLICATION_DIGEST']}
           Path('site/dist/tutorial-publication.json').write_text(json.dumps(marker) + '\n')
           PY
+      - name: Save the publication input digest
+        if: steps.publish.outputs.current == 'true'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: pages-publication-${{ github.run_attempt }}
+          path: site/dist/tutorial-publication.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Capture read-only workflow status evidence
         if: steps.publish.outputs.current == 'true'
         continue-on-error: true
