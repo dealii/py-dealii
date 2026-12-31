@@ -1,0 +1,6 @@
+{
+  "description": "Solve a manufactured conduction problem and export temperature, gradient, and heat flux.",
+  "expected_outputs": [
+    {"cell": "result", "kind": "image"}
+  ]
+}

@@ -1,10 +1,14 @@
 {
   "description": "Export a scalar solution, its gradient, and a conductivity-weighted flux.",
   "related": [
+    "native/derived-field-export#export-the-gradient-and-flux",
     "step-3",
     "step-5"
   ],
   "expected_outputs": [
-    {"cell": "figure", "kind": "image"}
+    {
+      "cell": "figure",
+      "kind": "image"
+    }
   ]
 }
