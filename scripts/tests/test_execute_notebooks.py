@@ -19,7 +19,7 @@ import psutil
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures/notebook_execution"
-TOOLS = ("generate_notebooks.py", "notebook_execution.py", "notebook_kernel.py", "tutorial_catalog.py")
+TOOLS = ("generate_notebooks.py", "notebook_execution.py", "notebook_kernel.py", "tutorial_catalog.py", "guide_catalog.py")
 sys.path.insert(0, str(REPOSITORY))
 from scripts.tutorial_catalog import read_catalog
 RENDERER = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW", "vtkOSOpenGLRenderWindow")
@@ -105,6 +105,23 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(image.size, (320, 240))
             self.assertTrue(any(low != high for low, high in image.convert("RGB").getextrema()))
         return figure
+
+    def test_single_guide_executes_and_checks_in_a_fresh_kernel(self):
+        path = "examples/guides/measure/measure.py"
+        self.write(path, '# %% [markdown] id="intro"\n# # Measure\n# %% id="value"\nprint(12)\n')
+        schema = "site/catalog/guides.schema.json"
+        self.write(schema, (REPOSITORY / schema).read_text())
+        guide = {"id": "measure", "route": "guides/measure", "source": path, "status": "published",
+                 "title": "Measure", "description": "Guide fixture", "inputs": [], "related": ["step-1"],
+                 "run_profile": {"command": "python measure.py"},
+                 "expected_outputs": [{"cell": "value", "kind": "text"}]}
+        self.write("site/scripts/tutorial-guides.json", json.dumps({"schema_version": 1, "entries": [guide]}))
+        self.cli("--guide", "measure", "--execute")
+        self.cli("--guide", "measure", "--execute", "--check")
+        notebook = nbformat.read(self.output / "guide/measure/measure.ipynb", as_version=4)
+        self.assertEqual(notebook.cells[1].id, "value")
+        self.assertEqual(notebook.cells[1].outputs[0].text, "12\n")
+        self.assertFalse((self.output / "tutorial").exists())
 
     def test_generated_and_executed_outputs_and_offline_rerun(self):
         self.cli("--step", "1", output=self.generated)

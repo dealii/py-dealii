@@ -1,43 +1,55 @@
-[
-  {
-    "group": "Tutorials",
-    "slug": "tutorials/poisson",
-    "source": "docs/tutorials/poisson.md",
-    "description": "Solve scalar Poisson with UFL and compare triangles and quadrilaterals.",
-    "downloads": [
-      "notebooks/Poisson.ipynb",
-      "docs/tutorials/assets/poisson-solution.png"
-    ],
-    "inputs": [
-      "docs/tutorials/assets/poisson-convergence.png",
-      "docs/tutorials/assets/poisson-solution.png",
-      "examples/poisson/poisson.py",
-      "notebooks/Poisson.ipynb"
-    ],
-    "landingLabel": "Poisson guide"
-  },
-  {
-    "group": "UFL compiler and JIT",
-    "slug": "tutorials/compiler",
-    "source": "docs/tutorials/compiler.md",
-    "description": "Generate C++ and check scalar JIT, batched and SIMD evaluations.",
-    "inputs": [
-      "examples/compiler/CMakeLists.txt",
-      "examples/compiler/consume.cc",
-      "examples/compiler/reaction_diffusion.py"
-    ],
-    "landingLabel": "Compiler guide"
-  },
-  {
-    "group": "Tutorials",
-    "slug": "tutorials/hyperelastic",
-    "source": "docs/tutorials/hyperelastic.md",
-    "description": "Solve and verify nonlinear equilibrium for a compressible hyperelastic material.",
-    "inputs": [
-      "examples/hyperelastic/hyperelastic.py",
-      "examples/hyperelastic/test_acceptance.py",
-      "examples/hyperelastic/timing.py"
-    ],
-    "landingLabel": "Hyperelasticity guide"
-  }
-]
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "source": "docs/tutorials/poisson.md",
+      "description": "Solve scalar Poisson with UFL and compare triangles and quadrilaterals.",
+      "downloads": [
+        "notebooks/Poisson.ipynb",
+        "docs/tutorials/assets/poisson-solution.png"
+      ],
+      "inputs": [
+        "docs/tutorials/assets/poisson-convergence.png",
+        "docs/tutorials/assets/poisson-solution.png",
+        "examples/poisson/poisson.py",
+        "notebooks/Poisson.ipynb"
+      ],
+      "landingLabel": "Poisson guide",
+      "id": "poisson",
+      "route": "tutorials/poisson",
+      "title": "Scalar Poisson",
+      "status": "static",
+      "related": []
+    },
+    {
+      "source": "docs/tutorials/compiler.md",
+      "description": "Generate C++ and check scalar JIT, batched and SIMD evaluations.",
+      "inputs": [
+        "examples/compiler/CMakeLists.txt",
+        "examples/compiler/consume.cc",
+        "examples/compiler/reaction_diffusion.py"
+      ],
+      "landingLabel": "Compiler guide",
+      "id": "compiler",
+      "route": "tutorials/compiler",
+      "title": "Compiler and JIT",
+      "status": "static",
+      "related": []
+    },
+    {
+      "source": "docs/tutorials/hyperelastic.md",
+      "description": "Solve and verify nonlinear equilibrium for a compressible hyperelastic material.",
+      "inputs": [
+        "examples/hyperelastic/hyperelastic.py",
+        "examples/hyperelastic/test_acceptance.py",
+        "examples/hyperelastic/timing.py"
+      ],
+      "landingLabel": "Hyperelasticity guide",
+      "id": "hyperelastic",
+      "route": "tutorials/hyperelastic",
+      "title": "Hyperelasticity",
+      "status": "static",
+      "related": []
+    }
+  ]
+}

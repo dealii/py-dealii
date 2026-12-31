@@ -179,6 +179,32 @@ class TutorialTreeTest(unittest.TestCase):
         self.assertEqual(select([style], tutorials=True), {"docs"})
         self.assertTrue(self.eligible(head, head, catalog_base))
 
+    def test_versioned_guides_track_one_script_and_renderer_edits_independently(self):
+        guides = [{"id": name, "route": f"guides/{name}", "title": name, "description": name,
+                   "status": "published", "source": f"examples/guides/{name}/guide.py",
+                   "inputs": [], "related": [], "run_profile": {"command": "python guide.py"},
+                   "expected_outputs": []} for name in ("one", "two")]
+        self.write(GUIDES, json.dumps({"schema_version": 1, "entries": guides}))
+        for guide in guides:
+            self.write(guide["source"], "print(2)")
+        base = self.commit()
+        self.write(guides[0]["source"], "print(3)")
+        changed = self.commit()
+        diff = difference(snapshot(base), snapshot(changed))
+        self.assertEqual(set(diff["entries"]), {"guides/one"})
+        self.assertEqual(diff["entries"]["guides/one"]["paths"], [guides[0]["source"]])
+
+        self.write("site/scripts/notebook-chapters.mjs", "Updated renderer")
+        renderer = self.commit()
+        diff = difference(snapshot(changed), snapshot(renderer))
+        self.assertEqual(diff["entries"], {})
+        self.assertEqual(diff["unassigned"], ["site/scripts/notebook-chapters.mjs"])
+        self.assertTrue(self.eligible(renderer, renderer, changed))
+
+        self.write("docs/reference/python.md", "An API-only edit")
+        api = self.commit()
+        self.assertEqual(snapshot(api), snapshot(renderer))
+
     def test_library_and_manual_changes(self):
         for path in ("README.md", "docs/reference/api.md", "runtime/solver.py",
                      "notebooks/unlisted.ipynb", "examples/unlisted.py", "tests/regression.py"):
@@ -352,9 +378,17 @@ class PullRequestSelectionTest(unittest.TestCase):
                  "inputs": [{"path": "examples/shared/mesh.msh"}]},
                 {"status": "planned", "python": "examples/step2/step2.py", "inputs": []},
             ]}))
-            for path in ("examples/gallery/demo/run.py", "examples/shared/mesh.msh"):
+            guides = repository / GUIDES
+            guides.parent.mkdir(parents=True)
+            guides.write_text(json.dumps({"schema_version": 1, "entries": [
+                {"status": "published", "source": "examples/guides/one/guide.py",
+                 "inputs": [{"path": "examples/guides/one/data.txt"}]},
+                {"status": "static", "source": "docs/tutorials/legacy.md", "inputs": ["examples/helper.py"]},
+            ]}))
+            for path in ("examples/gallery/demo/run.py", "examples/shared/mesh.msh",
+                         "examples/guides/one/guide.py", "examples/guides/one/data.txt"):
                 self.assertTrue(affects_notebook_image_inputs({path}, repository))
-            for path in ("examples/step2/step2.py", "examples/unlisted.py", "runtime/solver.py"):
+            for path in ("examples/step2/step2.py", "examples/unlisted.py", "examples/helper.py", "runtime/solver.py"):
                 self.assertFalse(affects_notebook_image_inputs({path}, repository))
 
 

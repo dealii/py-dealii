@@ -9,10 +9,10 @@ import nbformat
 
 from notebook_index import render
 from scripts.generate_notebooks import (
-    RUNNABLE, bundle_path, json_bytes, relative_path, stage,
+    RUNNABLE, bundle_path, catalog_entries, json_bytes, relative_path, stage,
     write_file,
 )
-from scripts.notebook_reuse import catalog_entries, stage as stage_executions
+from scripts.notebook_reuse import stage as stage_executions
 
 
 def start_notebook(repository, notebooks):

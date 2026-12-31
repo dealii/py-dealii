@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Standalone py-dealii guides",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "entries"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "route", "title", "description", "status", "source", "inputs", "related"],
+        "properties": {
+          "id": { "$ref": "#/definitions/slug" },
+          "route": { "type": "string", "pattern": "^(guides|tutorials)/[a-z0-9]+(-[a-z0-9]+)*$" },
+          "title": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["static", "implemented", "published"] },
+          "source": { "$ref": "#/definitions/path" },
+          "inputs": { "type": "array", "uniqueItems": true },
+          "related": {
+            "type": "array", "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$" }
+          },
+          "landingLabel": { "type": "string", "minLength": 1 },
+          "downloads": { "type": "array", "items": { "$ref": "#/definitions/path" }, "uniqueItems": true },
+          "run_profile": {
+            "type": "object", "additionalProperties": false, "required": ["command"],
+            "properties": {
+              "command": { "type": "string", "minLength": 1 },
+              "execution": { "type": "object" },
+              "full": { "type": "object" }
+            }
+          },
+          "expected_outputs": {
+            "type": "array", "uniqueItems": true,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["cell", "kind"],
+              "properties": {
+                "cell": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+                "kind": { "enum": ["text", "table", "math", "image"] }
+              }
+            }
+          }
+        },
+        "if": { "properties": { "status": { "const": "static" } } },
+        "then": {
+          "properties": {
+            "source": { "pattern": "^docs/tutorials/.+\\.md$" },
+            "inputs": { "items": { "$ref": "#/definitions/path" } },
+            "run_profile": false,
+            "expected_outputs": false
+          }
+        },
+        "else": {
+          "required": ["run_profile", "expected_outputs"],
+          "properties": {
+            "route": { "pattern": "^guides/" },
+            "source": { "pattern": "^examples/guides/.+\\.py$" },
+            "downloads": false,
+            "inputs": {
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["path", "target", "attribution"],
+                "properties": {
+                  "path": { "$ref": "#/definitions/path" },
+                  "target": { "$ref": "#/definitions/path" },
+                  "attribution": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "path": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" }
+  }
+}

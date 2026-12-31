@@ -9,13 +9,12 @@ import sys
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.guide_catalog import GUIDES, registered_guides
 from scripts.tutorial_catalog import CATALOG, effective_catalog, read_catalog
 
 
-GUIDES = "site/scripts/tutorial-guides.json"
 CONTENT_ROOTS = ("docs/tutorials/", "docs/code-gallery/")
-COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery"}
-
+COLLECTION_ROUTES = {"tutorial": "tutorials", "gallery": "code-gallery", "guide": "guides"}
 EXECUTION_ROOTS = ("compiler/src/", "runtime/cpp/", "runtime/python/")
 PUBLICATION_FILES = {
     "compiler/pyproject.toml",
@@ -23,15 +22,18 @@ PUBLICATION_FILES = {
     "runtime/CMakeLists.txt",
     "runtime/pyproject.toml",
     "scripts/generate_notebooks.py",
+    "scripts/guide_catalog.py",
     "scripts/notebook_execution.py",
     "scripts/notebook_kernel.py",
     "scripts/notebook_reuse.py",
     "scripts/tutorial_catalog.py",
     "site/astro.config.mjs",
+    "site/catalog/guides.schema.json",
     "site/catalog/pages.mjs",
     "site/catalog/schema.json",
     "site/catalog/tutorial-map.mjs",
     "site/catalog/validate.mjs",
+    "site/scripts/guide-catalog.mjs",
     "site/scripts/guides.mjs",
     "site/scripts/notebook-artifacts.mjs",
     "site/scripts/notebook-chapters.mjs",
@@ -50,7 +52,8 @@ def git(*args):
 
 
 def guide_paths(guide):
-    return {guide["source"], *guide["inputs"]}
+    return {guide["source"], *guide.get("downloads", ()),
+            *(item if isinstance(item, str) else item["path"] for item in guide["inputs"])}
 
 
 def catalog_paths(entry):
@@ -61,7 +64,7 @@ def catalog_paths(entry):
 
 def registered_paths():
     root = Path(__file__).resolve().parents[1]
-    guides = json.loads((root / GUIDES).read_bytes())
+    guides = registered_guides((root / GUIDES).read_bytes())
     catalog = read_catalog(root)
     return set().union(*(guide_paths(guide) for guide in guides),
                        *(catalog_paths(entry) for entry in catalog["entries"]))
@@ -113,21 +116,30 @@ def snapshot(revision):
             "files": {path: files.get(path) for path in sorted(paths)},
         }
 
-    if GUIDES in files:
-        for guide in json.loads(git("show", f"{revision}:{GUIDES}")):
-            slug = guide["slug"]
-            groups.setdefault(guide["group"], []).append(slug)
-            guide_links.append([slug, guide["landingLabel"]])
-            metadata = {key: value for key, value in guide.items() if key != "inputs"}
-            add_entry(slug, metadata, guide_paths(guide))
+    catalog = {"entries": []}
     if CATALOG in files:
         def read(path):
             return git("show", f"{revision}:{path}")
 
         regular_files = {path for path, info in files.items() if info.startswith(("100644 ", "100755 "))}
         catalog = effective_catalog(json.loads(read(CATALOG)), regular_files, read)
-        for slug, metadata, paths in catalog_entries(catalog):
-            add_entry(slug, metadata, paths)
+    related_chapters = {entry["id"]: [entry["title"], entry["status"], entry["collection"], entry["slug"]]
+                        for entry in catalog["entries"]}
+    for slug, metadata, paths in catalog_entries(catalog):
+        add_entry(slug, metadata, paths)
+    if GUIDES in files:
+        for guide in registered_guides(git("show", f"{revision}:{GUIDES}")):
+            slug = guide["route"] if "route" in guide else guide["slug"]
+            public = guide.get("status") != "implemented"
+            if public:
+                groups.setdefault(guide.get("group", "Guides"), []).append(slug)
+                if guide.get("landingLabel"):
+                    guide_links.append([slug, guide["landingLabel"]])
+            metadata = guide if "route" in guide else {key: value for key, value in guide.items() if key != "inputs"}
+            if "route" in guide:
+                metadata = {**guide, "collection": "guide",
+                            "related_links": [related_chapters.get(id) for id in guide["related"]]}
+            add_entry(slug, metadata, guide_paths(guide))
     return {
         "entries": entries,
         "navigation": {"groups": groups, "tutorials_landing": guide_links},

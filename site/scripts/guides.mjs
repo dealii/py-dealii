@@ -11,12 +11,12 @@ import { guideDownloadFile, guides } from './manual.mjs'
 import { notebookChapter, publicationRepository } from './notebook-site.mjs'
 import { sha256 } from './notebook-artifacts.mjs'
 import { renderCacheEnabled, renderPagePart } from './page-render-cache.mjs'
-import tutorialGuides from './tutorial-guides.json' with { type: 'json' }
+import { guideCatalog, guidePages } from './guide-catalog.mjs'
 import { github, sitePath } from './site-base.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 const routes = new Map(guides.map((guide) => [guide.source, guide]))
-const tutorialRoutes = new Set(tutorialGuides.map(({ slug }) => slug))
+const tutorialRoutes = new Set(guideCatalog(publicationRepository).map(({ route }) => route))
 const markdownParser = unified().use(remarkParse)
 
 function mapOutsideFences(lines, transform) {
@@ -147,7 +147,7 @@ export function withGuides(local) {
         let filename
         let filePath
         if (entry) {
-          const notes = source ? displayMath((await readGuide(page, publicationRepository)).body) : ""
+          const notes = source ? displayMath((await readGuide(page, publicationRepository)).body) : ''
           const chapter = await notebookChapter(page, notes)
           body = [chapter.body, page.attribution, page.after].filter(Boolean).join('\n\n')
         } else if (source) {
@@ -181,7 +181,10 @@ export function withGuides(local) {
       const guideSlugs = new Set(guides.map(({ slug }) => slug))
       let previousCatalogPages = new Map()
       async function loadCatalog() {
-        const pages = catalogPages(readCatalog(publicationRepository))
+        const catalog = readCatalog(publicationRepository)
+        const standalone = guideCatalog(publicationRepository)
+        const pages = [...catalogPages(catalog, standalone),
+          ...guidePages(catalog, standalone).filter(({ source }) => !source)]
         const previousSources = new Set([...previousCatalogPages.values()].map(({ source }) => source))
         const sources = new Set()
         for (const { slug, source } of pages) {

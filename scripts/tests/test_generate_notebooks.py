@@ -60,6 +60,7 @@ class GeneratorTests(unittest.TestCase):
         self.script = self.repository / "scripts/generate_notebooks.py"
         self.script.parent.mkdir()
         shutil.copyfile(generator.__file__, self.script)
+        shutil.copyfile(generator.REPOSITORY / "scripts/guide_catalog.py", self.script.with_name("guide_catalog.py"))
         shutil.copyfile(Path(generator.__file__).with_name("tutorial_catalog.py"),
                         self.script.with_name("tutorial_catalog.py"))
         catalog = generator.read_catalog(generator.REPOSITORY)
@@ -120,6 +121,43 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(intro[2].count(chapter), 1)
         self.assertEqual(intro[2].count(pinned_source), 1)
         self.assertEqual(intro[2].count(upstream["program"]), 1)
+
+    def test_guide_cli_is_conversion_only_and_preserves_cell_ids(self):
+        root = generator.REPOSITORY
+        schema = "site/catalog/guides.schema.json"
+        self.write(schema, (root / schema).read_text())
+        guide = {"id": "measure", "route": "guides/measure", "title": "Measure", "description": "A fixture",
+                 "status": "published", "source": "examples/guides/measure/check.py", "related": ["step-1"],
+                 "inputs": [{"path": self.input, "target": "data/mesh.txt", "attribution": "Synthetic"}],
+                 "run_profile": {"command": "python check.py"}, "expected_outputs": []}
+        source = self.write(guide["source"], '# %% [markdown] id="intro"\n# # Measure\n'
+                            '# %% id="value"\nraise AssertionError("conversion ran the guide")\n')
+
+        def register(*entries):
+            self.write(generator.GUIDES, json.dumps({"schema_version": 1, "entries": entries}))
+
+        register(guide)
+        self.cli("--guide", "measure")
+        bundle = self.output / "guide/measure"
+        notebook = nbformat.read(bundle / "check.ipynb", as_version=4)
+        self.assertEqual([cell.id for cell in notebook.cells], ["intro", "value"])
+        self.assertEqual(notebook.cells[0].source, "# Measure")
+        self.assertEqual(notebook.cells[1].outputs, [])
+        self.assertEqual((bundle / "check.py").read_bytes(), source.read_bytes())
+        self.cli("--guide", "measure", "--check")
+        source.write_text(source.read_text().replace('# %% id="value"',
+                          '# %% [markdown] id="context"\n# Context\n# %% id="value"'))
+        self.cli("--guide", "measure")
+        notebook = nbformat.read(bundle / "check.ipynb", as_version=4)
+        self.assertEqual([cell.id for cell in notebook.cells], ["intro", "context", "value"])
+
+        register(guide, {**guide, "id": "another"})
+        self.assertIn("duplicate guide ID or route", self.cli("--guide", "measure", success=False).stderr)
+        register(guide)
+        (self.repository / self.input).unlink()
+        self.assertIn("missing file", self.cli("--guide", "measure", success=False).stderr)
+        source.write_text(source.read_text().replace('# %% id="value"', '# %%'))
+        self.assertIn("guide cells require an explicit ID", self.cli("--guide", "measure", success=False).stderr)
 
     def test_select_convert_reproduce_and_run_staged_source(self):
         self.cli("--step", "1")

@@ -16,7 +16,7 @@ def render(template, notebooks):
         raise ValueError(f"Start.ipynb needs one Markdown cell with ID {INDEX_CELL}")
 
     lines = []
-    for collection, heading in (("tutorial", "Tutorials"), ("gallery", "Code Gallery")):
+    for collection, heading in (("tutorial", "Tutorials"), ("gallery", "Code Gallery"), ("guide", "Guides")):
         lines.extend([f"## {heading}", ""])
         for entry, name in notebooks:
             if entry["collection"] == collection:

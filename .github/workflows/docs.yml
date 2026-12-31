@@ -49,10 +49,12 @@ jobs:
         id: catalog
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          from pathlib import Path
+          from scripts.guide_catalog import read_registered_guides
           from scripts.tutorial_catalog import read_catalog
 
-          catalog = read_catalog()
-          published = any(entry['status'] == 'published' for entry in catalog['entries'])
+          entries = [*read_catalog()['entries'], *read_registered_guides(Path.cwd())]
+          published = any(entry['status'] == 'published' for entry in entries)
           print(f'execute={str(published).lower()}')
           PY
       - name: Find the trusted reuse seed for a PR preview
@@ -227,7 +229,7 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           python-version: "3.11"
-      - name: Validate executed tutorial and Gallery entries at both Pages prefixes
+      - name: Validate executed tutorials, Gallery entries and guides at both Pages prefixes
         if: github.event_name == 'pull_request'
         run: |
           python3 -m pip install -r site/scripts/fixtures/notebook-preview/requirements.txt

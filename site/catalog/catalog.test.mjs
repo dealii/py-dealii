@@ -5,7 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'parse5'
 import { sitePath } from '../scripts/site-base.mjs'
-import tutorialGuides from '../scripts/tutorial-guides.json' with { type: 'json' }
+import { guideCatalog } from '../scripts/guide-catalog.mjs'
 import { catalogPages } from './pages.mjs'
 import { readCatalog, validateCatalog } from './validate.mjs'
 import minimal from './fixtures/minimal.json' with { type: 'json' }
@@ -161,8 +161,11 @@ test('build emits both browsable catalogs, valid reading links and existing guid
   const { upstream } = readCatalog().entries.find(({ id }) => id === 'step-6')
   assert.ok(step6Links.includes(upstream.documentation))
   assert.ok(step6Links.includes(upstream.source))
-  for (const { slug } of tutorialGuides) {
-    assert.ok(tutorialLinks.includes(sitePath(`${slug}/`)), `landing link for ${slug}`)
-    assert.ok(page(slug).length)
+  const guides = attributes(page('guides'), 'a', 'href')
+  for (const { route, status, landingLabel } of guideCatalog()) {
+    if (status === 'implemented') continue
+    if (landingLabel) assert.ok(tutorialLinks.includes(sitePath(`${route}/`)), `landing link for ${route}`)
+    assert.ok(guides.includes(sitePath(`${route}/`)), `Guide index link for ${route}`)
+    assert.ok(page(route).length)
   }
 })

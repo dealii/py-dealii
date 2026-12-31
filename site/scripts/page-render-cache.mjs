@@ -12,7 +12,7 @@ export const renderCacheEnabled = !!output
 const renderer = [
   '../.node-version', '../astro.config.mjs', '../package-lock.json', '../src/content.config.ts',
   '../catalog/executed-manifest.schema.json', '../catalog/pages.mjs', '../catalog/validate.mjs',
-  './guides.mjs', './notebook-artifacts.mjs', './notebook-chapters.mjs', './notebook-site.mjs',
+  '../catalog/guides.schema.json', './guide-catalog.mjs', './guides.mjs', './notebook-artifacts.mjs', './notebook-chapters.mjs', './notebook-site.mjs',
   './page-render-cache.mjs', './site-base.mjs',
 ]
 let identity

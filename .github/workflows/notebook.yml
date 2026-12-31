@@ -12,7 +12,10 @@ on:
       - site/catalog/catalog.json
       - site/catalog/upstream.json
       - scripts/tutorial_catalog.py
+      - site/catalog/guides.schema.json
+      - site/scripts/tutorial-guides.json
       - scripts/generate_notebooks.py
+      - scripts/guide_catalog.py
       - scripts/notebook_execution.py
       - scripts/notebook_kernel.py
       - scripts/notebook_reuse.py

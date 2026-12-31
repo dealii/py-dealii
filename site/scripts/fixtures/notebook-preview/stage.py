@@ -14,7 +14,9 @@ HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[3]
 sys.path.insert(0, str(REPOSITORY))
 from scripts.tutorial_catalog import read_catalog
-from scripts.generate_notebooks import build_bundle, bundle_path, file_record, json_bytes, read_file
+from scripts.generate_notebooks import GUIDES, build_bundle, bundle_path, catalog_entries, file_record, json_bytes, read_file
+from scripts.guide_catalog import SCHEMA
+from scripts.notebook_execution import execute_bundle, verify_bundle
 
 
 def write(root, filename, data):
@@ -119,6 +121,34 @@ def stage(root, *, published_fixture=False):
             if not (root / filename).is_file():
                 write(root, filename, read_file(REPOSITORY, filename, "examples"))
     write(root, catalog_path, json_bytes(catalog))
+
+    write(root, SCHEMA, (REPOSITORY / SCHEMA).read_bytes())
+    standalone = json.loads((REPOSITORY / GUIDES).read_bytes())
+    if not published_fixture:
+        guide = {"id": "measure-integral", "route": "guides/measure-integral", "status": "published",
+                 "title": "Measure an integral", "description": "A synthetic verified integral.",
+                 "source": "examples/guides/measure-integral/measure.py", "related": ["step-1"],
+                 "inputs": [
+                     {"path": "examples/data/value.txt", "target": "data/value.txt", "attribution": "Synthetic"},
+                     {"path": "examples/data/helper.py", "target": "helper.py", "attribution": "Synthetic"},
+                     {"path": "examples/data/raw.svg", "target": "assets/reference.svg", "attribution": "Synthetic"},
+                 ],
+                 "run_profile": {"command": "python measure.py", "execution": {"checks": [
+                     {"cell": "measure", "name": "integral", "expected": 2.5, "atol": 1e-12, "rtol": 0.0},
+                 ]}},
+                 "expected_outputs": [{"cell": "measure", "kind": kind} for kind in ("table", "image")]}
+        percent = (HERE / "example.py").read_bytes().split(b'# %% id="geometry"')[0]
+        percent += b'# %% [markdown] id="geometry"\n# ![Reference area](assets/reference.svg)\n'
+        write(root, guide["source"], percent)
+        standalone["entries"].append(guide)
+    write(root, GUIDES, json_bytes(standalone))
+    if not published_fixture:
+        entry, = [entry for entry in catalog_entries(root, {"published"}) if entry["collection"] == "guide"]
+        converted = build_bundle(entry, root)
+        files = execute_bundle(entry, converted, "short")
+        verify_bundle(entry, converted, files, "short")
+        for name, data in files.items():
+            write(root / "executed" / bundle_path(entry), name, data)
 
 
 def check(bundle):
