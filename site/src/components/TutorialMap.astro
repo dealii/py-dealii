@@ -68,7 +68,7 @@ const clientEntries = entries.map((chapter) => ({
               <ul>
                 {chapter[field].map((id) => {
                   const link = byId.get(id)
-                  return <li><a href={link.collection === collection && link.published ? link.href : link.reading}
+                  return <li><a href={link.collection === collection ? link.href : link.reading}
                     data-chapter={link.collection === collection ? id : undefined} title={mapTitle(link)}>
                     {link.collection === 'tutorial' ? link.id : link.title}
                   </a></li>

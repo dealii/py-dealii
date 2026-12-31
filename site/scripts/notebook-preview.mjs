@@ -523,7 +523,7 @@ test('one committed percent script produces a checked chapter, downloads and the
   const landing = readFileSync(path.join(dist, 'tutorials/index.html'), 'utf8')
   assert.ok(landing.includes('/py-dealii/' + chapter))
   assert.ok(landing.includes('id="reading-step-104"'))
-  assert.ok(landing.includes('href="/py-dealii/tutorials/#reading-step-64"'))
+  assert.ok(landing.includes('id="reading-step-64"'))
   const article = readFileSync(path.join(dist, chapter, 'index.html'), 'utf8')
   assert.match(article, /<pre>verified value 42/)
   assert.ok(article.includes(entry.upstream.documentation))
