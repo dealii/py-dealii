@@ -1,0 +1,29 @@
+---
+import { readFileSync } from 'node:fs'
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import VerificationRunSummary from '../../components/VerificationRunSummary.astro'
+import { selectDashboardRuns } from '../../../scripts/verification-dashboard.mjs'
+
+const inputPath = process.env.PY_DEALII_VERIFICATION_DASHBOARD_INPUT
+const { entries, documentedRevision, details } = inputPath
+  ? JSON.parse(readFileSync(inputPath, 'utf8'))
+  : { entries: [] }
+const { latestFull, lastCompleteSuccess, latestPartial, historicalComparison } = selectDashboardRuns(entries)
+const sameSuccessfulAttempt = latestFull && latestFull === lastCompleteSuccess
+const entriesToShow = [
+  { title: 'Latest full run', entry: latestFull, comparison: historicalComparison, unavailable: 'No full run evidence is available.' },
+  { title: 'Last complete success', entry: sameSuccessfulAttempt ? null : lastCompleteSuccess, unavailable: sameSuccessfulAttempt ? 'The latest full run above is also the last complete success.' : 'No complete successful run is available.' },
+  { title: 'Latest partial run', entry: latestPartial, unavailable: 'No partial run evidence is available.' },
+]
+---
+
+<StarlightPage frontmatter={{ title: 'Test dashboard', description: 'Case outcomes, timings and coverage from recorded verification runs.' }}>
+  {entriesToShow.map(({ title, entry, unavailable, comparison }) => entry ? (
+    <VerificationRunSummary {title} {entry} {documentedRevision} {details} {comparison} />
+  ) : (
+    <section>
+      <h2>{title}</h2>
+      <p>{unavailable}</p>
+    </section>
+  ))}
+</StarlightPage>

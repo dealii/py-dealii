@@ -268,3 +268,26 @@ npm run test:preview --prefix site
   measured errors from the [tutorial](../docs/tutorials/poisson.md#verification-record).
   To regenerate it, run `python site/scripts/plot-poisson.py` from the
   repository root in an environment with Matplotlib 3.10.
+
+### Verification dashboard input
+
+The static test dashboard at `/verification/dashboard/` accepts a JSON file
+through `PY_DEALII_VERIFICATION_DASHBOARD_INPUT`. When used in publication,
+the verification evidence loader must select trusted workflow attempts and
+validate their records with `scripts/verification_evidence.py` before
+supplying the file. The dashboard renders without any evidence locally.
+
+The JSON object contains `documentedRevision` (the site source SHA), `entries`
+(an array of exact workflow attempts), and `details` (an optional mapping of
+tutorial IDs to base-prefixed numerical verification URLs). Each entry has:
+
+- `workflow`, with `repository`, `revision`, `id`, `attempt`, `scope`,
+  `conclusion`, `started_at`, `completed_at`, and `jobs`. Scope uses the
+  evidence schema's `kind` and `selector`. Workflow and job timing fields
+  use UTC timestamps or null when unavailable.
+- `evidence`, the reconciled versioned record for that same attempt or
+  null when the workflow did not produce usable case evidence.
+
+Include the latest full attempt even when it did not produce evidence, and
+retain a prior complete success when available. Coverage values come
+exclusively from the evidence record's language-specific measurements.

@@ -1,0 +1,131 @@
+---
+import { outcomeLabels, runOutcome, summarizeEvidence } from '../../scripts/verification-dashboard.mjs'
+
+const { title, entry, documentedRevision, details = {}, comparison } = Astro.props
+const { workflow, evidence } = entry
+const summary = summarizeEvidence(evidence, workflow)
+const runUrl = `https://github.com/${workflow.repository}/actions/runs/${workflow.id}/attempts/${workflow.attempt}`
+const revisionUrl = `https://github.com/${workflow.repository}/commit/${workflow.revision}`
+const exceptions = (evidence?.cases ?? []).filter(({ outcome }) => outcome !== 'passed' && outcome !== 'deselected')
+const coverage = evidence?.coverage.code ?? []
+const earlierCoverage = comparison?.evidence.coverage.code ?? []
+const formatCoverageChange = (current) => {
+  const prior = earlierCoverage.find((record) =>
+    ['language', 'environment', 'tool', 'kind', 'total'].every((field) => record[field] === current[field]))
+  if (!prior || !current.total) return null
+  const difference = 100 * (current.covered - prior.covered) / current.total
+  return `${difference > 0 ? '+' : ''}${difference.toFixed(1)} percentage points`
+}
+const coverageGroups = [
+  { title: 'Python', records: coverage.filter(({ language }) => /^python$/i.test(language)) },
+  { title: 'Native code', records: coverage.filter(({ language }) => /^(?:c\+\+|cpp|native|c)$/i.test(language)) },
+]
+const formatSeconds = (seconds) => seconds === null ? 'Unavailable' : `${seconds.toFixed(2)} s`
+const timingRows = [
+  ['Recorded case build time', summary.timings.build],
+  ['Recorded case execution time', summary.timings.execution],
+  ['Elapsed workflow time', summary.timings.workflow],
+  ['Aggregate runner time', summary.timings.runners],
+]
+---
+
+<section>
+  <h2>{title}</h2>
+  <p>
+    <strong>{runOutcome(entry)}</strong>
+    {' · '}{workflow.scope.kind === 'complete' ? 'Full scope' : 'Partial scope'}
+    {' · '}<time datetime={workflow.started_at}>{workflow.started_at}</time>
+    {' · '}<a href={runUrl}>Run {workflow.id}, attempt {workflow.attempt}</a>
+  </p>
+  <p>
+    Source commit <a href={revisionUrl}><code>{workflow.revision.slice(0, 12)}</code></a>.
+    {documentedRevision && documentedRevision !== workflow.revision && (
+      <> <strong>Stale for this documentation revision.</strong></>
+    )}
+  </p>
+  <p>Selection: {workflow.scope.selector}</p>
+
+  {evidence ? (
+    <>
+      {evidence.environments.length > 0 && (
+        <ul aria-label="Test environments">
+          {evidence.environments.map(({ id, toolchain }) => (
+            <li>{id}: {Object.entries(toolchain).map(([name, value]) => `${name} ${value}`).join(', ')}</li>
+          ))}
+        </ul>
+      )}
+      <p>{Object.entries(summary.outcomes).filter(([, count]) => count > 0).map(([key, count]) =>
+        `${outcomeLabels[key]}: ${count}`).join(' · ') || 'No case outcomes were recorded.'}</p>
+      {summary.suites.length > 0 && (
+        <table>
+          <caption>Case execution by suite</caption>
+          <thead><tr><th scope="col">Suite</th><th scope="col">Executed</th><th scope="col">Eligible</th></tr></thead>
+          <tbody>{summary.suites.map(({ name, executed, eligible }) => (
+            <tr><th scope="row">{name}</th><td>{executed}</td><td>{eligible}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+      <p>Eligible counts come from the case inventory recorded for this run, excluding deselected cases. Cases with missing results remain eligible.</p>
+      {exceptions.length > 0 && (
+        <details>
+          <summary>Cases with skipped, failed or missing outcomes</summary>
+          <ul>{exceptions.map(({ id, outcome, reason, source }) => (
+            <li><code>{id}</code> · {outcomeLabels[outcome]} · {reason} · <a href={source.url}>Job log</a></li>
+          ))}</ul>
+        </details>
+      )}
+    </>
+  ) : (
+    <p>Case inventory, outcomes and numerical results are unavailable for this attempt.</p>
+  )}
+
+  <table>
+    <caption>Timings in seconds</caption>
+    <tbody>{timingRows.map(([name, seconds]) => (
+      <tr><th scope="row">{name}</th><td>{formatSeconds(seconds)}</td></tr>
+    ))}</tbody>
+  </table>
+  <p>Runner time adds the durations of recorded jobs, including jobs that ran concurrently. Case timings only include reported measurements.</p>
+
+  {summary.slowest.length > 0 && (
+    <table>
+      <caption>Slowest recorded cases by execution time</caption>
+      <thead><tr><th scope="col">Case</th><th scope="col">Time</th><th scope="col">Outcome</th></tr></thead>
+      <tbody>{summary.slowest.map(({ id, tutorial, environment, timings, source, outcome }) => (
+        <tr>
+          <th scope="row">
+            {details[tutorial] ? <a href={details[tutorial]}>{id}</a> : id}
+            <br />{environment} · <a href={source.url}>Job log</a>
+          </th>
+          <td>{formatSeconds(timings.execution_seconds)}</td>
+          <td>{outcomeLabels[outcome]}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  )}
+
+  <h3>Informational code coverage</h3>
+  {comparison && <p>Comparable full run: <a href={`https://github.com/${comparison.workflow.repository}/actions/runs/${comparison.workflow.id}/attempts/${comparison.workflow.attempt}`}>run {comparison.workflow.id}, attempt {comparison.workflow.attempt}</a>.</p>}
+  <dl>{coverageGroups.map(({ title, records }) => (
+    <>
+      <dt>{title}</dt>
+      {records.length ? records.map((record) => (
+        <dd>
+          {record.total > 0 ? `${(100 * record.covered / record.total).toFixed(1)}% (${record.covered}/${record.total} ${record.kind})` : 'Unavailable'}
+          {' · '}{record.tool}{' · '}{record.environment}{' · '}<a href={record.source.url}>Measurement log</a>
+          {formatCoverageChange(record) && <> · Change: {formatCoverageChange(record)}</>}
+        </dd>
+      )) : <dd>Unavailable</dd>}
+    </>
+  ))}</dl>
+</section>
+
+<style>
+  th, td {
+    overflow-wrap: anywhere;
+  }
+
+  th[scope="row"] {
+    text-align: start;
+  }
+</style>
