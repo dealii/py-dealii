@@ -172,6 +172,25 @@ class ExecutionTests(unittest.TestCase):
                                 capture_output=True, timeout=30, check=True)
         self.assertIn("short run: 4.25 m²", result.stdout)
 
+    def test_plain_final_expression_displays_an_image(self):
+        self.write(self.gallery["python"],
+                   '# %% [markdown]\n# # Plot\n# %% id="figure"\n'
+                   'from PIL import Image\n'
+                   'image = Image.new("RGB", (4, 4))\n'
+                   'image.putpixel((1, 1), (255, 0, 0))\nimage\n')
+        self.cli("--gallery", "MCMC-Laplace", "--execute")
+        notebook = nbformat.read(self.output / "gallery/mcmc-laplace/driver.ipynb", as_version=4)
+        self.assertEqual(len(notebook.cells), 2)
+        figure = notebook.cells[1].outputs[0]
+        self.assertEqual(figure.output_type, "execute_result")
+        self.assertIn("image/png", figure.data)
+        self.assertEqual(figure.metadata["image/png"]["alt"], "Figure from cell figure")
+
+    def test_plain_script_requires_a_visible_result(self):
+        self.write(self.gallery["python"],
+                   '# %% [markdown]\n# # Missing result\n# %%\nanswer = 42\n')
+        self.cli("--gallery", "MCMC-Laplace", "--execute", failure="no visible notebook results")
+
     def test_full_and_gallery_selections(self):
         self.cli("--step", "1", "--execute", "--profile", "full")
         self.cli("--step", "1", "--execute", "--profile", "full", "--check")

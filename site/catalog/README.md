@@ -167,24 +167,41 @@ source suitable for publication. Provide defaults for a normal Jupyter
 restart where the kernel supplies its own arguments. Run the standalone
 `run_profile.command` as a separate author check.
 
-Declare required output kinds and cell IDs in `expected_outputs`. Use stdout
-for a brief result, HTML tables with row and column labels, LaTeX for display
-math, and inline PNGs for figures. Use PyVista's static backend with off-screen
-rendering, as in the notebook image. For captions or alternative text, use
-nearby Markdown or set `alt` and `caption` in the output's `image/png` metadata.
-Widget-only output fails verification. The runner retains supported rich
-output, drops widget state and transient metadata, and removes common
-credential and machine path patterns from saved output. Keep sensitive data
-out of tutorial outputs, including figure pixels.
+Use ordinary Python output and standard notebook displays. A final expression
+such as `u.plot(show_edges=True)` or a normal Matplotlib figure is captured
+without a display helper in the script. Describe figures in nearby Markdown.
+The runner supplies fallback alternative text using the cell ID, preserves
+existing image labels, drops transient widget state and sanitizes saved output.
+Shared execution configuration selects headless rendering. Widget-only and
+empty output fail verification, even when no `expected_outputs` are declared.
+Use `expected_outputs` only when particular cells must supply particular
+output kinds.
 
-To verify a measurement, declare a profile check such as
-`{"cell": "report", "name": "mean_square", "expected": 4.25, "atol": 1e-12, "rtol": 1e-12}`.
-In the producing cell, display the measured value from the calculation using
-`display({"application/json": {"mean_square": value}}, raw=True)`. Keep the
-visible numerical table or text alongside that machine-readable output.
-A missing, ambiguous, nonfinite or out-of-tolerance measurement fails the
-run. The [execution fixture](../../scripts/tests/fixtures/notebook_execution/step1.py)
-shows a staged helper and data file, labeled table, math and a static plot.
+### Verify the lesson outside the bundle
+
+Keep the numerical reference, tolerance, alternate implementations, assertions
+and full runs under `tests/`. Run the actual percent script with the installed
+packages in an isolated temporary working directory. Stage its declared inputs
+under the same relative paths as the download. Inspect the quantities or files
+the script naturally produces. For example, copy the exact source to pytest's
+`tmp_path`, set the working directory with `monkeypatch.chdir`, and capture the
+module's variables with `runpy.run_path(..., run_name="__main__")`. When the
+lesson imports local modules or requires process isolation, run in a subprocess
+with the staged directory on its import path. If an API observation is needed,
+record a public call in the test while still executing the lesson. Tests must
+never add cells, helper imports, or artificial results to the reader bundle.
+
+The [plain plotting fixture](../../tests/documentation/fixtures/teaching_curve.py)
+is exercised by both the notebook and HTML preview and the
+[external numerical test](../../tests/documentation/test_teaching_source.py).
+The test deliberately changes the data calculation and confirms the oracle
+rejects the result even though the figure still renders. Runtime CI runs tests
+under `tests/`, and test-only edits do not change tracked Pages inputs.
+
+Legacy chapters and guides retain their profile checks and corresponding JSON
+measurements until their external tests cover the same behavior. Keep the
+existing input, result and integrity checks while moving comparisons and
+renderer plumbing to their intended locations.
 
 The [executed manifest schema](executed-manifest.schema.json) retains the
 converted bundle identity and source/input digests. It sets `stage` to

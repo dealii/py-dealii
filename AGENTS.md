@@ -75,6 +75,16 @@ for Gallery paths, optional data attribution and scientific checks. The site,
 downloads and notebook image derive their entries from the script and the
 pinned upstream inventory.
 
+## Verify tutorials outside the lesson
+
+- Keep percent scripts runnable with the installed package and their declared
+  inputs. Use ordinary Python output and standard notebook displays. Keep
+  rendering setup in the shared notebook tooling.
+- Run the actual lesson in an isolated test directory with its inputs. Keep
+  comparisons, numerical tolerances, assertions, replay and full reference
+  runs under `tests/`. Preserve existing checks during migration. Follow the
+  [external verification workflow](site/catalog/README.md#verify-the-lesson-outside-the-bundle).
+
 ## Link the PR or hand off the issue
 
 - Keep the claim while working. Open a PR within your publication permissions.
