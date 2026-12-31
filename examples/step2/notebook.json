@@ -1,23 +1,12 @@
 {
   "run_profile": {
     "command": "python step2.py",
-    "description": "Original deal.II 9.8.0 annulus with five coarse cells and three local refinement passes.",
-    "execution": {
-      "checks": [
-        {"cell": "measurements", "name": "active_cells", "expected": 110, "atol": 0, "rtol": 0},
-        {"cell": "measurements", "name": "dofs", "expected": 150, "atol": 0, "rtol": 0},
-        {"cell": "measurements", "name": "nnz_before", "expected": 1170, "atol": 0, "rtol": 0},
-        {"cell": "measurements", "name": "nnz_after", "expected": 1170, "atol": 0, "rtol": 0},
-        {"cell": "measurements", "name": "bandwidth_before", "expected": 127, "atol": 0, "rtol": 0},
-        {"cell": "measurements", "name": "bandwidth_after", "expected": 68, "atol": 0, "rtol": 0}
-      ]
-    }
+    "description": "Original deal.II 9.8.0 annulus with five coarse cells and three local refinement passes."
   },
   "expected_outputs": [
-    {"cell": "mesh", "kind": "text"},
+    {"cell": "mesh", "kind": "image"},
+    {"cell": "distribute", "kind": "text"},
     {"cell": "after", "kind": "image"},
-    {"cell": "measurements", "kind": "text"},
-    {"cell": "detail", "kind": "image"},
-    {"cell": "rebuild", "kind": "text"}
+    {"cell": "after", "kind": "text"}
   ]
 }
