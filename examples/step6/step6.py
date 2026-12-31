@@ -65,3 +65,8 @@ fig, ax = plt.subplots()
 ax.imshow(solution.plot(title="Diffusion on the adapted disk"))
 ax.set_axis_off()
 plt.show()
+
+# %% [markdown] id="further-reading"
+# The [native adaptive Poisson tutorial](https://dealii.github.io/py-dealii/native-tutorials/adaptive-poisson/)
+# solves the same problem with global UFL assembly. Its loop leaves the
+# local integration and constrained scatter to the solver.
