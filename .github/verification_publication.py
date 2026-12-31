@@ -150,14 +150,55 @@ def measurement_record(run, jobs, fetch=download):
         )
 
 
+def instrumented_coverage(run, identity, jobs, fetch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from verification_evidence import read_json, validate
+
+    expected = {key: value for key, value in identity.items() if key != "kind"}
+    if not upstream_coverage(run, completed=False) or run_identity(run) != expected:
+        return None
+    language_jobs = {"python": ("Python coverage", "python"), "cpp": ("C++ coverage", "c++")}
+    by_name = {job["name"]: job for job in jobs}
+    result = []
+    with TemporaryDirectory(prefix="coverage-evidence-") as directory:
+        root = Path(directory)
+        for key, (job_name, language) in language_jobs.items():
+            job = by_name.get(job_name)
+            outcome = (job.get("conclusion") or job.get("status")) if job else "unavailable"
+            rows = []
+            if outcome == "success":
+                try:
+                    output = root / key
+                    fetch(run["id"], f"coverage-{key}-{run['run_attempt']}", output)
+                    record = validate(read_json(output / "evidence.json"), fragment=True)
+                    source = record["run"]
+                    scope = {"kind": "partial", "selector": f"{key} code coverage (full)"}
+                    if (source["repository"], source["id"], source["attempt"], source["revision"], source["scope"]) != (
+                        REPOSITORY, run["id"], run["run_attempt"], run["head_sha"], scope,
+                    ):
+                        raise ValueError("Coverage evidence has unexpected run identity or measurement scope")
+                    proposed = record["coverage"]["code"]
+                    if any(row["language"] != language or row["source"]["job_id"] != job["id"] for row in proposed):
+                        raise ValueError("Coverage evidence has unexpected language or source job")
+                    rows = proposed
+                except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                    print(f"{job_name} evidence unavailable: {error}")
+            result.append({"language": language, "outcome": outcome, "rows": rows})
+    workflow = dashboard_workflow(run, jobs)
+    workflow["scope"] = {"kind": "partial", "selector": "instrumented-code-coverage"}
+    return {"workflow": workflow, "measurements": result}
+
+
 def prepare(request, identities, documented_revision, directory, base, fetch=download):
     directory.mkdir(parents=True, exist_ok=True)
     entries = []
     measurement = None
+    coverage = None
     for identity in identities:
-        if identity.get("kind") == "coverage":
-            continue
         run = request(f"actions/runs/{identity['id']}/attempts/{identity['attempt']}")
+        if identity.get("kind") == "coverage":
+            coverage = instrumented_coverage(run, identity, job_results(request, run), fetch)
+            continue
         validate_identity(run, identity)
         jobs = job_results(request, run)
         record = measurement_record(run, jobs, fetch) if identity["has_evidence"] else None
@@ -167,6 +208,7 @@ def prepare(request, identities, documented_revision, directory, base, fetch=dow
     dashboard = {
         "documentedRevision": documented_revision,
         "entries": entries,
+        "coverage": coverage,
         "details": {
             "poisson": f"{base}verification/measurements/#poisson-full-reference",
             "step-6": f"{base}verification/measurements/#step6-full-reference",

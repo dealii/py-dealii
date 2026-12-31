@@ -104,20 +104,24 @@ const timingRows = [
     </table>
   )}
 
-  <h3>Informational code coverage</h3>
-  {comparison && <p>Comparable full run: <a href={`https://github.com/${comparison.workflow.repository}/actions/runs/${comparison.workflow.id}/attempts/${comparison.workflow.attempt}`}>run {comparison.workflow.id}, attempt {comparison.workflow.attempt}</a>.</p>}
-  <dl>{coverageGroups.map(({ title, records }) => (
+  {coverage.length > 0 && (
     <>
-      <dt>{title}</dt>
-      {records.length ? records.map((record) => (
-        <dd>
-          {record.total > 0 ? `${(100 * record.covered / record.total).toFixed(1)}% (${record.covered}/${record.total} ${record.kind})` : 'Unavailable'}
-          {' · '}{record.tool}{' · '}{record.environment}{' · '}<a href={record.source.url}>Measurement log</a>
-          {formatCoverageChange(record) && <> · Change: {formatCoverageChange(record)}</>}
-        </dd>
-      )) : <dd>Unavailable</dd>}
+      <h3>Informational code coverage</h3>
+      {comparison && <p>Comparable full run: <a href={`https://github.com/${comparison.workflow.repository}/actions/runs/${comparison.workflow.id}/attempts/${comparison.workflow.attempt}`}>run {comparison.workflow.id}, attempt {comparison.workflow.attempt}</a>.</p>}
+      <dl>{coverageGroups.map(({ title, records }) => (
+        <>
+          <dt>{title}</dt>
+          {records.length ? records.map((record) => (
+            <dd>
+              {record.total > 0 ? `${(100 * record.covered / record.total).toFixed(1)}% (${record.covered}/${record.total} ${record.kind})` : 'Unavailable'}
+              {' · '}{record.tool}{' · '}{record.environment}{' · '}<a href={record.source.url}>Measurement log</a>
+              {formatCoverageChange(record) && <> · Change: {formatCoverageChange(record)}</>}
+            </dd>
+          )) : <dd>Unavailable</dd>}
+        </>
+      ))}</dl>
     </>
-  ))}</dl>
+  )}
 </section>
 
 <style>

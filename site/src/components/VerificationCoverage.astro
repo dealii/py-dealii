@@ -1,0 +1,59 @@
+---
+import { sitePath } from '../../scripts/site-base.mjs'
+
+const { coverage } = Astro.props
+const workflow = coverage?.workflow
+const root = workflow && `https://github.com/${workflow.repository}`
+const outcomes = {
+  success: 'Passed', failure: 'Failed', cancelled: 'Cancelled', timed_out: 'Timed out',
+  skipped: 'Skipped', in_progress: 'Running', queued: 'Queued', pending: 'Pending',
+}
+const languages = [
+  { id: 'python', label: 'Python', status: 'python' },
+  { id: 'c++', label: 'C++', status: 'cpp' },
+].map((language) => ({
+  ...language,
+  result: coverage?.measurements.find(({ language: id }) => id === language.id),
+}))
+---
+
+<section>
+  <h2>Informational code coverage</h2>
+  {workflow && (
+    <p>
+      Instrumented coverage · <time datetime={workflow.started_at}>{workflow.started_at}</time> ·
+      <a href={`${root}/actions/runs/${workflow.id}/attempts/${workflow.attempt}`}>Run {workflow.id}, attempt {workflow.attempt}</a> ·
+      Source commit <a href={`${root}/commit/${workflow.revision}`}><code>{workflow.revision.slice(0, 12)}</code></a>.
+    </p>
+  )}
+  {languages.map(({ label, status, result }) => (
+    <section>
+      <h3>{label} code coverage</h3>
+      <p>Job outcome: {outcomes[result?.outcome] ?? 'Unavailable'}.</p>
+      {result?.rows.length ? (
+        <table>
+          <caption>{label} measured source coverage</caption>
+          <thead><tr><th scope="col">Scope</th><th scope="col">Measurement</th><th scope="col">Source</th></tr></thead>
+          <tbody>{result.rows.map(({ environment, tool, kind, covered, total, source }) => (
+            <tr>
+              <th scope="row">{environment}</th>
+              <td>{total ? `${(100 * covered / total).toFixed(1)}% (${covered}/${total} ${kind})` : 'Unavailable'}</td>
+              <td>{tool} · <a href={source.url}>Job log</a></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      ) : <p>Measurement unavailable.</p>}
+      <p><a href={`${sitePath('project-status/')}#coverage-${status}`}>{label} measurement details</a></p>
+    </section>
+  ))}
+</section>
+
+<style>
+  th, td {
+    overflow-wrap: anywhere;
+  }
+
+  th[scope="row"] {
+    text-align: start;
+  }
+</style>
