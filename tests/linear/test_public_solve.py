@@ -109,11 +109,10 @@ def test_cg_invalid_controls_and_iteration_limit(tmp_path):
         ):
             with pytest.raises(ValueError, match=match):
                 solve(backend="cg", **invalid)
-        for backend in ("gmres", "umfpack"):
-            with pytest.raises(TypeError, match="require backend='cg'"):
-                solve(backend=backend, preconditioner="identity")
-            with pytest.raises(TypeError, match="require backend='cg'"):
-                solve(backend=backend, rtol=1e-6)
+        with pytest.raises(TypeError, match="Linear solver controls require"):
+            solve(backend="umfpack", preconditioner="identity")
+        with pytest.raises(TypeError, match="Linear solver controls require"):
+            solve(backend="umfpack", rtol=1e-6)
         with pytest.raises(d.LinearSolveError) as failed:
             solve(backend="cg", max_iterations=1, rtol=1e-12)
         report = failed.value.report

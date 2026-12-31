@@ -26,6 +26,7 @@ from .vector_tools import VectorTools, errornorm, errornorms
 from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, QTrapezoid, Quadrature
 from .solution_transfer import SolutionTransfer
 from .spatial_function import SpatialFunction, vectorized
+from .linear import PreconditionJacobi, SolverControl, SolverGMRES
 
 __all__ = [
     "AssembledSystem",
@@ -51,6 +52,7 @@ __all__ = [
     "LinearSolveError",
     "LocalAssembler",
     "MatrixTools",
+    "PreconditionJacobi",
     "QGauss",
     "QGaussLobatto",
     "QIterated",
@@ -59,6 +61,8 @@ __all__ = [
     "QTrapezoid",
     "Quadrature",
     "SolveReport",
+    "SolverControl",
+    "SolverGMRES",
     "SystemAssembler",
     "Triangulation",
     "VectorFunctionSpace",

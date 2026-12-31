@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 from numbers import Integral, Real
 from typing import TYPE_CHECKING, overload
@@ -45,19 +46,108 @@ def _cg_options(*, preconditioner="ssor", omega=_UNSET, rtol=1e-6, atol=0.0,
             raise ValueError("omega requires the SSOR preconditioner")
         if isinstance(omega, bool) or not isinstance(omega, Real) or not 0 < omega < 2:
             raise ValueError("SSOR requires 0 < omega < 2")
-    for name, value in (("rtol", rtol), ("atol", atol)):
+    return _solver_options("CG", preconditioner, omega, rtol, atol, max_iterations)
+
+
+def _gmres_options(*, preconditioner="identity", omega=_UNSET, rtol=1e-12, atol=1e-14,
+                   max_iterations=1000):
+    if not isinstance(preconditioner, str) or preconditioner not in ("identity", "jacobi"):
+        raise ValueError("GMRES preconditioner must be 'identity' or 'jacobi'")
+    if omega is not _UNSET:
+        if preconditioner != "jacobi":
+            raise ValueError("omega requires the Jacobi preconditioner")
         try:
-            valid = (not isinstance(value, bool) and isinstance(value, Real)
-                     and math.isfinite(value) and value >= 0)
+            valid = (not isinstance(omega, bool) and isinstance(omega, Real)
+                     and math.isfinite(omega) and omega > 0)
         except OverflowError:
             valid = False
         if not valid:
-            raise ValueError(f"CG {name} must be finite and nonnegative")
+            raise ValueError("Jacobi omega must be finite and positive")
+    return _solver_options("GMRES", preconditioner, omega, rtol, atol, max_iterations)
+
+
+def _absolute_control(backend, name, value):
+    try:
+        valid = (not isinstance(value, bool) and isinstance(value, Real)
+                 and math.isfinite(value) and value >= 0)
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise ValueError(f"{backend} {name} must be finite and nonnegative")
+    return float(value)
+
+
+def _iteration_limit(backend, max_iterations):
     if (isinstance(max_iterations, bool) or not isinstance(max_iterations, Integral)
             or not 0 < max_iterations < 2**31):
-        raise ValueError("CG max_iterations must be a positive signed 32-bit integer")
+        raise ValueError(f"{backend} max_iterations must be a positive signed 32-bit integer")
+    return int(max_iterations)
+
+
+def _solver_options(backend, preconditioner, omega, rtol, atol, max_iterations):
     return dict(preconditioner=preconditioner, omega=None if omega is _UNSET else float(omega),
-                rtol=float(rtol), atol=float(atol), max_iterations=int(max_iterations))
+                rtol=_absolute_control(backend, "rtol", rtol),
+                atol=_absolute_control(backend, "atol", atol),
+                max_iterations=_iteration_limit(backend, max_iterations))
+
+
+@dataclass(frozen=True, slots=True)
+class SolverControl:
+    """An iteration limit and an absolute unpreconditioned residual tolerance."""
+
+    max_iterations: int
+    tolerance: float
+
+    def __post_init__(self):
+        object.__setattr__(self, "max_iterations", _iteration_limit("SolverControl", self.max_iterations))
+        object.__setattr__(self, "tolerance", _absolute_control("SolverControl", "tolerance", self.tolerance))
+
+
+class PreconditionJacobi:
+    """Jacobi setup for a live sparse matrix with an unchanged diagonal."""
+
+    def __init__(self):
+        self._setup = None
+
+    def initialize(self, matrix, omega=1.0):
+        """Keep the matrix alive and record its current Jacobi diagonal."""
+        if not isinstance(matrix, _native().SparseMatrix):
+            raise TypeError("Jacobi initialization requires a SparseMatrix")
+        weight = _gmres_options(preconditioner="jacobi", omega=omega)["omega"]
+        diagonal = _native()._jacobi_diagonal(matrix, weight)
+        self._setup = matrix, weight, diagonal
+
+    def _options(self, matrix):
+        if self._setup is None:
+            raise ValueError("Initialize the Jacobi preconditioner before solving")
+        owner, omega, diagonal = self._setup
+        if matrix is not owner:
+            raise ValueError("The Jacobi preconditioner was initialized for a different matrix")
+        if _native()._jacobi_diagonal(matrix, omega) != diagonal:
+            raise ValueError("The Jacobi diagonal changed; initialize the preconditioner again")
+        return {"preconditioner": "jacobi", "omega": omega}
+
+
+class SolverGMRES:
+    """Solve raw serial matrix systems using an absolute SolverControl target."""
+
+    def __init__(self, control):
+        if not isinstance(control, SolverControl):
+            raise TypeError("SolverGMRES requires a SolverControl")
+        self._control = control
+
+    def solve(self, matrix, solution, rhs, preconditioner=None):
+        """Solve from zero with identity or an initialized PreconditionJacobi."""
+        if preconditioner is None:
+            options = {}
+        elif isinstance(preconditioner, PreconditionJacobi):
+            options = preconditioner._options(matrix)
+        else:
+            raise TypeError("Expected an initialized PreconditionJacobi or None")
+        if not isinstance(matrix, _native().SparseMatrix):
+            raise TypeError("SolverGMRES expects a raw SparseMatrix")
+        return solve(matrix, solution, rhs, backend="gmres", rtol=0.0, atol=self._control.tolerance,
+                     max_iterations=self._control.max_iterations, **options)
 
 
 def _linear_options(backend, initial_guess, options):
@@ -70,10 +160,12 @@ def _linear_options(backend, initial_guess, options):
             raise TypeError("initial_guess requires backend='cg' on a linear system")
     if backend == "cg":
         return _cg_options(**options)
-    if backend not in ("umfpack", "gmres"):
+    if backend == "gmres":
+        return _gmres_options(**options) if options else {}
+    if backend != "umfpack":
         raise ValueError("Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.")
     if options:
-        raise TypeError("Linear solver controls require backend='cg'. "
+        raise TypeError("Linear solver controls require backend='cg' or 'gmres'. "
                         "Newton controls require a UFL equation R == 0")
     return {}
 
@@ -126,7 +218,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
     atol and max_iterations. The stopping target is max(atol, rtol * ||b||).
     CG starts from zero by default. For equations or assembled systems,
     initial_guess="current" uses a snapshot of u with algebraic constrained entries.
-    The default backend is UMFPACK. Explicit GMRES retains its fixed controls.
+    The default backend is UMFPACK. GMRES supports identity or Jacobi
+    preconditioning and the same tolerance and iteration keywords.
 
     Pass geometry, quadrature and boundary conditions when assembling the
     equation or creating a SystemAssembler. An assembled system uses its

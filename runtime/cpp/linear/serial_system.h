@@ -17,6 +17,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace py_dealii::linear
 {
@@ -41,10 +42,20 @@ namespace py_dealii::linear
     unsigned int          max_iterations = 1000;
   };
 
+  struct GMRESOptions
+  {
+    std::string_view       preconditioner = "identity";
+    std::optional<double>  omega;
+    double                 rtol = 1e-12;
+    double                 atol = 1e-14;
+    unsigned int           max_iterations = 1000;
+  };
+
   struct SerialSolveOptions
   {
-    std::string_view         backend;
-    std::optional<CGOptions> cg = std::nullopt;
+    std::string_view            backend;
+    std::optional<CGOptions>    cg = std::nullopt;
+    std::optional<GMRESOptions> gmres = std::nullopt;
   };
 
   struct LinearSolveReport
@@ -89,6 +100,40 @@ namespace py_dealii::linear
       if (options.max_iterations == 0 ||
           options.max_iterations > static_cast<unsigned int>(std::numeric_limits<int>::max()))
         throw std::invalid_argument("CG max_iterations must be a positive signed 32-bit integer");
+    }
+
+    inline void
+    validate_gmres_options(const GMRESOptions &options)
+    {
+      if (options.preconditioner != "identity" && options.preconditioner != "jacobi")
+        throw std::invalid_argument("GMRES preconditioner must be 'identity' or 'jacobi'");
+      if (options.omega)
+        {
+          if (options.preconditioner != "jacobi")
+            throw std::invalid_argument("omega requires the Jacobi preconditioner");
+          if (!std::isfinite(*options.omega) || *options.omega <= 0)
+            throw std::invalid_argument("Jacobi omega must be finite and positive");
+        }
+      if (!std::isfinite(options.atol) || options.atol < 0 ||
+          !std::isfinite(options.rtol) || options.rtol < 0)
+        throw std::invalid_argument("GMRES atol and rtol must be finite and nonnegative");
+      if (options.max_iterations == 0 ||
+          options.max_iterations > static_cast<unsigned int>(std::numeric_limits<int>::max()))
+        throw std::invalid_argument("GMRES max_iterations must be a positive signed 32-bit integer");
+    }
+
+    inline double
+    jacobi_entry(const dealii::SparseMatrix<double> &matrix,
+                 const dealii::types::global_dof_index row,
+                 const double omega)
+    {
+      const double diagonal = matrix.el(row, row);
+      if (!std::isfinite(diagonal) || diagonal == 0)
+        throw std::invalid_argument("Jacobi requires finite nonzero diagonal entries");
+      const double scale = omega / diagonal;
+      if (!std::isfinite(scale) || scale == 0)
+        throw std::invalid_argument("Jacobi diagonal scaling underflows or overflows");
+      return diagonal;
     }
 
     inline void
@@ -144,6 +189,20 @@ namespace py_dealii::linear
     };
   } // namespace detail
 
+  inline std::vector<double>
+  jacobi_diagonal(const dealii::SparseMatrix<double> &matrix, const double omega)
+  {
+    if (!std::isfinite(omega) || omega <= 0)
+      throw std::invalid_argument("Jacobi omega must be finite and positive");
+    if (matrix.m() == 0 || matrix.m() != matrix.n())
+      throw std::invalid_argument("Jacobi requires a nonempty square matrix");
+    std::vector<double> diagonal;
+    diagonal.reserve(matrix.m());
+    for (dealii::types::global_dof_index i = 0; i < matrix.m(); ++i)
+      diagonal.push_back(detail::jacobi_entry(matrix, i, omega));
+    return diagonal;
+  }
+
   /**
    * Solve an assembled full-size serial system. Monitor the native iterative
    * criterion and recompute the algebraic L2 residual before reconstruction.
@@ -164,6 +223,8 @@ namespace py_dealii::linear
         "Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.");
     if (!cg && options.cg)
       throw std::invalid_argument("CG controls require backend='cg'");
+    if (!gmres && options.gmres)
+      throw std::invalid_argument("GMRES controls require backend='gmres'");
     if (!cg && initial_field)
       throw std::invalid_argument("An initial field requires backend='cg'");
     if (matrix.m() == 0 || matrix.m() != matrix.n() || matrix.m() != rhs.size())
@@ -178,6 +239,7 @@ namespace py_dealii::linear
 
     LinearSolveReport report;
     const auto cg_options = options.cg.value_or(CGOptions{});
+    const auto gmres_options = options.gmres.value_or(GMRESOptions{});
     std::optional<dealii::SolverControl> control;
     if (cg || gmres)
       {
@@ -197,9 +259,18 @@ namespace py_dealii::linear
             report.initial_algebraic_residual_norm = rhs_norm;
           }
         else
-          report.residual_tolerance = std::max(1e-14, 1e-12 * rhs_norm);
-        control.emplace(cg ? cg_options.max_iterations : 1000, *report.residual_tolerance,
-                        false, false);
+          {
+            detail::validate_gmres_options(gmres_options);
+            report.residual_tolerance = std::max(gmres_options.atol, gmres_options.rtol * rhs_norm);
+            if (!std::isfinite(rhs_norm) || !std::isfinite(*report.residual_tolerance))
+              {
+                report.residual_tolerance.reset();
+                report.termination = LinearTermination::non_finite_result;
+                throw LinearSolveError("GMRES requires a finite RHS norm and residual tolerance", report);
+              }
+          }
+        control.emplace(cg ? cg_options.max_iterations : gmres_options.max_iterations,
+                        *report.residual_tolerance, false, false);
       }
 
     // Work privately until the reconstructed result has passed all checks.
@@ -254,8 +325,26 @@ namespace py_dealii::linear
           }
         else if (gmres)
           {
-            dealii::SolverGMRES<dealii::Vector<double>> solver(*control);
-            solver.solve(matrix, candidate, rhs, dealii::PreconditionIdentity());
+            using Solver = dealii::SolverGMRES<dealii::Vector<double>>;
+            if (gmres_options.preconditioner == "jacobi")
+              {
+                const double omega = gmres_options.omega.value_or(1.0);
+                for (dealii::types::global_dof_index i = 0; i < matrix.m(); ++i)
+                  detail::jacobi_entry(matrix, i, omega);
+                dealii::PreconditionJacobi<dealii::SparseMatrix<double>> preconditioner;
+                preconditioner.initialize(matrix, omega);
+                // Left preconditioning normally monitors the preconditioned
+                // norm. Explicitly monitor the true residual for an absolute target.
+                Solver::AdditionalData data;
+                data.use_default_residual = false;
+                Solver solver(*control, data);
+                solver.solve(matrix, candidate, rhs, preconditioner);
+              }
+            else
+              {
+                Solver solver(*control);
+                solver.solve(matrix, candidate, rhs, dealii::PreconditionIdentity());
+              }
           }
         else
           {
@@ -280,9 +369,10 @@ namespace py_dealii::linear
       {
         record_monitor();
         record_residual();
-        if (cg && !report.monitored_residual_norm)
+        if ((cg || options.gmres) && !report.monitored_residual_norm)
           report.termination = LinearTermination::non_finite_result;
-        else if (cg && report.iterations == cg_options.max_iterations)
+        else if ((cg && report.iterations == cg_options.max_iterations) ||
+                 (options.gmres && report.iterations == gmres_options.max_iterations))
           report.termination = LinearTermination::iteration_limit;
         throw LinearSolveError(error.what(), report);
       }
@@ -309,7 +399,7 @@ namespace py_dealii::linear
 
     if (control && *report.residual_norm > *report.residual_tolerance)
       {
-        if (cg)
+        if (cg || options.gmres)
           report.termination = LinearTermination::residual_tolerance_not_met;
         throw LinearSolveError("The solver did not meet the assembled-system residual tolerance",
                                report);
@@ -347,10 +437,11 @@ namespace py_dealii::linear
         throw LinearSolveError("The reconstructed solution has a non-finite free residual", report);
       }
     report.free_residual_norm = free_norm;
-    if (cg && free_norm > *report.residual_tolerance)
+    if ((cg || options.gmres) && free_norm > *report.residual_tolerance)
       {
         report.termination = LinearTermination::residual_tolerance_not_met;
-        throw LinearSolveError("CG did not meet the reconstructed free residual tolerance", report);
+        throw LinearSolveError(cg ? "CG did not meet the reconstructed free residual tolerance" :
+                                   "GMRES did not meet the reconstructed free residual tolerance", report);
       }
 
     solution.swap(candidate);

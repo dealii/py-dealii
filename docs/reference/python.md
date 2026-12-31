@@ -2084,9 +2084,43 @@ numerical Newton failure. The [hyperelastic example](../tutorials/hyperelastic.m
 checks both Jacobian choices and tests the residual independently.
 
 The serial default `backend="umfpack"` requires deal.II with UMFPACK.
-`backend="gmres"` explicitly selects GMRES with identity preconditioning,
-a zero starting vector, a 1000-iteration limit and a residual target of
-`max(1e-14, 1e-12 * ||rhs||₂)`.
+`backend="gmres"` starts from zero. By default it uses identity
+preconditioning, a 1000-iteration limit and a residual target of
+`max(1e-14, 1e-12 * ||rhs||₂)`. For raw matrices, assembled systems and
+linear equations, use `preconditioner="jacobi"` with optional `omega`
+(default `1.0`) or keep `preconditioner="identity"`. Jacobi requires
+a finite positive weight and usable finite nonzero diagonal entries.
+The absolute target is `max(atol, rtol * ||rhs||₂)`. GMRES checks the
+true unpreconditioned residual before accepting the field.
+
+```python
+report = d.solve(a == L, solution, bcs=bcs, backend="gmres",
+                 preconditioner="jacobi", omega=1.0,
+                 rtol=1e-10, atol=0.0, max_iterations=1000)
+```
+
+For an already prepared raw algebraic system, the explicit interface uses
+the same serial GMRES and Jacobi implementation. `SolverControl` accepts
+an absolute tolerance in RHS units. Omit the preconditioner argument
+for identity.
+
+```python
+control = d.SolverControl(1000, tolerance)
+solver = d.SolverGMRES(control)
+prec = d.PreconditionJacobi()
+prec.initialize(A, omega=1.0)
+report = solver.solve(A, solution, b, prec)
+```
+
+The solution must use the matrix's current DoF layout. The Jacobi object
+keeps its matrix alive and can be reused with new right-hand sides and
+changes outside the diagonal. Reinitialize it after editing the diagonal
+or replacing the matrix. After DoF redistribution, assemble a fresh
+system and use its current layout. Apply boundary and hanging-node
+constraints to the raw matrix and RHS before calling the explicit solver.
+Where reconstruction is needed, distribute the accepted values afterward
+or use `d.solve(system, solution)` to reconstruct automatically. Numerical
+failure raises `LinearSolveError` with its report and preserves the field.
 
 Select `backend="cg"` for a symmetric positive definite assembled matrix.
 CG starts from zero when `initial_guess` is omitted, even if `u` already
@@ -2097,8 +2131,8 @@ vector that already meets the target takes zero steps. With zero assembled
 RHS and a nonzero starting residual, `atol` determines the target.
 Use `preconditioner="ssor"` with `omega=1.2` (the CG defaults), or
 `preconditioner="identity"`. SSOR requires `0 < omega < 2` and identity
-rejects `omega`. Tolerances must be finite and nonnegative. UMFPACK and
-GMRES reject these linear controls. In `R == 0`, `rtol`, `atol` and
+rejects `omega`. Tolerances must be finite and nonnegative. UMFPACK
+rejects these iterative controls. In `R == 0`, `rtol`, `atol` and
 `max_iterations` retain their Newton meanings. CG is available for linear
 systems only.
 
@@ -2148,8 +2182,8 @@ unset. For CG, `initial_algebraic_residual_norm` is the norm of
 for either policy. `algebraic_residual_norm` is the recomputed norm of `b - A x`
 before constraint reconstruction. It is also the single entry in the
 linear `residual_history`. `free_residual_norm` is the norm on the free
-rows after reconstructing the field. CG checks both recomputed norms
-against `residual_tolerance`. A failure report leaves unavailable norms as
+rows after reconstructing the field. CG and configured GMRES check both
+recomputed norms against `residual_tolerance`. A failure report leaves unavailable norms as
 `None`. Newton reports accepted updates and the free residual history, with
 trial and backtracking counts separate.
 

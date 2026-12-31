@@ -79,6 +79,28 @@ namespace
         require(std::abs(solution[0] - 2 * scale) < 1e-12 * std::max(1.0, scale) &&
                   std::abs(solution[1] + scale) < 1e-12 * std::max(1.0, scale),
                 "GMRES must solve a nonsymmetric system independently of the input vector");
+
+        const double target = 1e-12 * rhs.l2_norm();
+        SolverControl control(20, target, false, false);
+        SolverGMRES<Vector<double>>::AdditionalData data;
+        data.use_default_residual = false;
+        SolverGMRES<Vector<double>> solver(control, data);
+        PreconditionJacobi<SparseMatrix<double>> jacobi;
+        jacobi.initialize(matrix, 1.0);
+        Vector<double> native(2);
+        solver.solve(matrix, native, rhs, jacobi);
+
+        const SerialSolveOptions options{"gmres", std::nullopt, GMRESOptions{"jacobi", 1.0, 0.0, target, 20}};
+        const auto configured = solve_serial(matrix, rhs, constraints, options, solution);
+        const double true_residual = matrix.residual(residual, solution, rhs);
+        require(configured.termination == LinearTermination::solved &&
+                  configured.iterations == control.last_step() &&
+                  configured.residual_tolerance == target &&
+                  configured.residual_norm == true_residual && true_residual <= target,
+                "Configured GMRES must match deal.II Jacobi and the true residual target");
+        native -= solution;
+        require(native.linfty_norm() <= 1e-14 * scale,
+                "Configured GMRES must match the independent deal.II Jacobi solution");
       }
     std::cout << "GMRES nonsymmetric, zero RHS and scaled tolerance checks passed\n";
 
