@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="verification" tests="6">
+    <testcase classname="tests.integration.test_step7" name="test_tracking" time="1.23" />
+    <testcase classname="tests.native_cases" name="test_native[native_action]" time="98.10">
+      <properties>
+        <property name="native_suite" value="action"/>
+        <property name="native_phase" value="execution"/>
+        <property name="native_status" value="passed"/>
+        <property name="native_build_duration_seconds" value="95.0"/>
+        <property name="native_duration_seconds" value="3.10"/>
+        <property name="native_reproducer" value="cd /private/workspace &amp;&amp; ctest"/>
+      </properties>
+    </testcase>
+    <testcase classname="tests.integration.test_plot" name="test_optional" time="0">
+      <skipped message="Renderer unavailable in /private/workspace" />
+    </testcase>
+    <testcase classname="tests.integration.test_vector" name="test_load" time="0.11">
+      <failure message="Residual exceeded tolerance">Detailed private output</failure>
+    </testcase>
+    <testcase classname="tests.integration.test_vector" name="test_geometry" time="0.04">
+      <error message="Fixture setup failed" />
+    </testcase>
+    <testcase classname="tests.integration.test_vector" name="test_terminal" time="60.11">
+      <properties>
+        <property name="native_phase" value="execution"/>
+        <property name="native_status" value="timeout"/>
+        <property name="native_duration_seconds" value="60"/>
+      </properties>
+      <failure message="&lt;script&gt;must not be published&lt;/script&gt;" />
+    </testcase>
+  </testsuite>
+</testsuites>

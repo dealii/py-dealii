@@ -88,6 +88,53 @@ and `native_reproducer` as pytest item properties.
 
 The sections below describe the numerical acceptance plan.
 
+## Evidence format
+
+The Numerical verification pages and the dashboard share the
+[versioned evidence schema](../scripts/verification-evidence.schema.json).
+One document records one GitHub Actions run attempt, commit and selection
+scope. Every case and measurement identifies its environment and source
+job. A dependency image digest is required when the environment comes
+from a pinned image. Use `null` for installations without a container.
+
+Build the producer in a small Python environment with
+`python -m pip install jsonschema==4.26.0`. It reads existing evidence
+artifacts and does not import either py-dealii package.
+
+```sh
+python scripts/verification_evidence.py --output evidence.json junit \
+  --metadata scripts/fixtures/verification-evidence/context.json \
+  --junit scripts/fixtures/verification-evidence/report.xml
+python scripts/verification_evidence.py validate evidence.json
+```
+
+The [example context](../scripts/fixtures/verification-evidence/context.json)
+contains the intended case inventory. JUnit case IDs are
+`classname::name`, including parametrizations. Add a case with
+`"selected": false` when the suite intentionally deselects it. A selected
+case with no result is missing, cancelled or timed out according to the
+recorded job outcome. Capture a JUnit report via
+`pytest --junitxml=report.xml -o junit_duration_report=call`. The native
+adapters report CTest execution time and the first build invocation's
+time separately. An absent build or execution duration remains null.
+
+The `step7` command reads the Python convergence output and the pinned
+independent C++ [reference](../tests/reference/step7/v9.8.0.json).
+It emits one quantity sequence per study and error norm, with the
+comparison tolerance on each sample. Use the same metadata context and
+supply `--case-id`, `--actual` and `--reference`. The `code` command accepts
+a separate instrumented metrics array with `language`, `tool`, `kind`,
+`covered`, `total` and `revision`. It attaches that evidence to the job
+without deriving coverage from pytest or CTest counts.
+
+Use `merge` on fragments from the same run attempt and selection. Reports
+from a retry describe a new attempt. A full baseline requires its own
+complete case inventory. Executed means the runner recorded an execution
+attempt. Eligible excludes deselected cases and includes selected cases
+that were skipped or never reported. The measurement summary distinguishes
+received quantities from expected quantities and names the missing ones.
+Code coverage is an independent list of instrumented counts.
+
 ## Binding selection and Python object tests
 
 The [completed comparison](../runtime/cpp/discretization/README.md) records the equivalent probe extensions and their build results. The runtime uses nanobind. Keep the tests for construction, deletion, garbage collection and retention of a handler after dropping Python references to its dependencies.

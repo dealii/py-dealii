@@ -196,18 +196,28 @@ def run_ctest(build, name, timeout):
     for suite, names in CASES.items() for name in names
 ])
 def test_native(native_builds, suite, name, request):
+    first = suite not in native_builds.results
     build, preparation = native_builds.prepare(suite)
+    properties = request.node.user_properties
+    properties.append(("native_suite", suite))
+    if first:
+        properties.append(("native_build_duration_seconds", preparation.duration_seconds))
     if preparation.status != "passed":
+        properties.append(("native_phase", "build"))
+        properties.append(("native_status", preparation.status))
         pytest.fail(preparation.report(), pytrace=False)
 
     result = run_ctest(build, name, native_builds.test_timeout)
     not_run = re.search(r"\*\*\*(?:Skipped|Not Run|Disabled)\b", result.stdout)
     status = result.status
+    if re.search(r"\*\*\*Timeout\b", result.stdout):
+        status = "timeout"
     if not_run and status == "passed":
         status = "skipped" if name == "reference_step1_tutorial" and native_builds.allow_skip else "failed"
-    request.node.user_properties.append(("native_status", status))
+    properties.append(("native_phase", "execution"))
+    properties.append(("native_status", status))
     for key in ("returncode", "duration_seconds", "reproducer"):
-        request.node.user_properties.append((f"native_{key}", getattr(result, key)))
+        properties.append((f"native_{key}", getattr(result, key)))
     if status == "skipped":
         pytest.skip(result.report())
     if status != "passed":
