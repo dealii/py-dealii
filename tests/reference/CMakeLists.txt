@@ -54,6 +54,12 @@ if(PY_DEALII_REFERENCE_PYTHON_TESTS)
             $<TARGET_FILE:step6_reference>)
 endif()
 if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
+  add_executable(step8_reference step8/step8_reference.cc)
+  deal_ii_setup_target(step8_reference)
+  add_test(NAME reference_step8_runtime
+    COMMAND "${CMAKE_COMMAND}" -E env "PY_DEALII_STEP8_ORACLE=$<TARGET_FILE:step8_reference>"
+            "${Python3_EXECUTABLE}" -m pytest -q
+            "${CMAKE_CURRENT_SOURCE_DIR}/../integration/test_step8_tutorial.py")
   add_test(NAME reference_step2_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step2/check_tutorial.py"
             $<TARGET_FILE:step2_reference>)

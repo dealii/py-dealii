@@ -51,12 +51,14 @@ LESSONS = {
         "reference_step6_runtime",
     ),
     "step7": ("tests/integration/test_step7_tutorial.py", "native_error_norms"),
+    "step8": ("tests/integration/test_step8_tutorial.py", "reference_step8_runtime"),
 }
 FEATURES = {
     "runtime/python/dealii/kelly_estimator.py": (
         "tests/discretization/test_kelly_estimator.py",
         "native_kelly",
         *LESSONS["step6"],
+        *LESSONS["step8"],
         "reference_triangle_amr_runtime",
     ),
 }
