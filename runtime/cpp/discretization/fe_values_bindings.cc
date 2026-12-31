@@ -87,7 +87,7 @@ namespace py_dealii
       shape_at(const std::int64_t i, const std::int64_t q,
                const std::optional<std::int64_t> component) const
       {
-        check_access(flag);
+        check_field_access(flag);
         if (vector && !component)
           throw std::invalid_argument("vector shape access requires a component index");
         return (values.get()->*getter)(checked_index(i, element->n_dofs_per_cell()),
@@ -299,7 +299,7 @@ namespace py_dealii
       Array
       shapes() const
       {
-        check_access(flag);
+        check_field_access(flag);
         std::vector<std::size_t> shape{values->n_quadrature_points, element->n_dofs_per_cell()};
         append_axes(shape, rank);
         return snapshot(shape, [&](double *out) {
@@ -314,7 +314,7 @@ namespace py_dealii
       Array
       sample(const nb::object &u) const
       {
-        check_access(flag);
+        check_field_access(flag);
         const auto bound = std::dynamic_pointer_cast<DoFCell>(cell);
         if (!bound)
           throw std::invalid_argument("field evaluation requires a DoFCell");
@@ -351,6 +351,14 @@ namespace py_dealii
       }
 
     private:
+      void
+      check_field_access(const UpdateFlags required) const
+      {
+        if (element->n_dofs_per_cell() == 0)
+          throw std::invalid_argument("FE_Nothing has no basis functions or field values");
+        check_access(required);
+      }
+
       void
       check_layout() const
       {

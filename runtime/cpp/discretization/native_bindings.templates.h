@@ -4,6 +4,7 @@
 #include "native_types.h"
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_nothing.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/mapping_q.h>
@@ -38,6 +39,7 @@ namespace py_dealii
     using PolynomialMapping = dealii::MappingQ<dim, spacedim>;
     using LinearQuadMapping = dealii::MappingQ1<dim, spacedim>;
     using ScalarElement = dealii::FE_Q<dim, spacedim>;
+    using GeometryElement = dealii::FE_Nothing<dim, spacedim>;
     using SystemElement = dealii::FESystem<dim, spacedim>;
 
     auto triangulation = nb::class_<Mesh>(module, "Triangulation", nb::is_weak_referenceable());
@@ -127,6 +129,9 @@ namespace py_dealii
           throw std::invalid_argument("FE_Q needs a positive degree representable by the native unsigned integer type");
         return std::make_unique<ScalarElement>(value);
       }), nb::arg("degree"));
+
+    nb::class_<GeometryElement, Element>(module, "FE_Nothing")
+      .def(nb::init<>());
 
     if constexpr (dim == 2 && spacedim == 2)
       nb::class_<dealii::FE_SimplexP<dim, spacedim>, Element>(module, "FE_SimplexP")

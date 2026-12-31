@@ -261,6 +261,29 @@ any compatible active cell. On a DoF cell its element must be the element
 used to distribute the layout. The space form also checks the triangulation
 and, for a DoF cell, the handler and layout of `V`.
 
+For geometry alone, use `s.FEValues(mapping, rule)` or
+`s.FEValues(mapping, s.FE_Nothing(), rule)`. Both constructors use the native
+zero-DoF element and accept a geometric cell directly. The face equivalents
+are `s.FEFaceValues(mapping, rule)` and
+`s.FEFaceValues(mapping, s.FE_Nothing(), rule)`.
+
+```python
+import dealii as d
+
+tria = d.Triangulation()
+d.GridGenerator.hyper_ball(tria)
+fv = d.FEValues(d.MappingQ1(), d.QGauss(4), flags=d.update_JxW_values)
+area = 0.0
+for cell in tria.active_cells():
+    fv.reinit(cell)
+    area += fv.JxW.sum()
+```
+
+Geometry-only defaults enable quadrature points and JxW, plus outward
+normals on faces. Basis and field evaluation require an element with DoFs.
+The [Step‑10 tutorial](https://dealii.org/9.8.0/doxygen/deal.II/step_10.html)
+uses mapped area and boundary measurements to illustrate geometry order.
+
 Call `fe.reinit(cell)` before accessing data. Both geometric cells and DoF
 cells provide points, weights and shapes. For `fe.get_function_values(u)`
 or `fe.get_function_gradients(u)`, bind a DoF cell from the current layout of
