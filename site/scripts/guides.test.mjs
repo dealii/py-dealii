@@ -5,16 +5,17 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { displayMath, guideContent, linkFromGuide, readGuide } from './guides.mjs'
-import { guides } from './manual.mjs'
+import { sections } from './manual.mjs'
 import { github, sitePath } from './site-base.mjs'
 import { guideCatalog, guidePages } from './guide-catalog.mjs'
 
 const tutorials = guideCatalog()
 
-test('registered tutorial guides are all included in the manual navigation', () => {
-  const slugs = (entries) => entries.map(({ slug }) => slug).sort()
-  assert.deepEqual(slugs(guides.filter((guide) => guide.slug.startsWith('tutorials/'))),
-    tutorials.map(({ route }) => route).sort())
+test('published and static guides are included in the manual navigation', () => {
+  const navigation = sections.find(({ label }) => label === 'Guides')
+  const visible = tutorials.filter(({ status }) => status !== 'implemented')
+  assert.deepEqual(navigation.guides.map(({ slug }) => slug).sort(),
+    ['guides', ...visible.map(({ route }) => route)].sort())
 })
 
 test('guide downloads are tracked as publication inputs', () => {
@@ -100,7 +101,7 @@ test('standalone guide registration rejects duplicate routes and unknown chapter
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const file = path.join(root, 'site/scripts/tutorial-guides.json')
   mkdirSync(path.dirname(file), { recursive: true })
-  const [original] = tutorials
+  const original = tutorials.find(({ status }) => status === 'static')
   const write = (...entries) => writeFileSync(file, JSON.stringify({ schema_version: 1, entries }))
   write(original, { ...original, id: 'copy' })
   assert.throws(() => guideCatalog(root), /Duplicate guide ID or route/)
