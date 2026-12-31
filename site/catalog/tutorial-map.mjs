@@ -35,6 +35,7 @@ export function tutorialMap(catalog, currentRoute) {
     current, chapters, byId,
     collection: activeLanding?.collection,
     landing: activeLanding && sitePath(activeLanding.slug + '/'),
+    landingTitle: activeLanding?.title,
   }
 }
 

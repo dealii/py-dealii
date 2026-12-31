@@ -5,6 +5,16 @@ import { guidePages } from './guide-catalog.mjs'
 import { publicationRepository } from './notebook-site.mjs'
 
 const { entries } = readEffectiveCatalog(publicationRepository)
+const firstNative = entries.find(({ collection, status }) => collection === 'native' && status === 'published')
+const [ports, gallery] = catalogLandings
+
+export const tutorialNavigation = [
+  { label: 'Native tutorials', slug: firstNative?.route ?? 'native-tutorials' },
+  { label: ports.title, slug: ports.slug },
+  { label: 'Guides', slug: 'guides' },
+  { label: gallery.title, slug: gallery.slug },
+]
+
 export const standaloneGuides = guidePages(
   { entries: entries.filter(({ collection }) => ['tutorial', 'gallery'].includes(collection)) },
   entries.filter(({ collection }) => collection === 'guide'),
@@ -32,14 +42,7 @@ export const sections = [
       },
     ],
   },
-  {
-    label: 'Tutorials',
-    guides: catalogLandings,
-  },
-  {
-    label: 'Guides',
-    guides: standaloneGuides,
-  },
+  ...tutorialNavigation,
   {
     label: 'Python API',
     guides: [
@@ -103,7 +106,10 @@ export const sections = [
   },
 ]
 
-export const guides = sections.flatMap(({ guides }) => guides).filter(({ source }) => source)
+export const guides = [
+  ...sections.flatMap((section) => section.guides ?? []),
+  ...standaloneGuides,
+].filter(({ source }) => source)
 
 export function guideDownloadFile(guide, source) {
   return `${guide.slug}/${posix.basename(source)}`

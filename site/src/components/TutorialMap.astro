@@ -1,7 +1,7 @@
 ---
 import { mapTitle, originalLabel } from '../../catalog/tutorial-map.mjs'
 
-const { current, chapters, byId, collection, landing } = Astro.props.map
+const { current, chapters, byId, collection, landing, landingTitle } = Astro.props.map
 const entries = chapters.filter((chapter) => chapter.collection === collection)
 const topics = [...new Set(entries.map(({ topic }) => topic))].sort()
 const readingLinks = [
@@ -19,7 +19,7 @@ const clientEntries = entries.map((chapter) => ({
     .filter(Boolean).join(' ').toLowerCase(),
 }))
 ---
-<tutorial-map data-current={current?.id} data-landing={landing}>
+<tutorial-map data-current={current?.id} data-landing={landing} data-landing-title={landingTitle}>
   <div class="tutorial-map-grid" data-pagefind-ignore="all">
     <details class="tutorial-map-panel" open>
       <summary>Tutorial map</summary>

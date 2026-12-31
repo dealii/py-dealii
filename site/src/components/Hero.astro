@@ -3,8 +3,14 @@ import { Image } from 'astro:assets'
 import convergence from '../../../docs/tutorials/assets/poisson-convergence.png'
 import DefaultHero from '@astrojs/starlight/components/Hero.astro'
 import { LinkButton } from '@astrojs/starlight/components'
+
+declare const __PY_DEALII_TUTORIAL_NAVIGATION__: { label: string; slug: string }[]
+
 const { data } = Astro.locals.starlightRoute.entry
 const { title, actions = [] } = data.hero ?? {}
+const tutorials = __PY_DEALII_TUTORIAL_NAVIGATION__.slice(0, 2).map(({ label, slug }) => ({
+  text: label, link: `/${slug}/`, variant: 'secondary' as const, icon: { name: 'right-arrow' as const },
+}))
 const base = import.meta.env.BASE_URL
 ---
 
@@ -18,7 +24,7 @@ const base = import.meta.env.BASE_URL
       and use deal.II to assemble and solve finite element problems.
     </p>
     <div class="actions">
-      {actions.map(({ link, text, variant, icon }) => (
+      {[...actions, ...tutorials].map(({ link, text, variant, icon }) => (
         <LinkButton
           href={link.startsWith('/') ? base + link.slice(1) : link}
           variant={variant}
