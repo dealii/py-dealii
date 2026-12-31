@@ -131,7 +131,32 @@ test('local pages, assets and anchors resolve under the configured base', () => 
   }
 })
 
-test('Astro preview serves the project prefix, deep links, assets, search and 404', { timeout: 30_000 }, async () => {
+test('API pages keep their public routes and independent installed signatures', () => {
+  const runtime = page('reference/python/index.html')
+  const compiler = page('reference/ufl/index.html')
+  assert.ok(runtime.some((node) => attributes(node).id === 'triangulation-and-function-spaces'))
+  assert.ok(compiler.some((node) => attributes(node).id === 'form-analysis'))
+  if (!process.env.PY_DEALII_API) return
+
+  const href = (nodes, slug) => nodes.some((node) => attributes(node).href === base + slug)
+  assert.ok(href(runtime, 'reference/python/gridin/'))
+  assert.ok(href(compiler, 'reference/ufl/forms/'))
+  const grid = page('reference/python/gridin/index.html')
+  const finiteElement = page('reference/python/fe-q/index.html')
+  const solve = page('reference/python/solve/index.html')
+  const dimensions = page('reference/python/dimensions/index.html')
+  const forms = page('reference/ufl/forms/index.html')
+  assert.ok(grid.some((node) => attributes(node).id === 'read_ucd'))
+  assert.ok(finiteElement.some((node) => attributes(node).id === 'degree'))
+  assert.ok(dimensions.some((node) => attributes(node).id === 'availability-by-dimension'))
+  assert.ok(forms.some((node) => attributes(node).id === 'lower_form'))
+  const code = (nodes) => nodes.filter((node) => node.tagName === 'pre').map(textOf)
+  assert.ok(code(grid).some((text) => text.includes('dealii.GridIn(triangulation=None)')))
+  assert.ok(code(finiteElement).some((text) => text.includes('dealii.FE_Q.degree: int')))
+  assert.equal(code(solve).filter((text) => text.includes('dealii.solve(')).length, 3)
+})
+
+test('Astro preview serves the project prefix, deep links, assets, search and 404', { timeout: 60_000 }, async () => {
   const server = await preview({
     root: fileURLToPath(new URL('../', import.meta.url)),
     server: { host: '127.0.0.1', port: 0 },
@@ -164,6 +189,10 @@ test('Astro preview serves the project prefix, deep links, assets, search and 40
     const displayFont = fonts.find((font) => font.startsWith('space-grotesk-latin-') && font.endsWith('.woff2'))
     assert.ok(displayFont, 'expected the locally bundled Space Grotesk font')
     assert.equal((await get('_astro/' + displayFont)).headers.get('content-type'), 'font/woff2')
+    if (process.env.PY_DEALII_API) {
+      assert.match(await (await get('reference/python/gridin/')).text(), /dealii.GridIn/)
+      assert.match(await (await get('reference/ufl/forms/')).text(), /dealii_ufl.forms/)
+    }
     assert.ok((await (await get('pagefind/pagefind-entry.json')).json()).languages.en)
     assert.match(await (await get('missing-page-for-smoke-test/', 404)).text(), /Page not found/)
   } finally {

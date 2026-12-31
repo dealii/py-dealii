@@ -3,6 +3,7 @@
 import argparse
 import sys
 
+from api_changes import GENERATOR, affects_api_reference
 from notebook_generation_changes import affects_notebook_generation, affects_notebook_image_inputs
 from tutorial_changes import CONTENT_ROOTS, registered_paths, report, snapshot
 
@@ -31,6 +32,7 @@ def select(paths, *, tutorials=None, revisions=None):
         if path in {
             ".github/workflows/compiler.yml",
             "docs/reference/ufl.md",
+            GENERATOR,
             "tests/documentation/test_manual_api.py",
         } or path.startswith(
             ("compiler/", "tests/fixtures/", "tests/forms/", "tests/jit/")
@@ -42,6 +44,7 @@ def select(paths, *, tutorials=None, revisions=None):
             "docker/Dockerfile",
             "docs/adaptive-contract.md",
             "docs/reference/python.md",
+            GENERATOR,
         } or path.startswith(
             ("compiler/", "runtime/", "tests/", "examples/")
         ):
@@ -54,7 +57,7 @@ def select(paths, *, tutorials=None, revisions=None):
             ("docker/", "notebooks/", "compiler/", "runtime/")
         ):
             suites.add("notebook")
-        if path in {
+        if affects_api_reference(path) or path in {
             ".github/workflows/docs.yml",
             ".github/workflows/pages.yml",
             ".github/pages_publication.py",

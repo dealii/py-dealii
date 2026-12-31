@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - scripts/generate_api_reference.py
       - .github/workflows/runtime.yml
       - .github/dependencies/pull-image.sh
       - docker/Dockerfile
@@ -51,7 +52,7 @@ jobs:
             -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
           workspace=$(mktemp -d)
-          cp -R /source/compiler /source/runtime /source/tests /source/examples /source/docs "$workspace/"
+          cp -R /source/compiler /source/runtime /source/tests /source/examples /source/docs /source/scripts "$workspace/"
           cd "$workspace"
           export CMAKE_BUILD_PARALLEL_LEVEL=2
           export CXX=/usr/bin/c++ CMAKE_CXX_COMPILER_LAUNCHER=/usr/bin/ccache

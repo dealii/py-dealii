@@ -1,7 +1,10 @@
 """Dispatch public linear and nonlinear variational solves to deal.II."""
 
+from __future__ import annotations
+
 import math
 from numbers import Integral, Real
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 import ufl
@@ -12,6 +15,9 @@ from .dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions
 from .model import Function
 from .model.objects import _native
 from .nonlinear import SolveReport
+
+if TYPE_CHECKING:
+    from ._native import SparseMatrix
 
 
 class LinearSolveError(RuntimeError):
@@ -88,6 +94,22 @@ def _solve_sparse(matrix, u, rhs, backend, solver_options):
         report, values = _linear_solution(*result)
         draft[:] = values
     return report
+
+
+@overload
+def solve(equation: SparseMatrix, u: Function, rhs_or_bcs: np.ndarray, *,
+          backend="umfpack", **solver_options) -> SolveReport: ...
+
+
+@overload
+def solve(equation: AssembledSystem, u: Function, *, backend="umfpack",
+          initial_guess=..., **solver_options) -> SolveReport: ...
+
+
+@overload
+def solve(equation: Equation, u: Function, rhs_or_bcs=..., *, bcs=..., mapping=None,
+          quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None,
+          initial_guess=..., **solver_options) -> SolveReport: ...
 
 
 def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None,

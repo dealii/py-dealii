@@ -219,6 +219,9 @@ class _OperationNamespace:
     pair: tuple[int, int]
     name: str
 
+    def __dir__(self):
+        return sorted(set(object.__dir__(self)) | _NAMESPACES[self.name])
+
     def __getattr__(self, name):
         if not name.startswith("_"):
             operation = _lookup_namespace_member(self.pair, self.name, name)

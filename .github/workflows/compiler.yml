@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/compiler.yml
       - compiler/**
+      - scripts/generate_api_reference.py
       - tests/fixtures/**
       - tests/forms/**
       - tests/jit/**

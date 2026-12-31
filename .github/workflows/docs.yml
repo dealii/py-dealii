@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       digest:
-        description: Tutorial digest selected by the trusted Pages planner
+        description: Publication digest selected by the trusted Pages planner
         type: string
         default: ''
       seed_run:
@@ -62,9 +62,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/pages_publication.py seed
 
+  api-compiler:
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact: ${{ steps.reference.outputs.artifact-id && format('api-compiler-{0}', github.run_attempt) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install and extract the standalone compiler API
+        run: |
+          python -m pip install ./compiler
+          python scripts/generate_api_reference.py --package compiler --revision "$GITHUB_SHA" --output "$RUNNER_TEMP/api"
+      - name: Save compiler API metadata from this workflow
+        id: reference
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: api-compiler-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/api/compiler.json
+          if-no-files-found: error
+          retention-days: 7
+
   execution:
     needs: inputs
-    if: needs.inputs.outputs.execute == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -72,6 +95,7 @@ jobs:
       packages: read
     outputs:
       artifact: ${{ steps.executed.outputs.artifact-id && format('documentation-executions-{0}', github.run_attempt) }}
+      api: ${{ steps.reference.outputs.artifact-id && format('api-runtime-{0}', github.run_attempt) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -79,7 +103,7 @@ jobs:
       - name: Create an isolated directory for the notebook container
         run: mkdir -m 0777 "$RUNNER_TEMP/notebook-execution"
       - name: Download the execution seed from the successful upstream Pages attempt
-        if: needs.inputs.outputs.seed_artifact != ''
+        if: needs.inputs.outputs.execute == 'true' && needs.inputs.outputs.seed_artifact != ''
         env:
           GH_TOKEN: ${{ github.token }}
           SEED_RUN: ${{ needs.inputs.outputs.seed_run }}
@@ -95,11 +119,24 @@ jobs:
         run: |
           base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/Dockerfile)
           bash .github/dependencies/pull-image.sh "$base_image" amd64
-      - name: Stage and verify executed bundles offline
+      - name: Extract the installed runtime API and verify executed bundles offline
+        env:
+          EXECUTE_NOTEBOOKS: ${{ needs.inputs.outputs.execute }}
         run: |
-          bash .github/pages_execution.sh "$RUNNER_TEMP/notebook-execution" | tee "$RUNNER_TEMP/execution.log"
-          grep '^Execution ' "$RUNNER_TEMP/execution.log" >> "$GITHUB_STEP_SUMMARY"
+          bash .github/pages_execution.sh "$RUNNER_TEMP/notebook-execution" "$EXECUTE_NOTEBOOKS" | tee "$RUNNER_TEMP/execution.log"
+          if [[ "$EXECUTE_NOTEBOOKS" == true ]]; then
+            grep '^Execution ' "$RUNNER_TEMP/execution.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save runtime API metadata from this workflow
+        id: reference
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: api-runtime-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/notebook-execution/api/runtime.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Save verified executions for this workflow
+        if: needs.inputs.outputs.execute == 'true'
         id: executed
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
@@ -109,11 +146,12 @@ jobs:
           retention-days: 7
 
   build:
-    needs: [inputs, execution]
+    needs: [inputs, execution, api-compiler]
     if: >-
-      !cancelled() && needs.inputs.result == 'success' &&
-      ((needs.inputs.outputs.execute == 'true' && needs.execution.result == 'success' && needs.execution.outputs.artifact != '') ||
-       (needs.inputs.outputs.execute == 'false' && needs.execution.result == 'skipped'))
+      !cancelled() && needs.inputs.result == 'success' && needs.execution.result == 'success' &&
+      needs.api-compiler.result == 'success' && needs.execution.outputs.api != '' &&
+      needs.api-compiler.outputs.artifact != '' &&
+      (needs.inputs.outputs.execute == 'false' || needs.execution.outputs.artifact != '')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -127,6 +165,7 @@ jobs:
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
       PY_DEALII_SITE_URL: https://dealii.github.io
+      PY_DEALII_API_REVISION: ${{ github.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -148,10 +187,21 @@ jobs:
       - name: Set the isolated build directories
         run: |
           {
+            echo "PY_DEALII_API=$RUNNER_TEMP/api"
             echo "PY_DEALII_NOTEBOOKS=$RUNNER_TEMP/reuse/executions"
             echo "PY_DEALII_RENDER_CACHE=$RUNNER_TEMP/reuse/rendered"
             echo "PY_DEALII_RENDER_SEED=$RUNNER_TEMP/seed/rendered"
           } >> "$GITHUB_ENV"
+      - name: Read the installed runtime API from this workflow
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.execution.outputs.api }}
+          path: ${{ runner.temp }}/api
+      - name: Read the standalone compiler API from this workflow
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.api-compiler.outputs.artifact }}
+          path: ${{ runner.temp }}/api
       - name: Read verified executions from this workflow
         if: needs.inputs.outputs.execute == 'true'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -198,19 +248,25 @@ jobs:
           path: ${{ runner.temp }}/reuse/
           if-no-files-found: error
           retention-days: 30
-      - name: Check that the tutorial inputs are current
+      - name: Check that the publication inputs are current
         if: inputs.pages && github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: publish
         env:
-          EXPECTED_TUTORIAL_DIGEST: ${{ inputs.digest }}
+          EXPECTED_PUBLICATION_DIGEST: ${{ inputs.digest }}
         run: |
           python3 .github/pages_publication.py fresh
           python3 - <<'PY'
           import json
           import os
           from pathlib import Path
+          import sys
 
-          marker = {'commit': os.environ['GITHUB_SHA'], 'tutorial_digest': os.environ['EXPECTED_TUTORIAL_DIGEST']}
+          sys.path.insert(0, '.github')
+          from tutorial_changes import digest, snapshot
+
+          commit = os.environ['GITHUB_SHA']
+          marker = {'commit': commit, 'tutorial_digest': digest(snapshot(commit)),
+                    'publication_digest': os.environ['EXPECTED_PUBLICATION_DIGEST']}
           Path('site/dist/tutorial-publication.json').write_text(json.dumps(marker) + '\n')
           PY
       - name: Package trusted site for Pages
@@ -223,11 +279,11 @@ jobs:
 
   required:
     name: Required documentation checks
-    needs: [inputs, execution, build]
+    needs: [inputs, execution, api-compiler, build]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Require the selected execution and the verified site build
+      - name: Require the installed API artifacts and the verified site build
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
@@ -236,10 +292,10 @@ jobs:
           import os
 
           jobs = json.loads(os.environ['RESULTS'])
-          inputs = jobs['inputs']
-          if inputs['result'] != 'success' or jobs['build']['result'] != 'success':
-              raise SystemExit('Documentation input selection or build did not succeed')
-          expected = {'true': 'success', 'false': 'skipped'}[inputs['outputs']['execute']]
-          if jobs['execution']['result'] != expected:
-              raise SystemExit(f'Expected documentation execution result {expected}')
+          expected = {'inputs', 'execution', 'api-compiler', 'build'}
+          if jobs.keys() != expected:
+              raise SystemExit('Documentation jobs and required checks disagree')
+          failures = [name for name, job in jobs.items() if job['result'] != 'success']
+          if failures:
+              raise SystemExit('Documentation jobs did not succeed: ' + ', '.join(failures))
           PY
