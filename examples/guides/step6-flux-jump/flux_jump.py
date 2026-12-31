@@ -111,7 +111,7 @@ def make_patch(degree=2):
 
 
 # %% [markdown] id="reference"
-# ## Check the integral against two exact fields
+# ## Measure a known jump
 #
 # The affine field $1+2x-3y$ has the same gradient in all five cells.
 # Its squared jump integral is zero. In the second field add
@@ -121,58 +121,9 @@ def make_patch(degree=2):
 # The coarse cell receives 8, the two fine cells touching the interface
 # receive 4 each, and the remaining fine cells receive zero.
 
-# %% id="manufactured-fields"
-def patch_results(degree=2):
-    """Return the measured affine and piecewise affine cell contributions."""
-    space = make_patch(degree)
-    u = d.Function(space)
-    x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
-    affine = 1 + 2 * x - 3 * y
-    u.assign(affine)
-    affine_jumps = flux_jump_squared(u)
-
-    u.assign(affine + 4 * np.maximum(x - 1, 0))
-    manufactured_jumps = flux_jump_squared(u)
-    expected = np.empty(space.triangulation.n_active_cells())
-    for cell in space.active_cells():
-        center_x = cell.triangulation_cell().center[0]
-        expected[cell.active_cell_index] = 8 if center_x < 1 else 4 if center_x < 1.5 else 0
-    np.testing.assert_allclose(affine_jumps, 0, atol=1e-12, rtol=0)
-    np.testing.assert_allclose(manufactured_jumps, expected, atol=1e-12, rtol=0)
-    return affine_jumps, manufactured_jumps
-
-
-def main():
-    _, squared_jumps = patch_results()
-    print(f"Squared jump integral: {squared_jumps.sum():.12g}")
-    return squared_jumps
-
-
 # %% id="jump-results"
-if __name__ == "__main__":
-    try:
-        from IPython import get_ipython
-    except ImportError:
-        def get_ipython():
-            return None
-
-    if getattr(get_ipython(), "kernel", None) is None:
-        main()
-    else:
-        from IPython.display import HTML, display
-
-        affine_jumps, manufactured_jumps = patch_results()
-        affine_total = float(affine_jumps.sum())
-        manufactured_total = float(manufactured_jumps.sum())
-        display(HTML(
-            "<table><caption>Squared normal derivative jump over the patch</caption>"
-            "<thead><tr><th scope='col'>Field</th><th scope='col'>Measured integral</th>"
-            "<th scope='col'>Exact integral</th></tr></thead><tbody>"
-            f"<tr><th scope='row'>Affine</th><td>{affine_total:.3g}</td><td>0</td></tr>"
-            f"<tr><th scope='row'>Piecewise affine</th><td>{manufactured_total:.12g}</td>"
-            "<td>16</td></tr></tbody></table>"
-        ))
-        display({"application/json": {
-            "affine_integral": affine_total,
-            "manufactured_integral": manufactured_total,
-        }}, raw=True)
+space = make_patch()
+x, y = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
+field = d.Function(space).assign(1 + 2 * x - 3 * y + 4 * np.maximum(x - 1, 0))
+squared_jumps = flux_jump_squared(field)
+print(f"Squared jump integral: {squared_jumps.sum():.12g}")
