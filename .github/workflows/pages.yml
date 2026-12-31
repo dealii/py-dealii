@@ -5,6 +5,10 @@ on:
     # Each push can retry tutorial changes that have yet to publish.
     branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: [Full verification]
+    branches: [main]
+    types: [completed]
 
 permissions:
   contents: read
@@ -17,7 +21,11 @@ concurrency:
 
 jobs:
   plan:
-    if: github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'dealii/py-dealii' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       ((github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&
+        github.event.workflow_run.head_repository.full_name == 'dealii/py-dealii'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -28,6 +36,7 @@ jobs:
       digest: ${{ steps.plan.outputs.digest }}
       seed_run: ${{ steps.plan.outputs.seed_run }}
       seed_artifact: ${{ steps.plan.outputs.seed_artifact }}
+      verification_plan: ${{ steps.plan.outputs.verification_plan }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -53,6 +62,7 @@ jobs:
       digest: ${{ needs.plan.outputs.digest }}
       seed_run: ${{ needs.plan.outputs.seed_run }}
       seed_artifact: ${{ needs.plan.outputs.seed_artifact }}
+      verification_plan: ${{ needs.plan.outputs.verification_plan }}
 
   deploy:
     if: >-
@@ -64,6 +74,7 @@ jobs:
       contents: read
       actions: read
       deployments: read
+      actions: read
       pages: write
       id-token: write
     environment:
@@ -79,6 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_PUBLICATION_DIGEST: ${{ needs.plan.outputs.digest }}
+          EXPECTED_VERIFICATION_PLAN: ${{ needs.plan.outputs.verification_plan }}
         run: python3 .github/pages_publication.py deploy
       - name: Deploy to GitHub Pages
         if: steps.revision.outputs.current == 'true'

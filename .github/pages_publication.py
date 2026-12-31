@@ -4,24 +4,29 @@ import argparse
 from dataclasses import dataclass
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 
 from api_changes import api_snapshot
 from tutorial_changes import changed_keys, digest, git, report, snapshot
+import verification_publication as verification
 
 
 REPOSITORY = "dealii/py-dealii"
 WORKFLOW = ".github/workflows/pages.yml"
 ENVIRONMENT = "github-pages"
 DEPLOY_STEP = "Deploy to GitHub Pages"
+EVENTS = {"push", "workflow_dispatch", "workflow_run"}
 JOB_URL = re.compile(
     rf"https://github\.com/{REPOSITORY}/actions/runs/(\d+)/job/(\d+)"
 )
 
 
-def trusted_event(repository, ref, event):
-    return repository == REPOSITORY and ref == "refs/heads/main" and event in {"push", "workflow_dispatch"}
+def trusted_event(repository, ref, event, source_run=None):
+    if repository != REPOSITORY or ref != "refs/heads/main" or event not in EVENTS:
+        return False
+    return event != "workflow_run" or verification.upstream_verification(source_run or {})
 
 
 def api(path, *, paginate=False):
@@ -64,7 +69,7 @@ def last_publication(request=api):
                 run["path"] != WORKFLOW
                 or run["head_branch"] != "main"
                 or run["head_sha"] != sha
-                or run["event"] not in {"push", "workflow_dispatch"}
+                or run["event"] not in EVENTS
                 or run["head_repository"]["full_name"] != REPOSITORY
             ):
                 continue
@@ -107,16 +112,18 @@ def freshness(candidate, latest, target, *, manual):
     return target == publication_snapshot(latest)
 
 
-def publication(candidate, latest, baseline, *, manual):
+def publication(candidate, latest, baseline, *, manual, verification_changed=False):
     target = publication_snapshot(candidate)
     if not freshness(candidate, latest, target, manual=manual):
         return False, "Skipping Pages because main has newer publication inputs."
     if baseline and not is_ancestor(baseline, candidate):
         return False, f"Skipping Pages because the last successful publication ({baseline}) is newer."
     previous = publication_snapshot(baseline) if baseline else None
-    if not manual and previous == target:
+    if not manual and not verification_changed and previous == target:
         return False, f"Publication inputs match the last successful deployment ({baseline})."
     reason = "Manual full rebuild." if manual else "Tutorial or API reference inputs have changed."
+    if verification_changed:
+        reason = "The verification inputs have changed."
     if previous is None:
         reason += " No comparable deployed manifest is available, so this is a full build."
     previous_tutorials = previous["tutorials"] if previous else None
@@ -133,12 +140,23 @@ def publication(candidate, latest, baseline, *, manual):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("plan", "seed", "fresh", "deploy"))
+    parser.add_argument("action", choices=("plan", "seed", "fresh", "deploy", "verification"))
     args = parser.parse_args()
     candidate = os.environ["GITHUB_SHA"]
     event = os.environ["GITHUB_EVENT_NAME"]
-    if args.action != "seed" and not trusted_event(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REF"], event):
+    source_run = None
+    if event == "workflow_run":
+        source_run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()).get("workflow_run")
+    if args.action != "seed" and not trusted_event(
+        os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REF"], event, source_run
+    ):
         parser.error("Pages publication requires a trusted event on upstream main")
+    if args.action == "verification":
+        verification.prepare(
+            api, json.loads(os.environ["EXPECTED_VERIFICATION_PLAN"]), candidate,
+            Path(os.environ["VERIFICATION_OUTPUT"]), os.getenv("PY_DEALII_BASE", "/py-dealii/"),
+        )
+        return
     manual = event == "workflow_dispatch"
     outputs = {}
     if args.action == "seed":
@@ -149,21 +167,40 @@ def main():
     elif args.action == "plan":
         deployment = last_publication()
         baseline = deployment.sha if deployment else None
-        result, explanation = publication(candidate, latest_main(), baseline, manual=manual)
+        latest = latest_main()
+        plan = verification.plan(api, is_ancestor, candidate)
+        verification_changed = source_run is not None and any(
+            item["id"] == source_run["id"] and item["attempt"] == source_run["run_attempt"]
+            for item in plan
+        )
+        result, explanation = publication(
+            candidate, latest, baseline, manual=manual, verification_changed=verification_changed,
+        )
         outputs["build"] = str(result).lower()
         if result:
-            outputs["digest"] = digest(publication_snapshot(candidate))
+            outputs["digest"] = digest({"git": publication_snapshot(candidate), "verification": plan})
+            outputs["verification_plan"] = json.dumps(plan, separators=(",", ":"))
             if deployment and deployment.artifact and not manual:
                 outputs.update(seed_run=deployment.run, seed_artifact=deployment.artifact)
     else:
         target = publication_snapshot(candidate)
-        if target is None or digest(target) != os.environ["EXPECTED_PUBLICATION_DIGEST"]:
+        plan = json.loads(os.environ["EXPECTED_VERIFICATION_PLAN"])
+        if target is None or digest({"git": target, "verification": plan}) != os.environ["EXPECTED_PUBLICATION_DIGEST"]:
             raise ValueError("Pages build inputs disagree with the planned publication digest")
         latest = latest_main()
-        if args.action == "deploy":
+        verification_changed = source_run is not None and any(
+            item["id"] == source_run["id"] and item["attempt"] == source_run["run_attempt"]
+            for item in plan
+        )
+        if verification.plan(api, is_ancestor, latest) != plan:
+            result = False
+            explanation = "Skipping stale Pages artifact because the verification inputs changed."
+        elif args.action == "deploy":
             deployment = last_publication()
             baseline = deployment.sha if deployment else None
-            result, explanation = publication(candidate, latest, baseline, manual=manual)
+            result, explanation = publication(
+                candidate, latest, baseline, manual=manual, verification_changed=verification_changed,
+            )
         else:
             result = freshness(candidate, latest, target, manual=manual)
             explanation = (

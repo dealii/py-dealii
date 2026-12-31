@@ -72,6 +72,14 @@ class TutorialTreeTest(unittest.TestCase):
     def eligible(self, candidate, latest, baseline, *, manual=False):
         return publication(candidate, latest, baseline, manual=manual)[0]
 
+    def test_verification_only_publish_preserves_tutorial_inputs(self):
+        self.assertFalse(self.eligible(self.baseline, self.baseline, self.baseline))
+        needed, _ = publication(
+            self.baseline, self.baseline, self.baseline, manual=False, verification_changed=True,
+        )
+        self.assertTrue(needed)
+        self.assertEqual(difference(snapshot(self.baseline), snapshot(self.baseline))["entries"], {})
+
     def test_single_guide_and_referenced_example(self):
         self.write("docs/tutorials/first.md", "# First\n\nRevised prose")
         self.write("examples/first.py", "print(3)")

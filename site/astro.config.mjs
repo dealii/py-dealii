@@ -54,7 +54,7 @@ export default defineConfig({
       },
       social: [{ icon: 'github', label: 'GitHub', href: github }],
       sidebar: sections.map(({ label, slug, guides }) =>
-        slug ? { label, slug } : { label, items: guides.map(({ slug }) => ({ slug })) }),
+        slug ? { label, slug } : { label, items: guides.map(({ slug, link, label }) => link ? { label, link: `/${link}` } : { slug }) }),
     }),
     notebookDownloads(),
   ],

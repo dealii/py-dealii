@@ -1,0 +1,155 @@
+"""Read verification results only from completed upstream main runs."""
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+REPOSITORY = "dealii/py-dealii"
+WORKFLOW = ".github/workflows/full-verification.yml"
+GATE = "Require complete verification"
+RUNTIME = "runtime / runtime"
+SOURCE_EVENTS = ("schedule", "workflow_dispatch")
+RUNS_BY_EVENT = {
+    event: f"actions/runs?branch=main&event={event}&status=completed&per_page=30"
+    for event in SOURCE_EVENTS
+}
+
+
+def upstream_verification(run):
+    return (
+        run.get("path") == WORKFLOW
+        and run.get("event") in SOURCE_EVENTS
+        and run.get("head_branch") == "main"
+        and (run.get("repository") or {}).get("full_name") == REPOSITORY
+        and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
+        and run.get("status") == "completed"
+        and re.fullmatch(r"[a-f0-9]{40}", run.get("head_sha", "")) is not None
+        and isinstance(run.get("id"), int) and run["id"] > 0
+        and isinstance(run.get("run_attempt"), int) and run["run_attempt"] > 0
+    )
+
+
+def job_results(request, run):
+    endpoint = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
+    return request(endpoint)["jobs"]
+
+
+def run_identity(run):
+    return {
+        "id": run["id"], "attempt": run["run_attempt"], "revision": run["head_sha"],
+        "conclusion": run["conclusion"],
+    }
+
+
+def plan(request, ancestor, revision):
+    runs = [
+        run for endpoint in RUNS_BY_EVENT.values() for run in request(endpoint)["workflow_runs"]
+        if upstream_verification(run) and ancestor(run["head_sha"], revision)
+    ]
+    runs.sort(key=lambda run: (run["run_started_at"], run["id"]), reverse=True)
+    if not runs:
+        return []
+    latest = runs[0]
+    preferred = sorted(runs, key=lambda run: run["head_sha"] == revision, reverse=True)
+    for run in preferred:
+        if run["conclusion"] != "success":
+            continue
+        required = {f"full-verification-{run['run_attempt']}", f"full-runtime-{run['run_attempt']}"}
+        available = {
+            artifact["name"] for artifact in request(f"actions/runs/{run['id']}/artifacts")["artifacts"]
+            if not artifact["expired"]
+        }
+        jobs = job_results(request, run)
+        if required <= available and {GATE, RUNTIME} <= {
+            job["name"] for job in jobs if job["conclusion"] == "success"
+        }:
+            return (
+                ([{**run_identity(latest), "has_evidence": False}] if run is not latest else [])
+                + [{**run_identity(run), "has_evidence": True}]
+            )
+    return [{**run_identity(latest), "has_evidence": False}]
+
+
+def validate_identity(run, identity):
+    if not upstream_verification(run) or run_identity(run) != {key: value for key, value in identity.items() if key != "has_evidence"}:
+        raise ValueError("Upstream verification attempt changed or is not trusted")
+
+
+def download(run_id, name, directory):
+    subprocess.run(["gh", "run", "download", str(run_id), "-R", REPOSITORY,
+                    "-n", name, "-D", str(directory)], check=True)
+
+
+def dashboard_workflow(run, jobs):
+    return {
+        **run_identity(run),
+        "repository": REPOSITORY,
+        "scope": {"kind": "complete", "selector": "full-verification"},
+        "started_at": run["run_started_at"], "completed_at": run["updated_at"],
+        "jobs": [
+            {
+                "name": job["name"], "started_at": job["started_at"],
+                "completed_at": job["completed_at"], "conclusion": job["conclusion"],
+            }
+            for job in jobs
+        ],
+    }
+
+
+def measurement_record(run, jobs, fetch=download):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from verification_evidence import read_json, validate
+    from verification_observations import append_observations
+
+    successes = {job["name"]: job for job in jobs if job["conclusion"] == "success"}
+    if not {GATE, RUNTIME} <= successes.keys():
+        return None
+    run_id, attempt, revision = run["id"], run["run_attempt"], run["head_sha"]
+    with TemporaryDirectory(prefix="verification-evidence-") as directory:
+        root = Path(directory)
+        fetch(run_id, f"full-verification-{attempt}", root / "summary")
+        fetch(run_id, f"full-runtime-{attempt}", root / "runtime")
+        record = validate(read_json(root / "summary/runtime-evidence.json"))
+        source = record["run"]
+        if (source["repository"], source["id"], source["attempt"], source["revision"], source["scope"]) != (
+            REPOSITORY, run_id, attempt, revision, {"kind": "complete", "selector": "full-verification"}
+        ):
+            raise ValueError("Verification evidence does not match the upstream run attempt")
+        runtime = successes[RUNTIME]
+        source = {"job_id": runtime["id"], "url": runtime["html_url"]}
+        runtime_environments = {case["environment"] for case in record["cases"] if case["source"] == source}
+        if len(runtime_environments) != 1:
+            raise ValueError("The evidence does not identify a unique runtime environment")
+        return append_observations(
+            record, source, runtime_environments.pop(),
+            read_json(root / "runtime/poisson.json"), read_json(root / "runtime/step6/comparison.json"),
+        )
+
+
+def prepare(request, identities, documented_revision, directory, base, fetch=download):
+    directory.mkdir(parents=True, exist_ok=True)
+    entries = []
+    measurement = None
+    for identity in identities:
+        run = request(f"actions/runs/{identity['id']}/attempts/{identity['attempt']}")
+        validate_identity(run, identity)
+        jobs = job_results(request, run)
+        record = measurement_record(run, jobs, fetch) if identity["has_evidence"] else None
+        entries.append({"workflow": dashboard_workflow(run, jobs), "evidence": record})
+        if record is not None and measurement is None:
+            measurement = record
+    dashboard = {
+        "documentedRevision": documented_revision,
+        "entries": entries,
+        "details": {
+            "poisson": f"{base}verification/measurements/#poisson-full-reference",
+            "step-6": f"{base}verification/measurements/#step6-full-reference",
+        },
+    }
+    (directory / "dashboard.json").write_text(json.dumps(dashboard, allow_nan=False) + "\n")
+    if measurement is not None:
+        (directory / "measurements.json").write_text(json.dumps(measurement, allow_nan=False) + "\n")

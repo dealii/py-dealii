@@ -1,0 +1,102 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import { Content as MethodNotes } from '../../../../docs/verification-studies.md'
+import { sitePath } from '../../../scripts/site-base.mjs'
+import { errorPlot, loadStudies, studyIds, tolerance } from '../../../scripts/verification-studies.mjs'
+
+const evidence = loadStudies(
+  process.env.PY_DEALII_VERIFICATION_EVIDENCE, process.env.PY_DEALII_VERIFICATION_REVISION,
+)
+const descriptions = [
+  { id: studyIds.poisson, title: 'Poisson on the unit square', independent: 'Analytical', index: 'Subdivisions per direction',
+    command: 'python examples/poisson/poisson.py --cells 8 16 32 --quadrature 4 --json poisson.json' },
+  { id: studyIds.step6, title: 'Adaptive Step 6 on a disk', independent: 'Independent C++', index: 'Adaptive cycle',
+    command: 'python tests/integration/step6_acceptance.py --oracle build/reference/step6_reference --full --output-dir step6' },
+]
+const num = (value) => value === 0 ? '0' : Math.abs(value) >= 0.01 ? value.toPrecision(5) : value.toExponential(3)
+---
+
+<StarlightPage frontmatter={{ title: 'Numerical measurements', description: 'Measured convergence and independent comparison with the native deal.II reference.' }}>
+  <p>These studies report numerical observations from completed upstream verification runs.
+    <a href={sitePath('verification/results/')}>Historical configurations and results</a> remain available.</p>
+  {evidence ? (
+    <p>
+      {evidence.historical ? 'Historical evidence. The run did not test the current documented revision.' : 'Evidence for the documented revision.'}
+      {' '}Tested revision <code>{evidence.run.revision}</code> on <time>{evidence.run.timestamp}</time>.
+      {' '}<a href={sitePath('verification/measurements/evidence.json')}>Download machine-readable evidence</a>.
+    </p>
+  ) : <p>No trusted verification records are available for this build.</p>}
+
+  <MethodNotes />
+  {descriptions.map(({ id, title, independent, index, command }) => (
+    <section>
+      <h2 id={id}>{title}</h2>
+      <p>Reference type: {independent}.</p>
+      <pre><code>{command}</code></pre>
+      {(evidence?.byStudy[id] ?? []).length === 0 && <p>No measurements were reported for this study.</p>}
+      {evidence?.byStudy[id].map(({ test, environment, measurements }) => {
+        const plot = errorPlot(measurements)
+        return (
+          <>
+            <h3>{environment.id}</h3>
+            <p><a href={test.source.url}>Producing check</a> · {test.outcome}
+              {test.reason && ` · ${test.reason}`}.</p>
+            <dl>{Object.entries(environment.toolchain).map(([name, version]) => (
+              <div><dt>{name}</dt><dd>{version}</dd></div>
+            ))}{environment.image_digest && <div><dt>Image digest</dt><dd><code>{environment.image_digest}</code></dd></div>}</dl>
+            {plot && <figure class="verification-plot">
+              <figcaption>Largest scaled solution error across the eight solves, by route and assembly method.
+                Bars show the error on a base-10 axis. Markers show the acceptance limit.</figcaption>
+              <div class="plot-axis" aria-hidden="true"><div class="plot-scale">
+                <span>10<sup>{plot.left}</sup></span><span>10<sup>{plot.right}</sup></span>
+              </div></div>
+              {plot.widths.map(({ label, value, limit, valueWidth, limitWidth }) => (
+                <div class="plot-row">
+                  <span>{label}</span>
+                  <div class="plot-track" aria-hidden="true">
+                    <div class="plot-bar" style={`width: ${valueWidth}%`}></div>
+                    <div class="plot-limit" style={`left: ${limitWidth}%`}></div>
+                  </div>
+                  <span>{num(value)} (limit {num(limit)})</span>
+                </div>
+              ))}
+            </figure>}
+            {measurements.map(({ name, reference, unit, sequence, ...measurement }) => (
+              <details open={id === studyIds.poisson}>
+                <summary>{name}</summary>
+                <p>{reference.id} · {unit ?? 'No unit recorded'}</p>
+                <table>
+                  <caption>{name} · {environment.id}</caption>
+                  <thead><tr><th scope="col">{index}</th><th scope="col">Cells</th>
+                    <th scope="col">Observed</th><th scope="col">Expected</th><th scope="col">Allowed difference</th>
+                    <th scope="col">Check</th></tr></thead>
+                  <tbody>{(sequence ?? [measurement]).map((sample) => (
+                    <tr><th scope="row">{sample.index ?? '—'}</th><td>{sample.cells ?? '—'}</td>
+                      <td>{num(sample.actual)}</td><td>{num(sample.expected)}</td><td>{num(tolerance(sample))}</td>
+                      <td>{Math.abs(sample.actual - sample.expected) <= tolerance(sample) ? 'Within tolerance' : 'Outside tolerance'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </details>
+            ))}
+          </>
+        )
+      })}
+    </section>
+  ))}
+</StarlightPage>
+
+<style>
+  dl > div { display: flex; gap: .75rem; align-items: baseline; flex-wrap: wrap; }
+  dt { font-weight: 600; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .verification-plot { margin-inline: 0; }
+  .plot-axis, .plot-row { display: grid; grid-template-columns: minmax(7rem, 11rem) minmax(3rem, 1fr) minmax(7rem, auto); gap: .5rem; align-items: center; }
+  .plot-row { font-size: .85rem; margin-block: .35rem; }
+  .plot-axis { font-size: .8rem; }
+  .plot-scale { grid-column: 2; display: flex; justify-content: space-between; }
+  .plot-track { position: relative; background: var(--sl-color-gray-6); height: .7rem; }
+  .plot-bar { background: var(--sl-color-accent-high); height: 100%; }
+  .plot-limit { position: absolute; top: -.1rem; height: .9rem; width: 2px; background: var(--sl-color-orange-high); }
+  @media (max-width: 500px) { .plot-axis, .plot-row { grid-template-columns: minmax(6rem, 1fr) minmax(2rem, 1fr) minmax(5rem, 1fr); } }
+</style>
