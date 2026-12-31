@@ -66,6 +66,7 @@ def test_checked_scalar_batch_and_abi_fenv(tmp_path, expr, invalid, valid, expec
 #include <cfenv>
 extern "C" int dealii_ufl_pointwise_v1(const double *, double *);
 extern "C" int dealii_ufl_batch_v1(int, const unsigned char *, const double *, double *);
+extern "C" const char *dealii_ufl_diagnose_v1(const double *, double *, double *);
 int main()
 {{
   double invalid[] = {{{invalid_cpp}}};
@@ -91,6 +92,13 @@ int main()
   float scalar_in[] = {{{', '.join(str(v) + 'f' for v in valid)}}};
   float scalar_out[1];
   if (!dealii_ufl_kernel::evaluate_checked(scalar_in, scalar_out)) return 11;
+  out[0] = 123.0;
+  double offending;
+  if (!dealii_ufl_diagnose_v1(invalid, out, &offending)) return 12;
+  if (out[0] != 123.0) return 13;
+  if (std::fetestexcept(FE_INVALID | FE_DIVBYZERO)) return 14;
+  if (dealii_ufl_diagnose_v1(valid, out, &offending)) return 15;
+  if (out[0] != unchecked[0]) return 16;
 }}
 ''')
     subprocess.run([compiler, "-std=c++17", "-O2", "main.cc", "wrapper.cc", "-o", "check"],
@@ -122,3 +130,29 @@ def test_failure_does_not_write_any_scalar_outputs(tmp_path):
     outputs = (ctypes.c_double * 2)(123, 456)
     assert kernel._point((ctypes.c_double * 1)(-1), outputs) == 1
     assert tuple(outputs) == (123, 456)
+
+
+def test_diagnostic_replay_checks_only_the_selected_branch(tmp_path):
+    log_y = Expr("log", (Y,))
+    condition = Expr("gt", (X, Expr("literal", value=0)))
+    expr = Expr("conditional", (condition, log_y, X))
+    kernel = compile_kernel(scalar_form(expr, width=2), cache_dir=tmp_path,
+                            compiler=os.environ.get("CXX", "c++"))
+    assert kernel.evaluate_batch([[-1, math.nan], [1, math.e]]) == ((-1,), (1,))
+    with pytest.raises(FloatingPointError, match="lane 1"):
+        kernel.evaluate_batch([[-1, math.nan], [1, -3]])
+
+    diagnose = kernel._lib.dealii_ufl_diagnose_v1
+    pointer = ctypes.POINTER(ctypes.c_double)
+    diagnose.argtypes = [pointer, pointer, pointer]
+    diagnose.restype = ctypes.c_char_p
+    inputs = (ctypes.c_double * 2)(1, -3)
+    output, value = ctypes.c_double(123), ctypes.c_double()
+    assert diagnose(inputs, ctypes.byref(output), ctypes.byref(value)) == b"log of a nonpositive argument"
+    assert value.value == -3 and output.value == 123
+    inputs[1] = math.nan
+    assert diagnose(inputs, ctypes.byref(output), ctypes.byref(value)) == b"input 1 is non-finite"
+    assert math.isnan(value.value)
+    inputs[0] = -1
+    assert diagnose(inputs, ctypes.byref(output), ctypes.byref(value)) is None
+    assert output.value == -1

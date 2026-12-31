@@ -19,9 +19,11 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
     Inputs to ``evaluate`` must satisfy every mathematical domain. The shared
     ``evaluate_checked`` scalar path returns false before a domain violation
     (log, sqrt, division or real power), or on a non-finite value. Outputs are
-    written only on success. Unchecked evaluation remains usable with SIMD
-    types; conditional kernels evaluate each SIMD lane separately. The checked
-    path requires scalar comparisons and std math overloads.
+    written only on success. ``evaluate_diagnosed`` uses the same checks and
+    captures the first failure's operation and value. Unchecked evaluation
+    remains usable with SIMD types. Conditional kernels evaluate each SIMD
+    lane separately. The checked path requires scalar comparisons and std
+    math overloads.
     """
     if isinstance(form, PointwiseExpression):
         shape = form.output_shape
@@ -51,7 +53,14 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
         if expr.op == "input":
             if expr.args or type(expr.value) is not int or not 0 <= expr.value < len(form.inputs):
                 raise ValueError(f"Invalid input index {expr.value}")
-            return f"inputs[{expr.value}]"
+            value = f"inputs[{expr.value}]"
+            statements.extend([
+                f"{indent}if constexpr (Checked)",
+                f"{indent}  if (!std::isfinite({value}))",
+                f'{indent}    return fail(failure, "input {expr.value} is non-finite", {value});',
+            ])
+            temporaries[expr] = value
+            return value
 
         if expr.op == "conditional":
             if expr.value is not None or len(expr.args) != 3:
@@ -90,25 +99,30 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
 
         variable = f"t{next(variable_ids)}"
         temporaries[expr] = variable
-        guard = None
+        guards = []
         if expr.op == "log":
-            guard = f"!({args[0]} > Number(0))"
+            guards.append((f"!({args[0]} > Number(0))", "log of a nonpositive argument", args[0]))
         elif expr.op == "sqrt":
-            guard = f"!({args[0]} >= Number(0))"
+            guards.append((f"!({args[0]} >= Number(0))", "sqrt of a negative argument", args[0]))
         elif expr.op == "div":
-            guard = f"{args[1]} == Number(0)"
+            guards.append((f"{args[1]} == Number(0)", "division by zero", args[1]))
         elif expr.op == "pow":
-            guard = (f"({args[0]} < Number(0) && std::trunc({args[1]}) != {args[1]})"
-                     f" || ({args[0]} == Number(0) && {args[1]} < Number(0))")
-        if guard:
+            guards.extend([
+                (f"{args[0]} < Number(0) && std::trunc({args[1]}) != {args[1]}",
+                 "power of a negative base with a nonintegral exponent", args[1]),
+                (f"{args[0]} == Number(0) && {args[1]} < Number(0)",
+                 "power of zero with a negative exponent", args[1]),
+            ])
+        for condition, reason, value in guards:
             statements.extend([
                 f"{indent}if constexpr (Checked)",
-                f"{indent}  if ({guard}) return false;",
+                f'{indent}  if ({condition}) return fail(failure, "{reason}", {value});',
             ])
         statements.append(f"{indent}const Number {variable} = {code};")
         statements.extend([
             f"{indent}if constexpr (Checked)",
-            f"{indent}  if (!std::isfinite({variable})) return false;",
+            f'{indent}  if (!std::isfinite({variable}))',
+            f'{indent}    return fail(failure, "{expr.op} produced a non-finite result", {args[0]});',
         ])
         return variable
 
@@ -146,15 +160,28 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
         f"inline constexpr unsigned input_count = {len(form.inputs)};",
         f"inline constexpr unsigned output_count = {len(outputs)};",
         "",
+        "template <typename Number>",
+        "struct EvaluationFailure",
+        "{",
+        "  const char *operation = nullptr;",
+        "  Number value{};",
+        "};",
+        "",
         "namespace detail",
         "{",
+        "template <typename Number>",
+        "inline bool fail(EvaluationFailure<Number> *failure, const char *operation, Number value)",
+        "{",
+        "  if (failure)",
+        "    *failure = {operation, value};",
+        "  return false;",
+        "}",
+        "",
         "template <bool Checked, typename Number>",
-        "inline bool evaluate_impl(const Number *inputs, Number *outputs)",
+        "inline bool evaluate_impl(const Number *inputs, Number *outputs,",
+        "                          EvaluationFailure<Number> *failure = nullptr)",
         "{",
         *[f"  using std::{name};" for name in sorted(math_functions)],
-        "  if constexpr (Checked)",
-        "    for (unsigned i = 0; i < input_count; ++i)",
-        "      if (!std::isfinite(inputs[i])) return false;",
         *statements,
         *[f"  outputs[{index}] = {code};" for index, code in enumerate(outputs)],
         "  return true;",
@@ -171,6 +198,14 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
         "inline bool evaluate_checked(const Number *inputs, Number *outputs)",
         "{",
         "  return detail::evaluate_impl<true>(inputs, outputs);",
+        "}",
+        "",
+        "template <typename Number>",
+        "inline EvaluationFailure<Number> evaluate_diagnosed(const Number *inputs, Number *outputs)",
+        "{",
+        "  EvaluationFailure<Number> failure;",
+        "  detail::evaluate_impl<true>(inputs, outputs, &failure);",
+        "  return failure;",
         "}",
         "}",
     ]

@@ -23,13 +23,19 @@ the C++ real math behavior. Arithmetic overflow is detected after the
 operation; this interface does not promise to avoid overflow exceptions.
 Compile without fast-math options that discard finite-value checks.
 
-Both JIT entry points use checked scalar evaluation. ABI v1 names, signatures,
-manifest layout and statuses remain unchanged: point status 0 means success,
-1 means failure; batch status 0 means success, otherwise it is the first
-failing active lane's zero-based index plus one. Inactive rows are skipped
-and zeroed. On batch failure, later rows have not run. Discard outputs on
-any failure. Python exposes failures as `FloatingPointError` and identifies
-the failing batch lane. Changed generated source invalidates old cache keys.
+The ABI v1 JIT entry points use checked scalar evaluation. Point status 0
+means success and 1 means failure. Batch status 0 means success. On failure
+the status is the first failing active lane's zero-based index plus one.
+Inactive rows are skipped and zeroed. The failed sample leaves its output row
+untouched, and later rows have not run. Python exposes failures as
+`FloatingPointError` and identifies the failing batch lane.
+
+The additional `dealii_ufl_diagnose_v1(in, out, value)` symbol replays one
+sample with the same checks. On failure it returns a pointer to a static
+operation description and writes the offending value. On success it returns
+null and writes the output row. Checks in a conditional run only in the
+selected branch. The manifest records the diagnostic symbol, and the changed
+wrapper and generated source select new cache entries.
 
 A nonlinear bridge can lower `det(I + grad(u)) * dx` and evaluate it on
 constrained candidate samples through the ordinary kernel interface, testing

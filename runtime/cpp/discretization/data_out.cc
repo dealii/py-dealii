@@ -55,7 +55,8 @@ namespace py_dealii
       DataOutPatches(std::shared_ptr<Layout> layout,
                      std::shared_ptr<const Mapping> mapping,
                      const Fields &fields,
-                     const unsigned int subdivisions)
+                     const unsigned int subdivisions,
+                     const bool mask_invalid)
         : layout(std::move(layout))
         , mapping(std::move(mapping))
       {
@@ -83,7 +84,8 @@ namespace py_dealii
           else
             {
               postprocessors.push_back(std::make_unique<Postprocessor>(
-                name, std::get<ExpressionData>(field), handler, *this->mapping, subdivisions));
+                name, std::get<ExpressionData>(field), handler, *this->mapping, subdivisions,
+                mask_invalid));
               const auto &postprocessor = *postprocessors.back();
               output.add_data_vector(postprocessor.primary_vector(), postprocessor);
             }
@@ -97,6 +99,8 @@ namespace py_dealii
         output.build_patches(*this->mapping, subdivisions, output.curved_inner_cells);
         for (const auto &postprocessor : postprocessors)
           postprocessor->rethrow_failure();
+        for (const auto &postprocessor : postprocessors)
+          postprocessor->raise_invalid_sample();
       }
 
       void
@@ -215,11 +219,13 @@ namespace py_dealii
                    [](std::shared_ptr<typename Patches::Layout> layout,
                       std::shared_ptr<const typename Patches::Mapping> mapping,
                       const Fields &fields,
-                      const unsigned int subdivisions) {
+                      const unsigned int subdivisions,
+                      const bool mask_invalid) {
                      return std::make_unique<Patches>(
-                       std::move(layout), std::move(mapping), fields, subdivisions);
+                       std::move(layout), std::move(mapping), fields, subdivisions, mask_invalid);
                    },
-                   nb::arg("handler"), nb::arg("mapping"), nb::arg("fields"), nb::arg("subdivisions"));
+                   nb::arg("handler"), nb::arg("mapping"), nb::arg("fields"), nb::arg("subdivisions"),
+                   nb::arg("mask_invalid") = false);
       }
   }
 

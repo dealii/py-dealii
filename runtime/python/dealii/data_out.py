@@ -98,14 +98,23 @@ class DataOut:
             for operand in field.operands if isinstance(field, OutputExpression) else (field,):
                 yield name, operand
 
-    def build_patches(self, n_subdivisions=None, *, mapping=None):
-        """Capture current values and geometry. Call again after updating fields."""
-        self._built = self._build_patches(n_subdivisions, mapping)
+    def build_patches(self, n_subdivisions=None, *, mapping=None, invalid="raise"):
+        """Capture current values and geometry under the requested invalid-sample policy."""
+        patches = self._build_patches(n_subdivisions, mapping, invalid)
+        self._built = (invalid, patches, n_subdivisions, mapping)
 
-    def _build_patches(self, n_subdivisions, mapping):
+    def _build_patches(self, n_subdivisions, mapping, invalid):
+        if not isinstance(invalid, str) or invalid not in ("raise", "mask"):
+            raise ValueError("DataOut invalid must be 'raise' or 'mask'")
         if not self._fields:
             raise ValueError("DataOut needs at least one Function or pointwise UFL expression")
         self._validate_layout()
+        if invalid == "mask":
+            for name, field in self._fields.items():
+                if isinstance(field, OutputExpression):
+                    mask = f"{name}_valid"
+                    if mask in self._fields or mask in self._cell_fields:
+                        raise ValueError(f"DataOut validity mask {mask!r} conflicts with a registered field")
         handler = self._handler
         if n_subdivisions is None:
             n_subdivisions = handler.finite_element.degree
@@ -136,7 +145,7 @@ class DataOut:
                 raise RuntimeError(f"DataOut field {name!r} changed during sampling; retry the build")
         self._validate_layout()
         patches = backend._build_data_out_patches(
-            handler._handle, mapping, native_fields, int(n_subdivisions),
+            handler._handle, mapping, native_fields, int(n_subdivisions), invalid == "mask",
         )
         if self._cell_fields:
             patches._set_cell_fields(
@@ -144,18 +153,21 @@ class DataOut:
             )
         return patches
 
-    def _patches_for_output(self):
+    def _patches_for_output(self, invalid):
         if self._built is None:
-            return self._build_patches(None, None)
+            return self._build_patches(None, None, invalid)
+        built_policy, patches, subdivisions, mapping = self._built
+        if not isinstance(invalid, str) or invalid != built_policy:
+            return self._build_patches(subdivisions, mapping, invalid)
         self._validate_layout()
         for _, operand in self._operands(self._fields.items()):
             operand._assembly_revision()
-        return self._built
+        return patches
 
-    def write_vtu(self, path):
+    def write_vtu(self, path, *, invalid="raise"):
         """Write native patches, replacing the destination after a successful write."""
         destination = Path(path)
-        patches = self._patches_for_output()
+        patches = self._patches_for_output(invalid)
         with TemporaryDirectory(prefix=".py-dealii-vtu-", dir=destination.parent) as temp:
             temporary = Path(temp) / "output.vtu"
             try:
@@ -164,7 +176,7 @@ class DataOut:
                 raise OSError(f"Could not write VTU output to {destination}") from error
             os.replace(temporary, destination)
 
-    def to_pyvista(self):
+    def to_pyvista(self, *, invalid="raise"):
         """Return an independent PyVista UnstructuredGrid from the native patches."""
         try:
             import pyvista
@@ -173,7 +185,7 @@ class DataOut:
                 "DataOut.to_pyvista() requires PyVista. Install it with pip install pyvista."
             ) from error
 
-        patches = self._patches_for_output()
+        patches = self._patches_for_output(invalid)
         cells, cell_types, points, point_data = patches.vtk_arrays()
         grid = pyvista.UnstructuredGrid(cells, cell_types, points)
         grid.point_data.update(point_data)

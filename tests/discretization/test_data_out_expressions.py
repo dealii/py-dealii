@@ -1,5 +1,6 @@
 """Verify pointwise expression samples in native VTU and PyVista output."""
 
+import re
 import sys
 
 import numpy as np
@@ -419,6 +420,173 @@ def test_expression_validation_and_atomic_failure(tmp_path):
     assert not list(tmp_path.glob(".py-dealii-vtu-*"))
 
 
+def test_invalid_displacement_samples_preserve_vtu_and_snapshots(tmp_path):
+    tria = make_mesh(False, 1)
+    space = d.VectorFunctionSpace(tria, "Q", 2)
+    x = d.DoFTools.map_dofs_to_support_points(space.dof_handler)[:, 0]
+    cell, = space.active_cells()
+    u = d.Function(space)
+    F = ufl.Identity(2) + ufl.grad(u)
+    J = ufl.det(F)
+    log_j = ufl.ln(J)
+    fields = dict(
+        u=u, J=J, log_J=log_j, vector=ufl.as_vector((J, log_j)),
+        tensor=ufl.as_matrix(((1, log_j), (J, 3))),
+        guarded=ufl.conditional(ufl.gt(J, 0), log_j, -7), inverse=ufl.inv(F),
+    )
+    out = d.DataOut(**fields)
+    out.build_patches(mapping=d.MappingQ1())
+    path = tmp_path / "displacement.vtu"
+    out.write_vtu(path)
+    original = path.read_bytes()
+
+    u.assign(vector_samples(space, np.column_stack((x*x/2 - 1.01*x, 0*x))))
+    revision, values = u.snapshot()
+    fe = d.FEValues(space, d.QGauss(6))
+    fe.reinit(cell)
+    gauss_j = np.linalg.det(np.eye(2) + fe.get_function_gradients(u))
+    assert np.all(gauss_j > 0)
+    np.testing.assert_allclose(gauss_j, fe.quadrature_points[:, 0] - .01, atol=2e-13, rtol=0)
+
+    failure = (r"DataOut field 'log_J', cell " + re.escape(str(cell.id)) +
+               r", patch point 0 at \(0 0\): log .*offending value -0\.0")
+    with pytest.raises(RuntimeError, match=failure) as rebuild:
+        out.build_patches()
+    assert float(str(rebuild.value).rsplit(" ", 1)[-1]) == pytest.approx(-.01)
+    out.write_vtu(path)
+    assert path.read_bytes() == original
+    with pytest.raises(RuntimeError, match=failure):
+        d.DataOut(**fields).write_vtu(path)
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob(".py-dealii-vtu-*"))
+
+    j_path = tmp_path / "determinant.vtu"
+    d.write_vtu(j_path, J=J)
+    points, _, samples = read_vtu(j_path)
+    np.testing.assert_allclose(samples["J"], points[:, 0] - .01, atol=ATOL, rtol=0)
+
+    out.build_patches(invalid="mask")
+    out.write_vtu(path, invalid="mask")
+    points, cells, samples = read_vtu(path)
+    list(check_topology(tria, False, 2, points, cells))
+    expected_j = points[:, 0].astype(float) - .01
+    valid = expected_j > 0
+    expected_log = np.full(len(points), np.nan)
+    expected_log[valid] = np.log(expected_j[valid])
+    assert samples.keys() == fields.keys() | {f"{name}_valid" for name in fields if name != "u"}
+    for name in ("log_J", "vector", "tensor"):
+        np.testing.assert_array_equal(samples[f"{name}_valid"], valid)
+    for name in ("J", "guarded", "inverse"):
+        np.testing.assert_array_equal(samples[f"{name}_valid"], 1.)
+    x_patch = points[:, 0]
+    np.testing.assert_allclose(samples["u"][:, 0], x_patch*x_patch/2 - 1.01*x_patch,
+                               atol=ATOL, rtol=0)
+    np.testing.assert_array_equal(samples["u"][:, 1:], 0)
+    np.testing.assert_allclose(samples["J"], expected_j, atol=ATOL, rtol=0)
+    np.testing.assert_allclose(samples["log_J"], expected_log, atol=ATOL, rtol=0)
+    np.testing.assert_allclose(samples["guarded"], np.where(valid, expected_log, -7), atol=ATOL, rtol=0)
+    vector = np.column_stack((np.where(valid, expected_j, np.nan), expected_log, 0*expected_j))
+    np.testing.assert_allclose(samples["vector"], vector, atol=ATOL, rtol=0)
+    tensor = np.broadcast_to([[1., 0.], [0., 3.]], (len(points), 2, 2)).copy()
+    tensor[:, 0, 1] = expected_log
+    tensor[:, 1, 0] = expected_j
+    tensor[~valid] = np.nan
+    check_tensor(samples["tensor"], tensor)
+    inverse = np.broadcast_to(np.eye(2), tensor.shape).copy()
+    inverse[:, 0, 0] = 1 / expected_j
+    check_tensor(samples["inverse"], inverse)
+    masked_bytes = path.read_bytes()
+    with pytest.raises(RuntimeError, match=failure):
+        out.write_vtu(path)
+    assert path.read_bytes() == masked_bytes
+    assert u.snapshot()[0] == revision
+    np.testing.assert_array_equal(u.snapshot()[1], values)
+
+    u.assign(np.zeros(space.n_dofs))
+    out.write_vtu(path, invalid="mask")
+    assert path.read_bytes() == masked_bytes
+    out.build_patches()
+    out.write_vtu(path)
+    _, _, recovered = read_vtu(path)
+    assert recovered.keys() == fields.keys()
+    np.testing.assert_array_equal(recovered["J"], 1)
+    np.testing.assert_array_equal(recovered["log_J"], 0)
+
+
+def test_singular_inverse_masks_all_physical_components(tmp_path, pyvista):
+    tria = make_mesh(False, 1)
+    space = d.VectorFunctionSpace(tria, "Q", 2)
+    x = d.DoFTools.map_dofs_to_support_points(space.dof_handler)[:, 0]
+    u = d.Function(space).assign(vector_samples(space, np.column_stack((x*x/2 - x, 0*x))))
+    F = ufl.Identity(2) + ufl.grad(u)
+    J = ufl.det(F)
+    out = d.DataOut(F=F, J=J, inverse=ufl.inv(F), vector=ufl.as_vector((1 / J, J)))
+    with pytest.raises(RuntimeError, match=r"'inverse'.*division by zero, offending value 0"):
+        out.to_pyvista()
+    grid = out.to_pyvista(invalid="mask")
+    path = tmp_path / "singular.vtu"
+    out.write_vtu(path, invalid="mask")
+    check_pyvista_grid(grid, pyvista.read(path))
+    x = grid.points[:, 0]
+    np.testing.assert_array_equal(grid.point_data["J"], x)
+    np.testing.assert_array_equal(grid.point_data["J_valid"], 1)
+    np.testing.assert_array_equal(grid.point_data["inverse_valid"], x != 0)
+    inverse = np.full((len(x), 2, 2), np.nan)
+    inverse[x != 0] = np.eye(2)
+    inverse[x != 0, 0, 0] = 1 / x[x != 0]
+    check_tensor(grid.point_data["inverse"], inverse)
+    np.testing.assert_array_equal(grid.point_data["vector_valid"], x != 0)
+    expected_vector = np.column_stack((inverse[:, 0, 0], np.where(x != 0, x, np.nan), 0*x))
+    np.testing.assert_array_equal(grid.point_data["vector"], expected_vector)
+
+
+@pytest.mark.parametrize("triangle", [False, True])
+def test_masked_patches_keep_independent_traces(tmp_path, pyvista, triangle):
+    tria = make_mesh(triangle, 4)
+    space = d.FunctionSpace(tria, "Lagrange", 2)
+    x = d.DoFTools.map_dofs_to_support_points(space.dof_handler)[:, 0]
+    u = d.Function(space).assign(abs(x - .5))
+    derivative = ufl.grad(u)[0]
+    out = d.DataOut(derivative=derivative, log_slope=ufl.ln(derivative))
+    first_cell = next(iter(space.active_cells()))
+    with pytest.raises(RuntimeError, match=re.escape(str(first_cell.id))) as failure:
+        out.build_patches()
+    for _ in range(3):
+        with pytest.raises(RuntimeError) as repeat:
+            out.build_patches()
+        assert str(repeat.value) == str(failure.value)
+    out.build_patches(invalid="mask")
+    grid = out.to_pyvista(invalid="mask")
+    with pytest.raises(RuntimeError, match="log of a nonpositive argument"):
+        out.to_pyvista()
+    path = tmp_path / "traces.vtu"
+    out.write_vtu(path, invalid="mask")
+    check_pyvista_grid(grid, pyvista.read(path))
+    interface = np.all(grid.points == [.5, 0, 0], axis=1)
+    trace = grid.point_data["derivative"][interface]
+    assert set(trace) == {-1, 1}
+    np.testing.assert_array_equal(grid.point_data["log_slope_valid"][interface], trace > 0)
+    np.testing.assert_allclose(grid.point_data["log_slope"][interface],
+                               np.where(trace > 0, 0, np.nan), atol=ATOL, rtol=0)
+
+
+@pytest.mark.parametrize("cell_field", [False, True])
+def test_mask_name_collision_and_keyword_field_compatibility(tmp_path, cell_field):
+    tria = make_mesh(False, 1)
+    space = d.FunctionSpace(tria, "Q", 1)
+    u = d.Function(space)
+    field = d.CellData(tria, [1.]) if cell_field else u
+    out = d.DataOut(invalid=u + 1, invalid_valid=field)
+    out.build_patches()
+    with pytest.raises(ValueError, match="validity mask 'invalid_valid' conflicts"):
+        out.build_patches(invalid="mask")
+    with pytest.raises(ValueError, match="invalid must be 'raise' or 'mask'"):
+        out.write_vtu(tmp_path / "bad.vtu", invalid="ignore")
+    path = tmp_path / "named-field.vtu"
+    d.write_vtu(path, invalid=u)
+    assert read_vtu(path)[2].keys() == {"invalid"}
+
+
 def test_explicit_expression_checks_editing_and_stale_layout(tmp_path):
     tria = make_mesh(True, 2)
     space = d.FunctionSpace(tria, "P", 2)
@@ -435,7 +603,7 @@ def test_explicit_expression_checks_editing_and_stale_layout(tmp_path):
     with pytest.raises(ValueError, match="stale"):
         out.write_vtu(path)
     with pytest.raises(ValueError, match="stale"):
-        out.build_patches()
+        out.build_patches(invalid="mask")
     with pytest.raises(ValueError, match="stale"):
         d.DataOut(gradient=ufl.grad(u))
     assert not path.exists()

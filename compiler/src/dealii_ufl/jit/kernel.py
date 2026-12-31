@@ -35,6 +35,14 @@ extern "C" int dealii_ufl_pointwise_v1(const double *in, double *out)
   return dealii_ufl_kernel::evaluate_checked(in, out) ? 0 : 1;
 }
 
+extern "C" const char *dealii_ufl_diagnose_v1(const double *in, double *out, double *value)
+{
+  const auto failure = dealii_ufl_kernel::evaluate_diagnosed(in, out);
+  if (failure.operation)
+    *value = failure.value;
+  return failure.operation;
+}
+
 extern "C" int dealii_ufl_batch_v1(int size, const unsigned char *active,
                                   const double *in, double *out)
 {
@@ -143,6 +151,7 @@ def compile_kernel(
         "output_count": len(form.outputs),
         "batch_layout": "sample-major",
         "point_symbol": "dealii_ufl_pointwise_v1",
+        "diagnose_symbol": "dealii_ufl_diagnose_v1",
         "input_count_symbol": "dealii_ufl_input_count_v1",
         "output_count_symbol": "dealii_ufl_output_count_v1",
         "batch_symbol": "dealii_ufl_batch_v1",
