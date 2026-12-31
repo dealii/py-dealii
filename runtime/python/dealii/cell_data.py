@@ -69,6 +69,22 @@ class CellData:
         self._handle.copy_to(result)
         return result.astype(dtype, copy=False) if dtype is not None else result
 
+    def __pow__(self, exponent):
+        """Raise each active-cell value to a real scalar power."""
+        exponent = np.asarray(exponent)
+        if exponent.ndim != 0 or exponent.dtype.kind not in "iuf":
+            return NotImplemented
+        return CellData(self._triangulation, np.asarray(self) ** float(exponent))
+
+    def __mul__(self, other):
+        """Multiply two current datasets on the same triangulation."""
+        if not isinstance(other, CellData):
+            return NotImplemented
+        tria = self._triangulation
+        self._handle.validate_for(tria._handle)
+        other._handle.validate_for(tria._handle)
+        return CellData(tria, np.asarray(self) * np.asarray(other))
+
 
 class GridRefinement:
     """Set inspectable adaptation flags using current CellData indicators."""

@@ -143,10 +143,11 @@ _COMPARISONS = {
 
 class _Factorization:
     def __init__(self, arguments, coefficients, constants, geometric_dimension, *,
-                 exterior_facet=False):
+                 exterior_facet=False, cell_integral=False):
         self.geometric_dimension = geometric_dimension
         self.arguments = arguments
         self.exterior_facet = exterior_facet
+        self.cell_integral = cell_integral
         self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
         self.constant_numbers = {value: i for i, value in enumerate(constants)}
         self.inputs = {}
@@ -181,6 +182,11 @@ class _Factorization:
         if isinstance(terminal, classes.SpatialCoordinate) and axis is None:
             return self._input("coordinate", 0, slot)
 
+        if isinstance(terminal, classes.CellDiameter):
+            if not self.cell_integral or axis is not None or component:
+                raise FormLoweringError("CellDiameter is a scalar input for cell integrals")
+            return self._input("cell_diameter", 0, slot)
+
         if isinstance(terminal, classes.FacetNormal):
             if axis is not None:
                 raise FormLoweringError("FacetNormal gradients are unsupported")
@@ -206,7 +212,8 @@ class _Factorization:
         if isinstance(node, classes.Indexed):
             terminal, index = node.ufl_operands
             return self._terminal(terminal, tuple(int(i) for i in index.indices()))
-        if isinstance(node, (classes.Argument, classes.Coefficient, classes.Constant)):
+        if isinstance(node, (classes.Argument, classes.Coefficient, classes.Constant,
+                             classes.CellDiameter)):
             return self._terminal(node, ())
         if isinstance(node, classes.Conditional):
             return self._conditional(node)
@@ -418,6 +425,7 @@ def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients
     factorization = _Factorization(
         arguments, coefficients, constants, domain.geometric_dimension,
         exterior_facet=kind == "exterior_facet",
+        cell_integral=kind == "cell",
     )
     polynomial = {}
     estimated_degrees = []

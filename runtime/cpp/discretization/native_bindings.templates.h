@@ -58,6 +58,12 @@ namespace py_dealii
       .def("n_active_cells", [](const Mesh &mesh) {
         return mesh.native().n_active_cells();
       })
+      .def("cell_diameters", [](const Mesh &mesh) {
+        std::vector<double> diameters(mesh.native().n_active_cells());
+        for (const auto &cell : mesh.native().active_cell_iterators())
+          diameters[cell->active_cell_index()] = cell->diameter();
+        return diameters;
+      })
       .def("boundary_ids", &Mesh::boundary_ids);
 
     if constexpr (dim == spacedim)

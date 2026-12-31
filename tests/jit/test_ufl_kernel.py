@@ -32,3 +32,14 @@ class UFLKernelTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_cell_diameter_has_independent_kernel_cache_layout(tmp_path):
+    domain = ufl.Mesh(element("Lagrange", "quadrilateral", 1, shape=(2,)))
+    diameter = lower_form(ufl.CellDiameter(domain) * ufl.dx(domain=domain)).pointwise
+    coordinate = lower_form(ufl.SpatialCoordinate(domain)[0] * ufl.dx(domain=domain)).pointwise
+    cell_kernel = compile_kernel(diameter, cache_dir=tmp_path)
+    assert cell_kernel((2.5,)) == (2.5,)
+    assert diameter.inputs[0].source == "cell_diameter"
+    assert cell_kernel.path != compile_kernel(coordinate, cache_dir=tmp_path).path
+    assert cell_kernel.path == compile_kernel(diameter, cache_dir=tmp_path).path
