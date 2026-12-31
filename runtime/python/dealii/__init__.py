@@ -13,7 +13,7 @@ from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
 from .grid_out import GridOut
 from .kelly_estimator import KellyErrorEstimator
-from .linear import LinearSolveError, solve
+from .linear import LinearSolveError, PreconditionJacobi, SolverControl, SolverGMRES, solve
 from .local_assembly import LocalAssembler
 from .matrix_tools import MatrixTools
 from .nonlinear import SolveReport
@@ -51,6 +51,7 @@ __all__ = [
     "LinearSolveError",
     "LocalAssembler",
     "MatrixTools",
+    "PreconditionJacobi",
     "QGauss",
     "QGaussLobatto",
     "QIterated",
@@ -59,6 +60,8 @@ __all__ = [
     "QTrapezoid",
     "Quadrature",
     "SolveReport",
+    "SolverControl",
+    "SolverGMRES",
     "SystemAssembler",
     "Triangulation",
     "VectorFunctionSpace",

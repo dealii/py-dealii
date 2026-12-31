@@ -598,15 +598,21 @@ namespace py_dealii::detail
 
     static linear::SerialSolveOptions
     serial_options(const std::string &backend,
-                   const std::string &preconditioner,
+                   const std::optional<std::string> &preconditioner,
                    const std::optional<double> omega,
-                   const double rtol,
-                   const double atol,
+                   const std::optional<double> rtol,
+                   const std::optional<double> atol,
                    const unsigned int max_iterations)
     {
       linear::SerialSolveOptions options{backend};
       if (backend == "cg")
-        options.cg = linear::CGOptions{preconditioner, omega, rtol, atol, max_iterations};
+        options.cg = linear::CGOptions{
+          preconditioner ? std::string_view(*preconditioner) : "ssor",
+          omega, rtol.value_or(1e-6), atol.value_or(0.0), max_iterations};
+      if (backend == "gmres" && (preconditioner || omega || rtol || atol || max_iterations != 1000))
+        options.gmres = linear::GMRESOptions{
+          preconditioner ? std::string_view(*preconditioner) : "identity",
+          omega, rtol.value_or(1e-12), atol.value_or(1e-14), max_iterations};
       return options;
     }
 
@@ -630,10 +636,10 @@ namespace py_dealii::detail
                            const std::vector<double> &rhs,
                            const SystemConstraints &constraints,
                            const std::string &backend,
-                           const std::string &preconditioner,
+                           const std::optional<std::string> &preconditioner,
                            const std::optional<double> omega,
-                           const double rtol,
-                           const double atol,
+                           const std::optional<double> rtol,
+                           const std::optional<double> atol,
                            const unsigned int max_iterations,
                            const std::optional<std::vector<double>> &initial_field)
     {
@@ -646,10 +652,10 @@ namespace py_dealii::detail
                         const std::vector<double> &rhs,
                         const DofLayout &layout,
                         const std::string &backend,
-                        const std::string &preconditioner,
+                        const std::optional<std::string> &preconditioner,
                         const std::optional<double> omega,
-                        const double rtol,
-                        const double atol,
+                        const std::optional<double> rtol,
+                        const std::optional<double> atol,
                         const unsigned int max_iterations)
     {
       matrix.validate_layout(layout);
@@ -753,13 +759,18 @@ namespace py_dealii::detail
       module.def("solve_serial", &solve_assembled, "matrix"_a, "rhs"_a,
                  "constraints"_a, "backend"_a);
       module.def("_solve_serial_report", &solve_assembled_report, "matrix"_a, "rhs"_a,
-                 "constraints"_a, "backend"_a, "preconditioner"_a = "ssor",
-                 "omega"_a.none() = nb::none(), "rtol"_a = 1e-6, "atol"_a = 0.0,
-                 "max_iterations"_a = 1000, "initial_field"_a.none() = nb::none());
+                 "constraints"_a, "backend"_a, "preconditioner"_a.none() = nb::none(),
+                 "omega"_a.none() = nb::none(), "rtol"_a.none() = nb::none(),
+                 "atol"_a.none() = nb::none(), "max_iterations"_a = 1000,
+                 "initial_field"_a.none() = nb::none());
       module.def("_solve_sparse_report", &solve_sparse_report, "matrix"_a, "rhs"_a,
-                 "layout"_a, "backend"_a, "preconditioner"_a = "ssor",
-                 "omega"_a.none() = nb::none(), "rtol"_a = 1e-6, "atol"_a = 0.0,
-                 "max_iterations"_a = 1000);
+                 "layout"_a, "backend"_a, "preconditioner"_a.none() = nb::none(),
+                 "omega"_a.none() = nb::none(), "rtol"_a.none() = nb::none(),
+                 "atol"_a.none() = nb::none(), "max_iterations"_a = 1000);
+      module.def("_jacobi_diagonal", [](const SparseOperator &matrix, double omega) {
+        matrix.validate();
+        return linear::jacobi_diagonal(matrix.entries, omega);
+      }, "matrix"_a, "omega"_a);
       if constexpr (dim == 2 && spacedim == 2)
         {
           module.def("_assemble_grouped_form", &assemble_grouped_form, "layout"_a,

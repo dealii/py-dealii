@@ -101,10 +101,12 @@ layout for inspection and distribution. Inspect the same rows on
 ownership and commits through the field's edit interface.
 
 **Linear solver.** Use serial UMFPACK by default for Poisson and Newton
-corrections. Explicit GMRES retains zero initial guess, identity
+corrections. GMRES defaults to a zero initial guess, identity
 preconditioning, 1000 iterations and the target
-`max(1e-14, 1e-12 * ||rhs||₂)`. For a symmetric positive definite linear
-system, select `backend="cg"` with identity or SSOR preconditioning.
+`max(1e-14, 1e-12 * ||rhs||₂)`. When configured, GMRES uses identity
+or Jacobi and checks the true residual against the requested target.
+For a symmetric positive definite linear system, select `backend="cg"`
+with identity or SSOR preconditioning.
 CG uses the target `max(atol, rtol * ||rhs||₂)` on the lifted algebraic
 system. It starts from zero by default. With `initial_guess="current"`,
 it keeps the free values of the destination field and solves each
