@@ -1,6 +1,10 @@
 """Optional plotting adapters for native geometry, indices and fields."""
 
 from importlib import import_module
+from math import isfinite
+from numbers import Integral, Real
+
+import numpy as np
 
 from .dof_tools import DoFTools
 
@@ -58,9 +62,61 @@ def plot_dofs(dh, ax):
     return ax
 
 
-def plot_function(field, *, show_edges, cmap, clim, title, window_size):
-    if field.ufl_shape:
-        raise ValueError("Function.plot() requires a scalar Function")
+def _validate_vector_plot(components, spacedim, mode, component, scale):
+    if mode is not None and (not isinstance(mode, str) or mode not in ("magnitude", "warp", "arrows")):
+        raise ValueError("Function.plot() mode must be 'magnitude', 'warp', or 'arrows'")
+    if not components and (mode is not None or component is not None or scale is not None):
+        raise ValueError("Function.plot() component, mode, and scale require a vector Function")
+    if component is not None:
+        if isinstance(component, bool) or not isinstance(component, Integral):
+            raise TypeError("Function.plot() component must be an integer")
+        if not 0 <= component < components:
+            raise ValueError(f"Function.plot() component must be between 0 and {components - 1}")
+        if mode is not None:
+            raise ValueError("Function.plot() component is incompatible with an explicit mode")
+    if mode in ("warp", "arrows") and components != spacedim:
+        raise ValueError("Function.plot() warp and arrows require one component per physical dimension")
+    if scale is not None:
+        if mode != "warp":
+            raise ValueError("Function.plot() scale is only available in warp mode")
+        if isinstance(scale, bool) or not isinstance(scale, Real) or not isfinite(scale):
+            raise ValueError("Function.plot() scale must be a finite real number")
+
+
+def _vector_plot_grid(grid, components, spacedim, mode, component, scale, pyvista):
+    if 1 < components < spacedim:
+        # DataOut exports non-geometric vectors as named scalar components.
+        values = np.column_stack([grid.point_data[f"solution_{j}"] for j in range(components)])
+    else:
+        samples = np.asarray(grid.point_data["solution"])
+        values = samples.reshape(grid.n_points, -1)[:, :components]
+    values = values.astype(float, copy=False)
+
+    display = grid.copy(deep=True)
+    colors = np.linalg.norm(values, axis=1) if component is None else values[:, component]
+    display.point_data["plot_values"] = colors
+    glyphs = None
+    if mode in ("warp", "arrows"):
+        vectors = np.zeros((grid.n_points, 3))
+        vectors[:, :components] = values
+        if mode == "warp":
+            display.points = grid.points + scale * vectors
+        else:
+            nonzero = colors > 0
+            if np.any(nonzero):
+                samples = pyvista.PolyData(grid.points[nonzero])
+                samples.point_data["direction"] = vectors[nonzero]
+                samples.point_data["magnitude"] = colors[nonzero]
+                factor = 0.15 * grid.length / colors.max()
+                glyphs = samples.glyph(orient="direction", scale="magnitude", factor=factor)
+    return display, glyphs
+
+
+def plot_function(field, *, show_edges, cmap, clim, title, window_size, component, mode, scale):
+    tria = field.function_space.triangulation
+    components = field.ufl_shape[0] if field.ufl_shape else 0
+    _validate_vector_plot(components, tria.spacedim, mode, component, scale)
+    scale = 1.0 if scale is None else float(scale)
 
     try:
         import pyvista
@@ -72,15 +128,18 @@ def plot_function(field, *, show_edges, cmap, clim, title, window_size):
 
     from .dimensions import Dimensions
 
-    tria = field.function_space.triangulation
     grid = Dimensions(tria.dim, tria.spacedim).DataOut(solution=field).to_pyvista()
+    scalars, glyphs = "solution", None
+    if components:
+        grid, glyphs = _vector_plot_grid(grid, components, tria.spacedim, mode, component, scale, pyvista)
+        scalars = "plot_values"
     # Subdivide Lagrange cells for rendering so interior samples contribute
     # to the image. Keep the native grid for connectivity and mesh edges.
     surface = grid.extract_surface(nonlinear_subdivision=2, pass_pointid=False, pass_cellid=False)
     plotter = pyvista.Plotter(off_screen=True, window_size=window_size)
     try:
         plotter.set_background("white")
-        plotter.add_mesh(surface, scalars="solution", cmap=cmap, clim=clim, lighting=False,
+        plotter.add_mesh(surface, scalars=scalars, cmap=cmap, clim=clim, lighting=False,
                          line_width=3, show_scalar_bar=True,
                          scalar_bar_args={
                              "title": title, "color": "black", "fmt": "%.3g",
@@ -89,6 +148,11 @@ def plot_function(field, *, show_edges, cmap, clim, title, window_size):
         if show_edges and tria.dim > 1:
             plotter.add_mesh(grid.extract_all_edges(), color="black", scalars=None,
                              show_scalar_bar=False, line_width=1)
+        if glyphs is not None:
+            plotter.add_mesh(glyphs, color="black", scalars=None, show_scalar_bar=False)
+        if mode == "warp":
+            plotter.add_text(f"Displacement scale: {scale:g}x", position="upper_left",
+                             font_size=9, color="black")
         if tria.spacedim < 3:
             plotter.view_xy()
             plotter.enable_parallel_projection()

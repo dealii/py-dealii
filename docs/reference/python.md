@@ -1011,10 +1011,12 @@ active cell with nine and six points, respectively. If supplied,
 `n_subdivisions` must equal the field degree.
 
 VTU coordinates and point data use Float32. Each scalar Function produces
-one array under its registered name. A two-component vector uses one
-three-component VTK array with a zero third component. Each active cell
-owns its output points, including samples that coincide with points on
-other cells.
+one array under its registered name. A full spatial vector uses one VTK
+vector array under its name. For a planar two-component vector the third
+VTK component is zero. A Function with more than one component and fewer
+than the physical dimension has separate scalar arrays, such as
+`solution_0` and `solution_1`. Each active cell owns its output points,
+including samples that coincide with points on other cells.
 
 `write_vtu` accepts strings and `pathlib.Path` objects and returns `None`.
 Create the parent directory before writing. The destination is replaced
@@ -1264,24 +1266,42 @@ commit by leaving the context normally. An exception discards the edit.
 A read during the edit raises `RuntimeError`.
 
 ```text wrap
-d.Function.plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution", window_size=(600, 440))
+d.Function.plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",
+                window_size=(600, 440), component=None, mode=None, scale=None)
 ```
 
-`u.plot()` renders the current scalar field and returns a Pillow image. Put
-the call last in a notebook cell or pass the image to `display()` to show it
-inline. In a script, call `u.plot().save("solution.png")` to save the preview.
+`u.plot()` renders the current scalar field or vector magnitude and returns
+a Pillow image. Put the call last in a notebook cell or pass the image to
+`display()` to show it inline. In a script, call
+`u.plot().save("solution.png")` to save the preview.
 It renders off screen and closes its render window after each call.
 The preview uses a top-down camera on planar meshes and an isometric
 camera in three-dimensional space. Set `show_edges=True` to draw element
 edges. `cmap`, `clim`, and `title` set the colormap, color limits, and color
 bar label. `window_size` specifies the width and height in pixels.
 
-The preview samples the Lagrange surface for display. The grid returned
-by [`DataOut.to_pyvista()`](#function-output) and native VTU retain high-order
-connectivity. Use that grid for custom PyVista views such as scalar warping.
-Install PyVista with `pip install pyvista` if it is unavailable. Vector fields
-and stale layouts raise `ValueError`. Reading during a field edit raises
-`RuntimeError`.
+For a vector `Function`, `u.plot(component=0)` colors the signed first
+component. Indices count physical field components from zero. These scalar
+views also work for fields with fewer components than physical dimensions.
+For a displacement with one component per physical dimension, use
+
+```python
+u.plot(mode="warp", scale=10, show_edges=True)
+u.plot(mode="arrows")
+```
+
+The warp displays positions $x + \mathrm{scale}\,u(x)$ and colors them by
+the original displacement magnitude. Its label states the scale, which
+defaults to one. Arrows retain the vector direction on the original mesh
+and their display lengths are proportional to magnitude. Zero vectors
+produce no glyph. The `scale` option applies only to the warp. The
+component index cannot be combined with an explicit mode.
+
+The preview samples the Lagrange surface for display and keeps the mesh and
+field values intact. [`DataOut.to_pyvista()`](#function-output) and native VTU
+preserve high-order connectivity.
+Install PyVista with `pip install pyvista` if it is unavailable. Stale
+layouts raise `ValueError`. Reading during a field edit raises `RuntimeError`.
 
 Changing coefficients or constants preserves compiled artifacts while
 refreshing sampled values. `c.value` and `c.snapshot()` return copies, and

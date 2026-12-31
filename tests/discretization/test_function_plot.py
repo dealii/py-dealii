@@ -1,4 +1,4 @@
-"""Verify that scalar previews render the native FE field off screen."""
+"""Verify that previews render the native FE field off screen."""
 
 import importlib
 from io import BytesIO
@@ -87,11 +87,181 @@ def test_plot_reports_missing_pyvista(monkeypatch):
         u.plot()
 
 
-def test_plot_rejects_vector_field():
-    tria = square(1, 1).triangulation
-    u = d.Function(d.VectorFunctionSpace(tria, "Q", 1))
-    with pytest.raises(ValueError, match="requires a scalar Function"):
-        u.plot()
+def displacement(points):
+    points = np.asarray(points, dtype=float)
+    return np.column_stack((2 * points[:, 0] - 1, 1 - 2 * points[:, 1]))
+
+
+def vector_field(context, tria, degree):
+    space = context.VectorFunctionSpace(tria, "Q", degree, components=2)
+    points = context.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    components = np.empty(space.n_dofs, dtype=int)
+    for cell in space.active_cells():
+        # FESystem interleaves the two identical scalar bases locally.
+        components[cell.dof_indices[::2]] = 0
+        components[cell.dof_indices[1::2]] = 1
+    return context.Function(space).assign(displacement(points)[np.arange(space.n_dofs), components])
+
+
+@pytest.fixture
+def adaptive_mesh():
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [2, 1], (0., 0.), (1., 1.))
+    next(iter(tria.active_cells())).set_refine_flag()
+    tria.execute_coarsening_and_refinement()
+    assert {cell.level for cell in tria.active_cells()} == {0, 1}
+    return tria
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_vector_plot_samples_and_geometry(adaptive_mesh, pyvista, degree):
+    from dealii._plotting import _vector_plot_grid
+
+    field = vector_field(d, adaptive_mesh, degree)
+    out = d.DataOut(solution=field)
+    grid = out.to_pyvista()
+    reference = grid.copy(deep=True)
+    original_revision, original_values = field.snapshot()
+    xy = displacement(reference.points)
+    vectors = np.column_stack((xy, np.zeros(len(xy))))
+    magnitude = np.linalg.norm(vectors, axis=1)
+    assert np.any(magnitude == 0) and np.any(xy[:, 1] < 0)
+    np.testing.assert_array_equal(grid.point_data["solution"], vectors)
+
+    colored, _ = _vector_plot_grid(grid, 2, 2, None, None, 1, pyvista)
+    signed, _ = _vector_plot_grid(grid, 2, 2, None, 1, 1, pyvista)
+    warped, _ = _vector_plot_grid(grid, 2, 2, "warp", None, 0.25, pyvista)
+    np.testing.assert_allclose(colored.point_data["plot_values"], magnitude, rtol=0, atol=1e-14)
+    np.testing.assert_array_equal(signed.point_data["plot_values"], xy[:, 1])
+    np.testing.assert_allclose(warped.points, reference.points + 0.25 * vectors, rtol=0, atol=1e-14)
+    np.testing.assert_array_equal(warped.celltypes, reference.celltypes)
+    np.testing.assert_array_equal(warped.cell_connectivity, reference.cell_connectivity)
+    np.testing.assert_array_equal(warped.point_data["plot_values"], colored.point_data["plot_values"])
+
+    draw_grid, glyphs = _vector_plot_grid(grid, 2, 2, "arrows", None, 1, pyvista)
+    np.testing.assert_array_equal(draw_grid.points, reference.points)
+    nonzero = magnitude > 0
+    arrows = np.split(glyphs.points, np.count_nonzero(nonzero))
+    factor = 0.15 * grid.length / magnitude.max()
+    for points, start, vector in zip(arrows, reference.points[nonzero], vectors[nonzero], strict=True):
+        tip = points[np.argmax((points - start) @ vector)]
+        np.testing.assert_allclose(tip, start + factor * vector, rtol=0, atol=1e-6)
+
+    assert set(grid.point_data) == {"solution"}
+    for original in (grid, out.to_pyvista()):
+        np.testing.assert_array_equal(original.points, reference.points)
+        np.testing.assert_array_equal(original.point_data["solution"], reference.point_data["solution"])
+    revision, values = field.snapshot()
+    assert revision == original_revision
+    np.testing.assert_array_equal(values, original_values)
+
+
+@pytest.mark.parametrize("options", [{}, {"component": 0}, {"mode": "warp", "scale": 0.25},
+                                      {"mode": "arrows"}])
+def test_vector_plot_renders_offscreen(adaptive_mesh, pyvista, monkeypatch, options):
+    from pyvista.plotting.plotter import _ALL_PLOTTERS
+
+    add_text = pyvista.Plotter.add_text
+    labels = []
+
+    def observe_text(plotter, text, *args, **kwargs):
+        labels.append(text)
+        return add_text(plotter, text, *args, **kwargs)
+
+    monkeypatch.setattr(pyvista.Plotter, "add_text", observe_text)
+    field = vector_field(d, adaptive_mesh, 1)
+    original_plotters = set(_ALL_PLOTTERS)
+    image = field.plot(window_size=(320, 240), show_edges=True, **options)
+    assert image.size == (320, 240)
+    assert np.unique(np.asarray(image).reshape(-1, 3), axis=0).shape[0] > 16
+    assert set(_ALL_PLOTTERS) == original_plotters
+    if options.get("mode") == "warp":
+        assert "Displacement scale: 0.25x" in labels
+
+
+def test_zero_displacement_plots_and_does_not_create_arrows(adaptive_mesh, pyvista):
+    from dealii._plotting import _vector_plot_grid
+
+    field = d.Function(d.VectorFunctionSpace(adaptive_mesh, "Q", 1))
+    grid = d.DataOut(solution=field).to_pyvista()
+    warped, _ = _vector_plot_grid(grid, 2, 2, "warp", None, 10, pyvista)
+    _, glyphs = _vector_plot_grid(grid, 2, 2, "arrows", None, 1, pyvista)
+    assert glyphs is None
+    np.testing.assert_array_equal(warped.points, grid.points)
+    np.testing.assert_array_equal(warped.point_data["plot_values"], 0)
+    assert field.plot(mode="arrows", window_size=(320, 240)).size == (320, 240)
+
+
+def test_non_geometric_components_are_available_without_a_warp(pyvista, tmp_path):
+    from dealii._plotting import _vector_plot_grid
+
+    s = d.Dimensions(3)
+    tria = s.Triangulation()
+    s.GridGenerator.hyper_cube(tria)
+    field = vector_field(s, tria, 1)
+    out = s.DataOut(solution=field)
+    grid = out.to_pyvista()
+    expected = displacement(grid.points)
+    assert set(grid.point_data) == {"solution_0", "solution_1"}
+    np.testing.assert_array_equal(grid.point_data["solution_0"], expected[:, 0])
+    np.testing.assert_array_equal(grid.point_data["solution_1"], expected[:, 1])
+    path = tmp_path / "components.vtu"
+    out.write_vtu(path)
+    saved = pyvista.read(path)
+    assert set(saved.point_data) == set(grid.point_data)
+    for name in grid.point_data:
+        np.testing.assert_array_equal(saved.point_data[name], grid.point_data[name])
+    magnitude, _ = _vector_plot_grid(grid, 2, 3, None, None, 1, pyvista)
+    signed, _ = _vector_plot_grid(grid, 2, 3, None, 1, 1, pyvista)
+    np.testing.assert_allclose(magnitude.point_data["plot_values"], np.linalg.norm(expected, axis=1),
+                               rtol=0, atol=1e-14)
+    np.testing.assert_array_equal(signed.point_data["plot_values"], expected[:, 1])
+    assert field.plot(component=1, window_size=(320, 240)).size == (320, 240)
+    for mode in ("warp", "arrows"):
+        with pytest.raises(ValueError, match="one component per physical dimension"):
+            field.plot(mode=mode)
+
+
+def test_plot_singleton_vector_component(adaptive_mesh, pyvista):
+    from dealii._plotting import _vector_plot_grid
+
+    space = d.VectorFunctionSpace(adaptive_mesh, "Q", 1, components=1)
+    field = d.Function(space).assign(np.full(space.n_dofs, -2.0))
+    grid = d.DataOut(solution=field).to_pyvista()
+    magnitude, _ = _vector_plot_grid(grid, 1, 2, None, None, 1, pyvista)
+    signed, _ = _vector_plot_grid(grid, 1, 2, None, 0, 1, pyvista)
+    np.testing.assert_array_equal(magnitude.point_data["plot_values"], 2.0)
+    np.testing.assert_array_equal(signed.point_data["plot_values"], -2.0)
+
+
+@pytest.mark.parametrize(("options", "error", "message"), [
+    ({"mode": "surface"}, ValueError, "mode must be"),
+    ({"component": -1}, ValueError, "between 0 and 1"),
+    ({"component": 2}, ValueError, "between 0 and 1"),
+    ({"component": 0.0}, TypeError, "must be an integer"),
+    ({"component": True}, TypeError, "must be an integer"),
+    ({"component": 0, "mode": "magnitude"}, ValueError, "incompatible"),
+    ({"component": 0, "mode": "arrows"}, ValueError, "incompatible"),
+    ({"scale": 2}, ValueError, "only available in warp mode"),
+    ({"mode": "warp", "scale": float("inf")}, ValueError, "must be a finite real number"),
+])
+def test_plot_rejects_invalid_vector_options(adaptive_mesh, options, error, message):
+    field = vector_field(d, adaptive_mesh, 1)
+    with pytest.raises(error, match=message):
+        field.plot(**options)
+
+
+def test_scalar_plot_rejects_vector_options():
+    field = d.Function(square(1, 1))
+    with pytest.raises(ValueError, match="require a vector Function"):
+        field.plot(component=0)
+
+
+def test_plot_rejects_stale_vector_layout(adaptive_mesh, pyvista):
+    field = vector_field(d, adaptive_mesh, 1)
+    adaptive_mesh.refine_global(1)
+    with pytest.raises(ValueError, match="stale"):
+        field.plot(mode="warp")
 
 
 def test_plot_closes_its_render_window_on_failure(monkeypatch, pyvista):
