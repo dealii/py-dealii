@@ -150,6 +150,7 @@ jobs:
               rm -rf /verification/step6/kernels
               python tests/reference/step7/python_reference.py --full --json /verification/step7.json
               python tests/reference/step7/compare.py --full /verification/step7.json
+              python examples/poisson/poisson.py --cells 8 16 32 --quadrature 4 --json /verification/poisson.json
             fi
 
             if [[ -f runtime/cpp/discretization/binding_probe.cc ]]; then

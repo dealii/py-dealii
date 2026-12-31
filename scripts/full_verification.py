@@ -65,7 +65,9 @@ def runtime_evidence(run, jobs, directory):
     measurements = []
     step6 = directory / "step6" / "comparison.json"
     step7 = directory / "step7.json"
-    for case_id, report in (("step6-full-reference", step6), ("step7-full-reference", step7)):
+    reports = (("poisson-full-reference", directory / "poisson.json"),
+               ("step6-full-reference", step6), ("step7-full-reference", step7))
+    for case_id, report in reports:
         passed = report.is_file() and runtime_job["conclusion"] == "success"
         cases.append(case_record(context, {"id": case_id, "suite": "native-reference"},
                                  "passed" if passed else "missing",
