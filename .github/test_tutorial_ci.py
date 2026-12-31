@@ -10,7 +10,7 @@ from textwrap import dedent
 from tempfile import TemporaryDirectory
 import unittest
 
-from api_changes import GENERATOR, api_snapshot
+from api_changes import DIMENSION_CAPABILITIES, GENERATOR, api_snapshot
 from pages_publication import Deployment, last_publication, publication
 from notebook_generation_changes import affects_notebook_image_inputs
 from pr_checks import select
@@ -251,6 +251,11 @@ class TutorialTreeTest(unittest.TestCase):
         self.assertEqual(api_snapshot(updated), api_snapshot(unrelated))
         self.assertTrue(self.eligible(updated, unrelated, baseline))
         self.assertFalse(self.eligible(unrelated, unrelated, updated))
+        self.write(DIMENSION_CAPABILITIES, '{"evidence": []}')
+        capabilities = self.commit()
+        self.assertEqual(snapshot(unrelated), snapshot(capabilities))
+        self.assertNotEqual(api_snapshot(unrelated), api_snapshot(capabilities))
+        self.assertTrue(self.eligible(capabilities, capabilities, unrelated))
 
     def test_cold_start(self):
         self.assertTrue(self.eligible(self.baseline, self.baseline, None))
@@ -353,6 +358,7 @@ class PullRequestSelectionTest(unittest.TestCase):
         self.assertEqual(select(["docs/reference/python.md"]), {"docs", "runtime"})
         self.assertEqual(select(["docs/reference/api/solve.md"]), {"docs"})
         self.assertEqual(select([GENERATOR]), {"compiler", "runtime", "docs"})
+        self.assertEqual(select([DIMENSION_CAPABILITIES]), {"runtime", "docs"})
         self.assertEqual(select(["runtime/python/dealii/grid_in.py"]), {"runtime", "notebook", "docs"})
         self.assertEqual(select([".github/dependencies/action.yml"]), {"dependencies"})
         self.assertEqual(select([".github/dependencies/pull-image.sh"]),

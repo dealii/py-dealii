@@ -65,6 +65,23 @@ test('a newly installed method updates one generated page and preserves canonica
   assert.throws(() => referencePages([runtime, compiler], notes), /fragment targets a symbol absent/)
 })
 
+test('renders the same dimension capability matrix for the reference and verification', () => {
+  const described = structuredClone(runtime)
+  described.modules[0].exports.push(symbol('dealii.Dimensions', 'class'))
+  described.capabilities = {
+    columns: ['(1, 1)', '(1, 2)', '(1, 3)', '(2, 2) quadrilateral', '(2, 2) triangle', '(2, 3)', '(3, 3)'],
+    operations: [{
+      name: 'GridGenerator.parallelogram',
+      status: ['Unsupported', 'Unsupported', 'Unsupported', 'Unsupported', 'Unsupported', 'Tested', 'Unsupported'],
+    }],
+  }
+  const result = referencePages([described, compiler], new Map())
+  const dimension = result.pages.get('reference/python/dimensions')
+  assert.ok(dimension.body.endsWith(result.capabilities))
+  assert.match(result.capabilities, /\(2, 2\) quadrilateral \| \(2, 2\) triangle/)
+  assert.match(result.capabilities, /`GridGenerator\.parallelogram` \| (?:Unsupported \| ){5}Tested \| Unsupported/)
+})
+
 test('preserves legacy guide anchors and runnable examples while omitting printed inventories', () => {
   const text = '## Solves and reports\n\n```text wrap\nd.solve(...)\n```\n\n' +
     '### Solving a raw sparse system\n\n```python\nd.solve(A, u, b)\n```'

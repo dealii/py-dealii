@@ -741,3 +741,36 @@ def test_interval_q1_uses_linear_cells(tmp_path):
     np.testing.assert_array_equal(points[cells["connectivity"], 0], [0, .5, .5, 1])
     np.testing.assert_array_equal(points[:, 1:], 0)
     np.testing.assert_allclose(fields["solution"], 1 + 2 * points[:, 0], atol=ATOL, rtol=0)
+
+
+@pytest.fixture
+def tilted_surface_field():
+    ctx = d.Dimensions(2, 3)
+    tria = ctx.Triangulation()
+    ctx.GridGenerator.parallelogram(tria, (0., 0., 0.), (1., 0., 1.), (0., 1., 0.))
+    space = ctx.FunctionSpace(tria, "Q", 1)
+    x, y, _ = ctx.DoFTools.map_dofs_to_support_points(space.dof_handler).T
+    return ctx, space, ctx.Function(space).assign(1 + x + y)
+
+
+def test_surface_q1_uses_ambient_vtu_coordinates(tmp_path, tilted_surface_field):
+    _, space, field = tilted_surface_field
+    points, cells, fields = read_vtu(check_entry_points(tmp_path, space, {"solution": field}))
+    np.testing.assert_array_equal(cells["types"], [VTK_QUAD])
+    np.testing.assert_array_equal(cells["offsets"], [4])
+    expected = [[0., 0., 0.], [1., 0., 1.], [1., 1., 1.], [0., 1., 0.]]
+    np.testing.assert_array_equal(points[cells["connectivity"]], expected)
+    assert set(fields) == {"solution"}
+    np.testing.assert_array_equal(fields["solution"], 1 + points[:, 0] + points[:, 1])
+
+
+def test_surface_q1_pyvista_matches_vtu(tmp_path, tilted_surface_field, pyvista):
+    ctx, _, field = tilted_surface_field
+    out = ctx.DataOut(solution=field)
+    path = tmp_path / "surface.vtu"
+    out.write_vtu(path)
+    saved = pyvista.read(path)
+    memory = out.to_pyvista()
+    for array in ("points", "offset", "celltypes", "cell_connectivity"):
+        np.testing.assert_array_equal(getattr(memory, array), getattr(saved, array))
+    np.testing.assert_array_equal(memory.point_data["solution"], saved.point_data["solution"])

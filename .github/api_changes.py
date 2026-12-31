@@ -4,8 +4,10 @@ from tutorial_changes import git
 
 
 GENERATOR = "scripts/generate_api_reference.py"
+DIMENSION_CAPABILITIES = "scripts/dimension_capabilities.json"
 API_FILES = {
     GENERATOR,
+    DIMENSION_CAPABILITIES,
     ".github/api_changes.py",
     ".github/pages_execution.sh",
     "docker/Dockerfile",

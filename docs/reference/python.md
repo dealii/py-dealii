@@ -877,9 +877,12 @@ d.write_vtu(path, **fields)
 
 Attach a distributed DoF handler and register the Functions to write. Each
 Function must use that handler and its current layout. The named-field forms
-infer the handler from the first Function. Use `d.Dimensions(1)` for intervals
-and `d.Dimensions(3)` for hexahedra. Names must be unique and contain only
-ASCII letters, digits and underscores.
+infer the handler from the first Function. Scalar Q1 VTU output is verified
+for `d.Dimensions(1)` intervals, `d.Dimensions(2, 3)` quadrilateral surfaces,
+and `d.Dimensions(3)` hexahedra. Surface patches keep all three physical
+coordinates. The embedded interval contexts `(1, 2)` and `(1, 3)` do not
+expose `DataOut`. Names must be unique and contain only ASCII letters,
+digits and underscores.
 
 ```python
 import dealii as d

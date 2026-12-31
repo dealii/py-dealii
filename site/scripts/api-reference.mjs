@@ -12,6 +12,7 @@ const indexes = { runtime: 'reference/python', compiler: 'reference/ufl' }
 const distributions = { runtime: 'py-dealii', compiler: 'dealii-ufl' }
 const fullName = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/
 const revisionPattern = /^[0-9a-f]{40}$/
+const capabilityStatuses = new Set(['Tested', 'Unsupported', 'Untested'])
 const sha256 = (text) => createHash('sha256').update(text).digest('hex')
 const leaf = (name) => name.split('.').at(-1)
 const slugPart = (name) => leaf(name).toLowerCase().replaceAll('_', '-')
@@ -64,6 +65,16 @@ export async function apiArtifacts(directory, expectedRevision) {
         assertEntry(symbol, names)
       }
     }
+    if (kind === 'runtime' && artifact.contexts.length) {
+      const { columns, operations } = artifact.capabilities ?? {}
+      if (!Array.isArray(columns) || columns.length !== 7 || new Set(columns).size !== columns.length ||
+          columns.some((label) => typeof label !== 'string') || !Array.isArray(operations) ||
+          !operations.length || new Set(operations.map(({ name }) => name)).size !== operations.length ||
+          operations.some(({ name, status }) => typeof name !== 'string' || !Array.isArray(status) ||
+            status.length !== columns.length || status.some((value) => !capabilityStatuses.has(value)))) {
+        throw new Error('Invalid runtime dimension capability records')
+      }
+    }
     return artifact
   }))
   if (new Set(artifacts.map(({ revision }) => revision)).size !== 1) {
@@ -110,22 +121,23 @@ function symbolBody(symbol, notes, level) {
   return [...labels, symbol.doc, notes.get(symbol.name), ...sections].filter(Boolean).join('\n\n')
 }
 
-function dimensionsTable(contexts) {
-  const labels = contexts.map(({ dim, spacedim }) => `(${dim}, ${spacedim})`)
-  const available = contexts.map(({ available }) => new Set(available))
-  const operations = [...new Set(contexts.flatMap(({ available }) => available))].sort()
+function dimensionsTable(capabilities) {
+  if (!capabilities) return ''
+  const { columns, operations } = capabilities
   const row = (cells) => `| ${cells.join(' | ')} |`
   return [
     '## Availability by dimension',
-    'These operations resolve in the installed runtime for the indicated dimension pairs. Limits within each operation are described in the linked reference and examples.',
-    [row(['Operation', ...labels]), row(['---', ...labels.map(() => ':---:')]), ...operations.map((name) =>
-      row([`\`${name}\``, ...available.map((operations) => operations.has(name) ? 'Available' : '—')]))].join('\n'),
+    '**Tested** indicates evidence for the stated scope. **Unsupported** indicates a missing registration or an explicit limit. **Untested** indicates an installed operation without evidence at this scope.',
+    'Shared quadrature descriptors and update flags do not imply that every consumer or reference cell supports them. Grid generator rows identify the cell family produced by the operation.',
+    [row(['Operation', ...columns]), row(['---', ...columns.map(() => ':---:')]), ...operations.map(({ name, status }) =>
+      row([`\`${name}\``, ...status]))].join('\n'),
   ].join('\n\n')
 }
 
 export function referencePages(artifacts, notes) {
   const pages = new Map()
   const links = new Map(Object.entries(indexes).map(([kind, slug]) => [kind, { slug, links: [] }]))
+  const capabilities = dimensionsTable(artifacts.find(({ kind }) => kind === 'runtime')?.capabilities)
   const used = new Set()
   const add = (slug, title, body) => {
     if (pages.has(slug)) throw new Error(`Duplicate API route ${slug}`)
@@ -149,7 +161,7 @@ export function referencePages(artifacts, notes) {
             `[Python API index](${localURL(slug)})`,
             members && '## Members\n\n' + members,
             symbolBody(symbol, notes, 2),
-            symbol.name === 'dealii.Dimensions' && dimensionsTable(artifact.contexts),
+            symbol.name === 'dealii.Dimensions' && capabilities,
           ].filter(Boolean).join('\n\n'))
         }
       } else {
@@ -169,7 +181,7 @@ export function referencePages(artifacts, notes) {
   for (const name of notes.keys()) {
     if (!used.has(name)) throw new Error(`API fragment targets a symbol absent from the installed packages: ${name}`)
   }
-  return { pages, links }
+  return { pages, links, capabilities }
 }
 
 export function withApiReference(loader) {
@@ -206,6 +218,11 @@ export function withApiReference(loader) {
         await render(slug, existing.data.title, `## Public API\n\n${index}\n\n${referenceNotes(existing.body)}`, existing)
       }
       if (generated) {
+        const verification = 'verification/results'
+        const existing = context.store.get(verification)
+        if (existing && generated.capabilities) {
+          await render(verification, existing.data.title, `${existing.body}\n\n${generated.capabilities}`, existing)
+        }
         await Promise.all([...generated.pages].map(([slug, { title, body }]) => render(slug, title, body)))
       }
     },

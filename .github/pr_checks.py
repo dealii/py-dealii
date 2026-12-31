@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from api_changes import GENERATOR, affects_api_reference
+from api_changes import DIMENSION_CAPABILITIES, GENERATOR, affects_api_reference
 from notebook_generation_changes import affects_notebook_generation, affects_notebook_image_inputs
 from tutorial_changes import CONTENT_ROOTS, registered_paths, report, snapshot
 
@@ -45,6 +45,7 @@ def select(paths, *, tutorials=None, revisions=None):
             "docs/adaptive-contract.md",
             "docs/reference/python.md",
             GENERATOR,
+            DIMENSION_CAPABILITIES,
         } or path.startswith(
             ("compiler/", "runtime/", "tests/", "examples/")
         ):

@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - scripts/generate_api_reference.py
+      - scripts/dimension_capabilities.json
       - .github/workflows/runtime.yml
       - .github/dependencies/pull-image.sh
       - docker/Dockerfile
