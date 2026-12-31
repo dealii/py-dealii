@@ -466,9 +466,13 @@ test('one committed percent script produces a checked chapter, downloads and the
   git('config', 'user.name', 'Tutorial preview')
   git('config', 'user.email', 'tutorial-preview@example.invalid')
   for (const file of ['site/catalog/catalog.json', 'site/catalog/upstream.json',
-    'site/catalog/guides.schema.json', 'site/scripts/tutorial-guides.json', 'notebooks/Start.ipynb']) {
+    'site/catalog/guides.schema.json', 'notebooks/Start.ipynb']) {
     put(file, readFileSync(path.join(project, file)))
   }
+  const guideFile = 'site/scripts/tutorial-guides.json'
+  const guideRegistry = JSON.parse(readFileSync(path.join(project, guideFile)))
+  guideRegistry.entries = guideRegistry.entries.filter(({ status }) => status === 'static')
+  put(guideFile, JSON.stringify(guideRegistry))
   put('examples/step2/step2.py', '# %% [markdown]\n# # Existing sibling\n# %%\nprint(7)\n')
   const base = commit('Publish an existing sibling')
   const script = 'examples/step104/step104.py'
