@@ -231,9 +231,16 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
         const guideImage = result.find((node) => node.tagName === 'img' && /Blue bar/.test(attrs(node).alt))
         assert.ok(guideImage)
         assert.match((await get(attrs(guideImage).src)).headers.get('content-type'), /^image\/png/)
-        assert.ok(guidePage.some((node) => attrs(node).href === `${prefix}tutorials/step-1/`))
+        const worked = `${prefix}tutorials/step-1/#notebook-measure`
+        assert.ok(guidePage.some((node) => attrs(node).href === worked))
+        assert.ok(guidePage.some((node) => node.tagName === 'h2' && attrs(node).id === 'see-it-in-a-tutorial'))
+        const tutorialPage = [...elements(parse(await (await get(`${prefix}tutorials/step-1/`)).text()))]
+        assert.ok(tutorialPage.some((node) => attrs(node).id === 'notebook-measure'))
         const guideDownloads = `${prefix}downloads/guide/measure-integral/`
         const guideZip = unzipSync(new Uint8Array(await (await get(guideDownloads + 'bundle.zip')).arrayBuffer()))
+        const guideNotebook = JSON.parse(new TextDecoder().decode(guideZip['measure.ipynb']))
+        assert.match(guideNotebook.cells[0].source,
+          /https:\/\/dealii.github.io\/py-dealii\/tutorials\/step-1\/#notebook-measure/)
         for (const name of ['measure.py', 'measure.ipynb', 'manifest.json', 'data/value.txt', 'helper.py', 'assets/reference.svg']) {
           const bytes = readFileSync(path.join(env.PY_DEALII_NOTEBOOKS, 'guide/measure-integral', name))
           assert.deepEqual(Buffer.from(guideZip[name]), bytes)

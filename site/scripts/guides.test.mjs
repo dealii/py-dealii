@@ -140,3 +140,27 @@ test('a runnable guide can preserve a legacy tutorial route and its authored lin
   write('tutorials/step-44')
   assert.throws(() => guidePages(catalog, guideCatalog(root)), /conflicts with a catalog page/)
 })
+
+
+test('guides lead with ordered core tasks and group specialized recipes afterward', () => {
+  const guide = (id, title, order) => ({
+    id, title, order, route: `guides/${id}`, description: '',
+    source: `examples/guides/${id}/example.py`, status: 'published',
+    related_links: [],
+  })
+  const [landing] = guidePages({ entries: [] }, [
+    guide('advanced', 'Transfer a field', 100),
+    guide('export', 'How do I export a field?', 40),
+    guide('manual', 'How do I assemble with cell loops?', 20),
+    guide('ufl', 'How do I assemble with UFL?', 10),
+    guide('local', 'How do I assemble local UFL tensors?', 30),
+  ])
+  const position = (needle) => {
+    const index = landing.body.indexOf(needle)
+    assert.ok(index >= 0, needle)
+    return index
+  }
+  const expected = ['## Core tasks', 'assemble with UFL', 'assemble with cell loops',
+    'assemble local UFL tensors', 'export a field', '## Specialized recipes', 'Transfer a field']
+  assert.deepEqual(expected.map(position), expected.map(position).sort((a, b) => a - b))
+})

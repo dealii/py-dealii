@@ -1,15 +1,17 @@
 """Read standalone Guides as shared notebook entry records."""
 
 import argparse
+import io
 import json
 from pathlib import Path, PurePosixPath
 import re
+import tokenize
 
 if __package__:
-    from .tutorial_catalog import (REPOSITORY, example_files, local_options, notebook_options,
+    from .tutorial_catalog import (MARKER, REPOSITORY, example_files, local_options, notebook_options,
                                    read_catalog, safe_relative, source_title)
 else:
-    from tutorial_catalog import (REPOSITORY, example_files, local_options, notebook_options,
+    from tutorial_catalog import (MARKER, REPOSITORY, example_files, local_options, notebook_options,
                                    read_catalog, safe_relative, source_title)
 
 
@@ -48,7 +50,6 @@ def runnable_guides(repository, chapters):
 
     routes = {"guides", *CHAPTER_ROUTES.values()}
     routes.update(f"{CHAPTER_ROUTES[entry['collection']]}/{entry['slug']}" for entry in chapters)
-    chapter_ids = {entry["id"] for entry in chapters}
     ids = set()
     for guide in catalog["entries"]:
         entry_id, route, source = (guide[key] for key in ("id", "route", "source"))
@@ -56,8 +57,6 @@ def runnable_guides(repository, chapters):
             raise ValueError(f"duplicate guide ID or route: {entry_id} ({route})")
         ids.add(entry_id)
         routes.add(route)
-        if unknown := set(guide["related"]) - chapter_ids:
-            raise ValueError(f"{entry_id}: unknown related chapter {min(unknown)}")
         paths = [source, *guide.get("downloads", [])]
         if "legacy_source" in guide:
             paths.append(guide["legacy_source"])
@@ -135,7 +134,35 @@ def discovered_lessons(files, read, registered):
         }
 
 
-def related_links(entry, chapters):
+def section_ids(source):
+    """Read stable anchors from Markdown percent cells and explicit cell IDs."""
+    tokens = tokenize.generate_tokens(io.StringIO(source.decode("utf-8-sig")).readline)
+    sections = set()
+    heading_counts = {}
+    markdown = False
+    first = True
+    for token in tokens:
+        if token.type != tokenize.COMMENT or token.start[1] != 0:
+            continue
+        if marker := MARKER.fullmatch(token.string):
+            markdown = marker["markdown"]
+            if marker["id"] and not first:
+                sections.add("notebook-" + marker["id"])
+            first = False
+        elif markdown and (heading := re.fullmatch(r"# #{2,6} +(.+?) *(?: +#+)?", token.string)):
+            slug = re.sub(r"[^\w -]", "", heading[1]).strip().lower().replace(" ", "-")
+            suffix = heading_counts.get(slug, 0)
+            anchor = slug if not suffix else f"{slug}-{suffix}"
+            while anchor in sections:
+                suffix += 1
+                anchor = f"{slug}-{suffix}"
+            heading_counts[slug] = suffix + 1
+            if slug:
+                sections.add(anchor)
+    return sections
+
+
+def related_links(entry, chapters, read=None):
     links = []
     for relation in entry.get("related", []):
         name, _, section = relation.partition("#")
@@ -144,6 +171,13 @@ def related_links(entry, chapters):
             raise ValueError(f"{entry['id']}: unknown related chapter {name}")
         root = ROUTE_ROOTS[chapter["collection"]]
         route = chapter.get("route", f"{root}/{chapter['slug']}")
+        if section and read is not None and chapter["status"] == "published":
+            try:
+                anchors = section_ids(read(chapter["python"])) if chapter.get("python") else set()
+            except (SyntaxError, tokenize.TokenError, UnicodeError) as error:
+                raise ValueError(f"{name}: cannot read tutorial sections: {error}") from error
+            if section not in anchors:
+                raise ValueError(f"{entry['id']}: missing section {section} in {name}")
         if chapter["status"] != "published":
             if section:
                 raise ValueError(f"{entry['id']}: section {section} targets unpublished chapter {name}")
@@ -151,7 +185,11 @@ def related_links(entry, chapters):
         links.append({
             "id": name, "title": chapter["title"], "route": route,
             "section": section or None, "published": chapter["status"] == "published",
+            "worked": chapter["status"] == "published" and bool(section),
         })
+    if entry["collection"] == "guide" and entry.get("order", 100) < 100 and not any(
+            link["worked"] for link in links):
+        raise ValueError(f"{entry['id']}: a core guide needs a published tutorial section")
     return links
 
 
@@ -177,7 +215,7 @@ def catalog_with_lessons(upstream, files, read, registered):
         if entry["collection"] == "guide":
             guide_ids.add(identifier)
         routes.add(route)
-        entry["related_links"] = related_links(entry, chapters)
+        entry["related_links"] = related_links(entry, chapters, read)
     return {**upstream, "entries": [*upstream["entries"], *discovered, *existing]}
 
 

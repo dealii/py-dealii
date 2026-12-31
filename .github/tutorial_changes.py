@@ -130,7 +130,7 @@ def snapshot(revision):
     chapters = {entry["id"]: entry for entry in [*catalog["entries"], *local]
                 if entry["collection"] != "guide"}
     related_chapters = {entry["id"]: [entry["title"], entry["status"], entry["collection"], entry["slug"]]
-                        for entry in catalog["entries"]}
+                        for entry in chapters.values()}
     for slug, metadata, paths in catalog_entries(catalog):
         add_entry(slug, metadata, paths)
     for lesson in local:
@@ -139,7 +139,7 @@ def snapshot(revision):
         if lesson.get("landingLabel"):
             guide_links.append([lesson["route"], lesson["landingLabel"]])
         paths = guide_paths(lesson) if lesson["collection"] == "guide" else catalog_paths(lesson)
-        add_entry(lesson["route"], {**lesson, "related_links": related_links(lesson, chapters)}, paths)
+        add_entry(lesson["route"], {**lesson, "related_links": related_links(lesson, chapters, read)}, paths)
     if registered:
         for guide in registered:
             slug = guide["route"] if "route" in guide else guide["slug"]
@@ -151,7 +151,8 @@ def snapshot(revision):
             metadata = guide if "route" in guide else {key: value for key, value in guide.items() if key != "inputs"}
             if "route" in guide:
                 metadata = {**guide, "collection": "guide",
-                            "related_links": [related_chapters.get(id) for id in guide["related"]]}
+                            "related_links": [related_chapters.get(target.split("#", 1)[0])
+                                              for target in guide["related"]]}
             add_entry(slug, metadata, guide_paths(guide))
     return {
         "entries": entries,

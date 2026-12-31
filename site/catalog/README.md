@@ -33,6 +33,39 @@ modules are ignored. Two candidate percent scripts in one directory are an
 error. Optional adjacent metadata controls description, order and related
 chapter links. See [Add a native tutorial or a guide](../README.md#add-a-native-tutorial-or-a-guide).
 
+## Write a task guide
+
+Use the title to identify one reader task. State the smallest useful inputs,
+show one short Python sequence, and explain either its visible output or its
+side effect. Keep comparisons and verification outside the reader download.
+
+For the four core recipes set `order` to 10 for UFL assembly, 20 for manual
+cell loops, 30 for local UFL assembly and 40 for visualization and export.
+Guides with order 100 or above are specialized; 100 is the default.
+Set `related` in the same directory's `notebook.json` to a worked tutorial
+section, for example `["step-3#assemble-the-system"]` or
+`["native/adaptive-poisson#notebook-solve"]`. Choose a unique, simple Markdown
+heading or use an explicit cell ID. Core recipes require a section that exists
+in a published tutorial. Verify that it demonstrates the advertised method.
+
+The generator renders **See it in a tutorial** in the saved notebook and the
+manual. The notebook has canonical web URLs and the manual applies its
+configured project prefix. Existing unqualified reading links are displayed
+as related chapters. Move or rename a linked heading together with its guide
+annotation. Link edits refresh the rendered notebook and HTML while preserving
+unchanged execution results.
+
+The existing Poisson, compiler and Dimensions pages retain their URLs and
+downloads. The derived-field recipe extends Step 3's scalar output with
+derived output; the Gmsh recipe complements Step 5's grid import with a
+different input source. The flux-jump and solution-transfer recipes extend
+Step 6's adaptive cycle. The stress recipe remains the worked hyperelasticity
+reference while the corresponding numbered port is pending. Keep these
+specialist URLs and provenance when moving a longer worked example into a
+native lesson. Link a recipe to a worked section when the lesson demonstrates
+its operation, and keep the existing comparison checks until external tests
+cover them.
+
 ## Refresh the pinned inventory
 
 Update [upstream.json](upstream.json) and run

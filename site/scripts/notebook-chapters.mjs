@@ -94,6 +94,9 @@ function chapterMedia(entry, bundle, repository, slug, files) {
   const { prefix } = bundle
   const assetLocations = [entry.page, entry.python].filter(Boolean).map(path.posix.dirname)
   const bundlesURL = `downloads/${prefix}/`
+  const manual = 'https://dealii.github.io/py-dealii/'
+  const workedLinks = new Set((entry.related_links ?? []).filter(({ worked }) => worked)
+    .map(({ route, section }) => `${manual}${route}/#${section}`))
 
   async function image(bytes, extension) {
     if (extension === '.svg') {
@@ -129,6 +132,7 @@ function chapterMedia(entry, bundle, repository, slug, files) {
 
   function href(value) {
     if (!cleanURL(value)) return undefined
+    if (workedLinks.has(value)) return sitePath(value.slice(manual.length))
     if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) {
       return /^(https?:\/\/|mailto:)/i.test(value) ? value : undefined
     }
@@ -157,10 +161,14 @@ async function markdownCell(value, media, dropTitle = false) {
   const images = []
   const imageReferences = new Set()
   visit(tree, 'imageReference', ({ identifier }) => imageReferences.add(identifier))
-  visit(tree, ['html', 'link', 'image', 'definition'], (node) => {
+  visit(tree, ['html', 'link', 'image', 'definition'], (node, index, parent) => {
     if (node.type === 'html') {
-      // Notebook Markdown is text. Rich HTML is handled through the explicit MIME output.
-      node.type = 'text'
+      // Preserve Markdown block boundaries when escaping authored HTML.
+      if (['root', 'blockquote', 'listItem'].includes(parent.type)) {
+        parent.children[index] = { type: 'paragraph', children: [{ type: 'text', value: node.value }] }
+      } else {
+        node.type = 'text'
+      }
     } else if (node.type === 'image' || (node.type === 'definition' && imageReferences.has(node.identifier))) {
       images.push(node)
     } else {

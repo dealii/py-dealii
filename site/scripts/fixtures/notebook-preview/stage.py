@@ -126,9 +126,9 @@ def stage(root, *, published_fixture=False):
     standalone = json.loads((REPOSITORY / GUIDES).read_bytes())
     standalone["entries"] = [entry for entry in standalone["entries"] if entry["status"] == "static"]
     if not published_fixture:
-        guide = {"id": "measure-integral", "route": "guides/measure-integral", "status": "published",
-                 "title": "Measure an integral", "description": "A synthetic verified integral.",
-                 "source": "examples/guides/measure-integral/measure.py", "related": ["step-1"],
+        directory = "examples/guides/measure-integral"
+        guide = {"description": "A synthetic verified integral.", "order": 20,
+                 "related": ["step-1#notebook-measure"],
                  "inputs": [
                      {"path": "examples/data/value.txt", "target": "data/value.txt", "attribution": "Synthetic"},
                      {"path": "examples/data/helper.py", "target": "helper.py", "attribution": "Synthetic"},
@@ -140,8 +140,8 @@ def stage(root, *, published_fixture=False):
                  "expected_outputs": [{"cell": "measure", "kind": kind} for kind in ("table", "image")]}
         percent = (HERE / "example.py").read_bytes().split(b'# %% id="geometry"')[0]
         percent += b'# %% [markdown] id="geometry"\n# ![Reference area](assets/reference.svg)\n'
-        write(root, guide["source"], percent)
-        standalone["entries"].append(guide)
+        write(root, f"{directory}/measure.py", percent)
+        write(root, f"{directory}/notebook.json", json_bytes(guide))
     write(root, GUIDES, json_bytes(standalone))
     if not published_fixture:
         entry, = [entry for entry in catalog_entries(root, {"published"}) if entry["collection"] == "guide"]
