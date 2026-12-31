@@ -1,6 +1,7 @@
 {
   "description": "Import a live tagged triangular Gmsh mesh and solve a Laplace problem on it.",
   "related": [
+    "native/tagged-gmsh#import-the-live-tagged-mesh",
     "step-5",
     "step-49"
   ],

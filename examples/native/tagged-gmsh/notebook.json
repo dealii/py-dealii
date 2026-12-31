@@ -1,0 +1,8 @@
+{
+  "description": "Solve diffusion on a live Gmsh mesh using its physical boundary labels.",
+  "order": 10,
+  "expected_outputs": [
+    {"cell": "live-mesh", "kind": "text"},
+    {"cell": "result", "kind": "image"}
+  ]
+}

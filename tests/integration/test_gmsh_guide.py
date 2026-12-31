@@ -12,14 +12,15 @@ import pytest
 pytest.importorskip("dealii._native")
 
 
-SOURCE = Path(__file__).resolve().parents[2] / "examples/guides/gmsh/mesh_and_solve.py"
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+SOURCE = EXAMPLES / "guides/gmsh/mesh_and_solve.py"
+NATIVE = EXAMPLES / "native/tagged-gmsh/tagged_gmsh.py"
 SIDES = {11: (0, 0.0), 12: (0, 1.0), 13: (1, 0.0), 14: (1, 1.0)}
 GEOMETRY_TOL = 1e-12
 SOLVE_TOL = 1e-10
 
 
-@pytest.fixture(scope="module")
-def guide(tmp_path_factory):
+def run_example(source, directory):
     for package, required in (("gmsh", "PY_DEALII_REQUIRE_GMSH"),
                               ("pyvista", "PY_DEALII_REQUIRE_PYVISTA"),
                               ("scipy", "PY_DEALII_REQUIRE_PYVISTA")):
@@ -27,12 +28,16 @@ def guide(tmp_path_factory):
             importlib.import_module(package)
         else:
             pytest.importorskip(package)
-    directory = tmp_path_factory.mktemp("gmsh-guide")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.chdir(directory)
         monkeypatch.setenv("XDG_CACHE_HOME", str(directory / "cache"))
         monkeypatch.setenv("PYVISTA_OFF_SCREEN", "true")
-        return runpy.run_path(SOURCE, run_name="__main__")
+        return runpy.run_path(source, run_name="__main__")
+
+
+@pytest.fixture(scope="module")
+def guide(tmp_path_factory):
+    return run_example(SOURCE, tmp_path_factory.mktemp("gmsh-guide"))
 
 
 def model_snapshot(model):
@@ -142,6 +147,13 @@ def test_downloaded_recipe_uses_the_live_mesh(guide):
     assert not guide["gmsh"].isInitialized()
     check_geometry(guide["s"], guide["mesh"])
     check_solution(guide["s"], guide["solution"], guide["report"])
+
+
+def test_native_lesson_solves_on_the_live_tagged_mesh(tmp_path):
+    lesson = run_example(NATIVE, tmp_path)
+    assert not lesson["gmsh"].isInitialized()
+    check_geometry(lesson["s"], lesson["mesh"])
+    check_solution(lesson["s"], lesson["solution"], lesson["report"])
 
 
 def test_guide_round_trips_at_two_sizes(guide, tmp_path, monkeypatch):
