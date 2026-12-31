@@ -1,0 +1,11 @@
+{
+  "description": "Assemble variational forms and a nonzero Dirichlet condition in one call.",
+  "order": 10,
+  "related": ["native/adaptive-poisson#notebook-solve", "step-7#exact-data-and-weak-form"],
+  "expected_outputs": [
+    {
+      "cell": "result",
+      "kind": "text"
+    }
+  ]
+}
