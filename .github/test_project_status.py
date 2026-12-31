@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import yaml
+
 from project_status import (
     BEGIN, COVERAGE_ROWS, END, expected_readme, job_state, last_publication, latest_attempt_jobs,
     reusable_evidence, workflow_inventory, workflow_table, write_assets,
@@ -123,6 +125,23 @@ class ProjectStatusTests(unittest.TestCase):
             evidence_ids = set(re.findall(r'<section id="([^"]+)">', page))
             self.assertEqual(evidence_ids, {"dependencies", "dependencies-check", "docs", "notebook",
                                             "notebook-check", "notebook-generation", "pages"})
+
+
+class WorkflowSyntaxTest(unittest.TestCase):
+    def test_workflow_mappings_have_unique_keys(self):
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+            pending = [yaml.compose(workflow.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)]
+            while pending:
+                node = pending.pop()
+                if isinstance(node, yaml.MappingNode):
+                    keys = set()
+                    for key, value in node.value:
+                        location = f"{workflow.name}:{key.start_mark.line + 1}"
+                        self.assertNotIn(key.value, keys, f"Duplicate workflow key at {location}")
+                        keys.add(key.value)
+                        pending.append(value)
+                elif isinstance(node, yaml.SequenceNode):
+                    pending.extend(node.value)
 
 
 if __name__ == "__main__":

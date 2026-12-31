@@ -74,7 +74,6 @@ jobs:
       contents: read
       actions: read
       deployments: read
-      actions: read
       pages: write
       id-token: write
     environment:
