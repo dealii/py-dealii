@@ -6,6 +6,7 @@ import difflib
 from functools import lru_cache
 from html import escape
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,8 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode
 
 import yaml
+
+from verification_publication import run_identity, upstream_coverage
 
 
 REPOSITORY = "dealii/py-dealii"
@@ -37,6 +40,7 @@ PUBLICATIONS = {
 COVERAGE_ROWS = {"python": "Python code coverage", "cpp": "C++ code coverage"}
 COVERAGE_JOB = {"python": "Python coverage", "cpp": "C++ coverage"}
 DASHBOARD = PAGES + "verification/dashboard/"
+LOCAL_COVERAGE = object()
 COLORS = {
     "Passed": "#227843", "Failed": "#b22939", "Cancelled": "#76591b", "Skipped": "#555",
     "Partial": "#76591b", "Pending": "#555", "Unavailable": "#555", "Published": "#227843",
@@ -303,6 +307,19 @@ def latest_coverage_run(api):
     ), key=lambda run: run["id"], default=None)
 
 
+def planned_coverage_run(api, identity):
+    if not identity:
+        return None
+    response = api(f"actions/runs/{identity['id']}/attempts/{identity['attempt']}")
+    if not response:
+        return None
+    run = response[0]
+    expected = {key: value for key, value in identity.items() if key != "kind"}
+    if not upstream_coverage(run) or run_identity(run) != expected:
+        return None
+    return run
+
+
 def download_coverage(run_id, attempt_id, language):
     with TemporaryDirectory(prefix="coverage-status-") as directory:
         try:
@@ -366,9 +383,14 @@ def coverage_inputs_current(root, workflow, measured, current):
     return result.returncode == 0
 
 
-def coverage_assets(destination, api, download, revision, inputs_current=None):
-    run = latest_coverage_run(api)
-    jobs = latest_attempt_jobs(api, run) if run else []
+def coverage_assets(destination, api, download, revision, inputs_current=None, identity=LOCAL_COVERAGE):
+    if identity is LOCAL_COVERAGE:
+        run = latest_coverage_run(api)
+        jobs = latest_attempt_jobs(api, run) if run else []
+    else:
+        run = planned_coverage_run(api, identity)
+        pages = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100") if run else []
+        jobs = [job for page in pages for job in page.get("jobs", [])]
     sections = []
     for language, title in COVERAGE_ROWS.items():
         name = f"coverage-{language}"
@@ -419,7 +441,7 @@ def coverage_assets(destination, api, download, revision, inputs_current=None):
 
 
 def write_assets(workflows, destination, api=github_api, download=download_coverage, *,
-                 revision=None, repository_root=None):
+                 revision=None, repository_root=None, coverage_identity=LOCAL_COVERAGE):
     destination.mkdir(parents=True, exist_ok=True)
     sections = []
     for name in ordered(workflows):
@@ -438,7 +460,7 @@ def write_assets(workflows, destination, api=github_api, download=download_cover
             inputs_current = lambda measured, current: coverage_inputs_current(
                 repository_root, workflows["coverage"], measured, current,
             )
-        sections.extend(coverage_assets(destination, api, download, revision, inputs_current))
+        sections.extend(coverage_assets(destination, api, download, revision, inputs_current, coverage_identity))
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     page = (
         '<!doctype html><html lang="en"><meta charset="utf-8">'
@@ -465,7 +487,12 @@ def main():
     workflows = workflow_inventory(root)
     if args.write_assets:
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-        write_assets(workflows, args.write_assets, revision=revision, repository_root=root)
+        raw_plan = os.environ.get("EXPECTED_VERIFICATION_PLAN")
+        coverage_identity = LOCAL_COVERAGE if raw_plan is None else next(
+            (item for item in json.loads(raw_plan) if item.get("kind") == "coverage"), None,
+        )
+        write_assets(workflows, args.write_assets, revision=revision, repository_root=root,
+                     coverage_identity=coverage_identity)
         return
     readme = root / "README.md"
     actual = readme.read_text(encoding="utf-8")

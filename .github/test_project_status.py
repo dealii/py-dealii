@@ -1,6 +1,7 @@
 """Offline checks for workflow inventory and Actions evidence aggregation."""
 
 import re
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,8 +9,9 @@ import unittest
 import yaml
 
 from project_status import (
-    BEGIN, COVERAGE_ROWS, END, coverage_assets, expected_readme, job_state, last_publication, latest_attempt_jobs,
-    reusable_evidence, workflow_inventory, workflow_table, write_assets,
+    BEGIN, COVERAGE_ROWS, END, coverage_assets, coverage_inputs_current, expected_readme, job_state,
+    last_publication, latest_attempt_jobs, planned_coverage_run, reusable_evidence, workflow_inventory,
+    workflow_table, write_assets,
 )
 
 
@@ -101,6 +103,46 @@ class ProjectStatusTests(unittest.TestCase):
             python, _ = coverage_assets(destination, api, lambda *_: None, latest["head_sha"])
             self.assertIn("<p>Passed</p>", python)
             self.assertIn("Coverage measurement unavailable", python)
+
+    def test_published_coverage_attempt_must_match_the_planned_identity(self):
+        trusted = {**run(40, event="push"), "path": ".github/workflows/coverage.yml",
+                   "run_attempt": 2, "status": "completed", "conclusion": "success",
+                   "repository": {"full_name": "dealii/py-dealii"}}
+        identity = {"id": 40, "attempt": 2, "revision": trusted["head_sha"],
+                    "conclusion": "success", "kind": "coverage"}
+        self.assertEqual(planned_coverage_run(lambda _path: [trusted], identity), trusted)
+        self.assertIsNone(planned_coverage_run(lambda _path: [{**trusted, "run_attempt": 1}], identity))
+        self.assertIsNone(planned_coverage_run(lambda _path: [{**trusted, "event": "pull_request"}], identity))
+        self.assertIsNone(planned_coverage_run(lambda _path: [], identity))
+
+    def test_coverage_input_compatibility_distinguishes_docs_and_nested_source_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+                     "-c", "commit.gpgsign=false", *args],
+                    cwd=root, text=True, stderr=subprocess.DEVNULL,
+                ).strip()
+
+            def commit():
+                git("add", ".")
+                git("commit", "-qm", "test change")
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            source = root / "runtime/src/module.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("answer = 40", encoding="utf-8")
+            measured = commit()
+            (root / "README.md").write_text("Description", encoding="utf-8")
+            docs = commit()
+            source.write_text("answer = 42", encoding="utf-8")
+            changed = commit()
+            coverage = self.workflows["coverage"]
+            self.assertTrue(coverage_inputs_current(root, coverage, measured, docs))
+            self.assertFalse(coverage_inputs_current(root, coverage, measured, changed))
 
     def test_added_renamed_and_deleted_workflows_change_the_generated_table(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -26,7 +26,9 @@ JOB_URL = re.compile(
 def trusted_event(repository, ref, event, source_run=None):
     if repository != REPOSITORY or ref != "refs/heads/main" or event not in EVENTS:
         return False
-    return event != "workflow_run" or verification.upstream_verification(source_run or {})
+    if event != "workflow_run":
+        return True
+    return verification.upstream_verification(source_run or {}) or verification.upstream_coverage(source_run or {})
 
 
 def api(path, *, paginate=False):
@@ -138,6 +140,12 @@ def publication(candidate, latest, baseline, *, manual, verification_changed=Fal
     )
 
 
+def publication_plan(revision):
+    plan = verification.plan(api, is_ancestor, revision)
+    coverage = verification.coverage_plan(api, is_ancestor, revision)
+    return [*plan, coverage] if coverage else plan
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("plan", "seed", "fresh", "deploy", "verification"))
@@ -168,7 +176,7 @@ def main():
         deployment = last_publication()
         baseline = deployment.sha if deployment else None
         latest = latest_main()
-        plan = verification.plan(api, is_ancestor, candidate)
+        plan = publication_plan(candidate)
         verification_changed = source_run is not None and any(
             item["id"] == source_run["id"] and item["attempt"] == source_run["run_attempt"]
             for item in plan
@@ -192,7 +200,7 @@ def main():
             item["id"] == source_run["id"] and item["attempt"] == source_run["run_attempt"]
             for item in plan
         )
-        if verification.plan(api, is_ancestor, latest) != plan:
+        if publication_plan(latest) != plan:
             result = False
             explanation = "Skipping stale Pages artifact because the verification inputs changed."
         elif args.action == "deploy":
