@@ -199,6 +199,11 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_mapping_q_check.py"
             "$<TARGET_FILE:test_reference_mapping_q>"
   )
+  add_executable(test_native_mapping_q_cache ../tests/discretization/native_mapping_q_cache.cc)
+  target_include_directories(test_native_mapping_q_cache PRIVATE cpp)
+  target_link_libraries(test_native_mapping_q_cache PRIVATE dealii::dealii)
+  add_test(NAME native_mapping_q_cache COMMAND test_native_mapping_q_cache)
+
   add_executable(test_reference_cells ../tests/discretization/reference_cells.cc)
   target_link_libraries(test_reference_cells PRIVATE dealii::dealii)
   add_test(

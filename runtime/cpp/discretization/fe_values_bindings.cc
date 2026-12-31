@@ -1,6 +1,7 @@
 #include "fe_values_bindings.h"
 #include "dof_cells.h"
 #include "finite_element_system.h"
+#include "mapping_q_cache.h"
 #include "quadrature_rule.h"
 
 #include <deal.II/fe/fe_system.h>
@@ -118,6 +119,9 @@ namespace py_dealii
           throw std::invalid_argument("the finite element does not match the DoF layout");
         if (!this->vector && this->element->n_components() != 1)
           throw std::invalid_argument("a scalar evaluator requires a single-component element");
+        if constexpr (dim == 2)
+          if (const auto *cache = dynamic_cast<const CheckedMappingQCache *>(this->mapping.get()))
+            cache->validate_initialized();
         if (!this->mapping->is_compatible_with(this->element->reference_cell()))
           throw std::invalid_argument("the mapping does not match the element reference cell");
       }
@@ -127,6 +131,7 @@ namespace py_dealii
              const std::int64_t face_no = 0, const std::int64_t subface_no = 0)
       {
         check_layout();
+        const auto next_mapping_revision = cache_revision_for(*next);
         const auto &geometry = next->native();
         if (!geometry->is_active())
           throw std::invalid_argument("FEValues requires an active cell");
@@ -159,7 +164,7 @@ namespace py_dealii
           else
             return reference_cell.face_reference_cell(face);
         }();
-        if (!values || entity != resolved_entity)
+        if (!values || entity != resolved_entity || next_mapping_revision != mapping_revision)
           {
             values = std::make_unique<Evaluator>(
               *mapping, *element, resolve_quadrature(entity, rule), flags);
@@ -190,6 +195,7 @@ namespace py_dealii
             throw;
           }
         cell = std::move(next);
+        mapping_revision = next_mapping_revision;
       }
 
       std::size_t
@@ -370,12 +376,23 @@ namespace py_dealii
           check_dof_generation(*layout, layout_generation);
       }
 
+      std::optional<std::uint64_t>
+      cache_revision_for(const TriangulationCell &current) const
+      {
+        if constexpr (dim == 2)
+          if (const auto *cache = dynamic_cast<const CheckedMappingQCache *>(mapping.get()))
+            return cache->checked_revision(*current.triangulation());
+        return std::nullopt;
+      }
+
       void
       check_access(const UpdateFlags required = update_default) const
       {
         if (!cell)
           throw std::runtime_error("call FEValues.reinit before accessing cell data");
         check_layout();
+        if (cache_revision_for(*cell) != mapping_revision)
+          throw std::invalid_argument("reinit FEValues after refreshing MappingQCache");
         cell->native();
         if ((flags & required) != required)
           throw std::runtime_error("the requested FEValues quantity requires its update flag");
@@ -403,6 +420,7 @@ namespace py_dealii
       std::shared_ptr<DofLayout> layout;
       std::uint64_t layout_generation;
       std::uint64_t reinit_generation = 0;
+      std::optional<std::uint64_t> mapping_revision;
       const QuadratureRule rule;
       UpdateFlags flags;
       bool vector;

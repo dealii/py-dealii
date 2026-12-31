@@ -3,6 +3,7 @@
 
 #include "finite_element_system.h"
 #include "native_types.h"
+#include "discretization/mapping_q_cache.h"
 
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_nothing.h>
@@ -93,24 +94,43 @@ namespace py_dealii
       .def_prop_ro("dim", [](const Mapping &) { return dim; })
       .def_prop_ro("spacedim", [](const Mapping &) { return spacedim; });
 
+    const auto checked_mapping_degree = [](const nb::handle degree) {
+      if (PyBool_Check(degree.ptr()) || !PyIndex_Check(degree.ptr()))
+        throw nb::type_error("MappingQ degree must be a positive integer");
+      const auto integer = nb::steal<nb::object>(PyNumber_Index(degree.ptr()));
+      if (!integer.is_valid())
+        nb::raise_python_error();
+      const auto value = PyLong_AsUnsignedLong(integer.ptr());
+      if (PyErr_Occurred())
+        nb::raise_python_error();
+      if (value == 0 || value > std::numeric_limits<unsigned int>::max())
+        throw nb::value_error("MappingQ degree is outside the positive native range");
+      return static_cast<unsigned int>(value);
+    };
+
     nb::class_<PolynomialMapping, Mapping>(module, "MappingQ")
-      .def(nb::new_([](const nb::handle degree) {
-        if (PyBool_Check(degree.ptr()) || !PyIndex_Check(degree.ptr()))
-          throw nb::type_error("MappingQ degree must be a positive integer");
-        const auto integer = nb::steal<nb::object>(PyNumber_Index(degree.ptr()));
-        if (!integer.is_valid())
-          nb::raise_python_error();
-        const auto value = PyLong_AsUnsignedLong(integer.ptr());
-        if (PyErr_Occurred())
-          nb::raise_python_error();
-        if (value == 0 || value > std::numeric_limits<unsigned int>::max())
-          throw nb::value_error("MappingQ degree is outside the positive native range");
-        return std::make_unique<PolynomialMapping>(static_cast<unsigned int>(value));
+      .def(nb::new_([checked_mapping_degree](const nb::handle degree) {
+        return std::make_unique<PolynomialMapping>(checked_mapping_degree(degree));
       }), nb::arg("degree"))
       .def_prop_ro("degree", &PolynomialMapping::get_degree);
 
     nb::class_<LinearQuadMapping, PolynomialMapping>(module, "MappingQ1")
       .def(nb::init<>());
+
+    if constexpr (dim == 2 && spacedim == 2)
+      nb::class_<CheckedMappingQCache, PolynomialMapping>(module, "MappingQCache")
+        .def(nb::new_([checked_mapping_degree](const nb::handle degree) {
+          return std::make_unique<CheckedMappingQCache>(checked_mapping_degree(degree));
+        }), nb::arg("degree"))
+        .def("initialize", [](CheckedMappingQCache &cache,
+                              std::shared_ptr<const PolynomialMapping> mapping,
+                              const nb::handle triangulation) {
+          std::shared_ptr<const Mesh> mesh;
+          if (!nb::hasattr(triangulation, "_handle") ||
+              !nb::try_cast(triangulation.attr("_handle"), mesh))
+            throw nb::type_error("MappingQCache.initialize expects a (2, 2) Triangulation");
+          cache.initialize_checked(std::move(mapping), std::move(mesh));
+        }, nb::arg("mapping"), nb::arg("triangulation"));
 
     nb::class_<Element>(module, "FiniteElement", nb::is_weak_referenceable())
       .def_prop_ro("dim", [](const Element &) { return Element::dimension; })

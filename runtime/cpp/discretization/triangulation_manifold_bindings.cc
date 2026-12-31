@@ -41,6 +41,7 @@ namespace py_dealii
     if (id == dealii::numbers::flat_manifold_id)
       throw std::invalid_argument("cannot replace the reserved flat manifold ID");
     // deal.II clones the manifold into storage owned by the triangulation.
+    ++manifold_generation;
     triangulation.set_manifold(id, manifold);
   }
 
@@ -51,6 +52,7 @@ namespace py_dealii
   {
     if (triangulation.n_cells() == 0)
       throw std::invalid_argument("the triangulation must contain cells");
+    ++manifold_generation;
     triangulation.set_all_manifold_ids_on_boundary(id);
   }
 

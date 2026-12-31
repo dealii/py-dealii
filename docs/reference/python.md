@@ -111,6 +111,8 @@ d.TriangulationFace.set_boundary_id(boundary_id)
 d.DoFCell
 d.Mapping
 d.MappingQ(degree)
+d.MappingQCache(degree)
+d.MappingQCache.initialize(self, mapping, triangulation)
 d.MappingQ1()
 d.FE_Q(degree)
 d.FE_SimplexP(degree)
@@ -150,6 +152,25 @@ distribute these elements with `DoFHandler` and inspect their native DoF
 layout. `FunctionSpace` and the cell, face and subface evaluators explicitly
 reject mixed elements. Mixed UFL spaces, per-subspace boundary conditions,
 block operators and mixed solvers remain outside this interface.
+
+Use `MappingQCache` to reuse physical support points for repeated geometric
+evaluations on one planar quadrilateral triangulation. Initialize it with a
+`MappingQ` of the same degree. Pass the cache wherever a checked explicit
+mapping is accepted for that mesh.
+
+```python
+mapping = d.MappingQ(3)
+cache = d.MappingQCache(3)
+cache.initialize(mapping, V.triangulation)
+values = d.FEValues(V, d.QGauss(4), mapping=cache)
+```
+
+The cache retains the source mapping and triangulation and stores support
+points on all mesh levels. Memory grows with the number of cells and with the
+number of polynomial support points per cell. Initialize the cache after
+refinement, coarsening or changing manifolds. Then reinitialize existing
+evaluators on a current cell before reading their samples. A layout invalidated
+by adaptation requires a new evaluator and DoF layout.
 
 The triangulation supplies `n_active_cells()`, `boundary_ids()` and
 `refine_global(steps)`, and its `dim`, `spacedim` and `generation`

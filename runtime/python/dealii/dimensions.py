@@ -17,7 +17,7 @@ _ACTIVE_PAIR = ContextVar("dealii_dimensions", default=_DEFAULT_PAIR)
 _NATIVE_EXPORTS = {
     "AffineConstraints",
     "SphericalManifold",
-    "Mapping", "MappingQ", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
+    "Mapping", "MappingQ", "MappingQCache", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
     "TriangulationCell", "TriangulationFace", "DoFCell",
     "DynamicSparsityPattern", "SparsityPattern",
     "SparseMatrix",
