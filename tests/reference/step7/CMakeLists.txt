@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.18)
+find_package(deal.II 9.8 REQUIRED)
+deal_ii_initialize_cached_variables()
+project(step7_reference LANGUAGES CXX)
+add_executable(step7_reference step-7.cc)
+deal_ii_setup_target(step7_reference)

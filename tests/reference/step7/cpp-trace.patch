@@ -1,0 +1,17 @@
+--- step-7.cc
++++ step-7.cc
+@@ -59,0 +60,2 @@
++#include <iomanip>
++#include <sstream>
+@@ -911,0 +914,11 @@
++
++    // A round-trip precision trace for the Python comparison. The solver,
++    // error calculation and refinement above are the original tutorial.
++    std::ostringstream trace;
++    trace << std::setprecision(17) << "STEP7 " << fe->degree << ' '
++          << (refinement_mode == global_refinement ? "global" : "adaptive")
++          << ' ' << cycle << ' ' << n_active_cells << ' ' << n_dofs << ' '
++          << L2_error << ' ' << H1_error << ' ' << Linfty_error;
++    for (const auto &cell : triangulation.active_cell_iterators())
++      trace << ' ' << cell->id().to_string();
++    std::cout << trace.str() << '\n';
