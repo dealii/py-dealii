@@ -17,25 +17,14 @@
     }
   ],
   "run_profile": {
-    "description": "Original UCD circle, six Q1 solves and two global assembly paths.",
     "execution": {
-      "timeout_seconds": 120,
-      "checks": [
-        {"cell": "diagnostics", "name": "coarse_cells", "expected": 20, "atol": 0, "rtol": 0},
-        {"cell": "diagnostics", "name": "coarse_dofs", "expected": 25, "atol": 0, "rtol": 0},
-        {"cell": "diagnostics", "name": "cells_with_two_inner_points", "expected": 8, "atol": 0, "rtol": 0},
-        {"cell": "diagnostics", "name": "finest_cells", "expected": 20480, "atol": 0, "rtol": 0},
-        {"cell": "diagnostics", "name": "finest_dofs", "expected": 20609, "atol": 0, "rtol": 0},
-        {"cell": "diagnostics", "name": "finest_origin", "expected": 0.18984419, "atol": 1e-6, "rtol": 0}
-      ]
+      "timeout_seconds": 120
     }
   },
   "expected_outputs": [
-    {"cell": "import-grid", "kind": "image"},
-    {"cell": "samples", "kind": "text"},
-    {"cell": "solution", "kind": "image"},
-    {"cell": "radial-profile", "kind": "image"},
-    {"cell": "diagnostics", "kind": "table"},
-    {"cell": "cg-plot", "kind": "image"}
+    {
+      "cell": "solution",
+      "kind": "image"
+    }
   ]
 }

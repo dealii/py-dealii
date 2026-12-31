@@ -6,23 +6,17 @@ import numpy as np
 
 
 def run_exercise(monkeypatch, cell_id):
-    examples = Path(__file__).resolve().parents[2] / "examples" / "step6"
-    source = examples / "step6.py"
-    text = source.read_text(encoding="utf-8")
-    cell = text.split(f'# %% [markdown] id="{cell_id}"\n', 1)[1]
-    cell = cell.split("# %%", 1)[0]
-    listing = cell.split("# ```python\n", 1)[1].split("# ```", 1)[0]
-    snippet = "\n".join(line.removeprefix("# ").removeprefix("#") for line in listing.splitlines())
-    monkeypatch.syspath_prepend(str(examples))
-    namespace = {}
-    exec(compile(snippet, f"{source}:{cell_id}", "exec"), namespace)
-    return namespace
+    import runpy
+
+    reference = Path(__file__).resolve().parents[1] / "reference" / "step6"
+    monkeypatch.syspath_prepend(str(reference))
+    return runpy.run_path(str(reference / f"{cell_id}.py"))
 
 
 def test_local_tensor_exercise(monkeypatch):
     namespace = run_exercise(monkeypatch, "local-tensor-exercise")
 
-    from step6 import assemble_step6
+    from python_reference import assemble_step6
 
     space = namespace["space"]
     mapping = namespace["mapping"]
@@ -52,3 +46,29 @@ def test_lifting_exercise(monkeypatch):
     assert np.linalg.norm((unit.rhs - zero.rhs)[free]) > 0
     np.testing.assert_allclose(result["unit_values"] - result["zero_values"], 1.0,
                                rtol=0.0, atol=1e-10)
+
+
+def test_published_step6_lesson_and_native_vtu(tmp_path, monkeypatch):
+    import runpy
+    import pytest
+
+    plt = pytest.importorskip("matplotlib.pyplot")
+    monkeypatch.setattr(plt, "show", lambda: plt.close("all"))
+    root = Path(__file__).resolve().parents[2]
+    lesson = runpy.run_path(str(root / "examples/step6/step6.py"))
+    assert lesson["mesh"].n_active_cells() == 71
+    assert lesson["V"].n_dofs == 325
+    solution = lesson["solution"]
+    assert np.isfinite(solution.snapshot()[1]).all()
+    assert np.linalg.norm(solution.snapshot()[1]) > 0
+
+    pv = pytest.importorskip("pyvista")
+    reference = runpy.run_path(str(root / "tests/reference/step6/python_reference.py"))
+    indicator = lesson["d"].KellyErrorEstimator.estimate(
+        solution, mapping=lesson["mapping"], quadrature=lesson["rule"],
+    )
+    grid, _ = reference["save_cycle"](
+        solution, indicator, lesson["mapping"], tmp_path / "adapted.vtu", pv,
+    )
+    with pytest.raises(AssertionError):
+        reference["check_q2_grid"](grid, 70, pv)

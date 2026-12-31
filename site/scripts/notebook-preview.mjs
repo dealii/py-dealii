@@ -625,8 +625,8 @@ test('one committed percent script produces a checked chapter, downloads and the
   })
   for (const { route, bundle, name } of synthetic) {
     const html = readFileSync(path.join(localDist, route, 'index.html'), 'utf8')
-    assert.match(html, /verified value 42/)
-    assert.match(html, /id="notebook-answer"/)
+    assert.match(html, /id="notebook-curve"/)
+    assert.match(html, /alt="Figure from cell curve"/)
     const folder = path.join(localDist, 'downloads', bundle)
     const zip = unzipSync(readFileSync(path.join(folder, 'bundle.zip')))
     for (const member of [name + '.py', name + '.ipynb', 'manifest.json']) {

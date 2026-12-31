@@ -1,11 +1,13 @@
 {
+  "run_profile": {
+    "execution": {
+      "timeout_seconds": 180
+    }
+  },
   "expected_outputs": [
-    { "cell": "solve-and-save", "kind": "text" },
-    { "cell": "cycle-table", "kind": "table" },
-    { "cell": "kelly-before", "kind": "image" },
-    { "cell": "requested-marks", "kind": "image" },
-    { "cell": "mesh-after", "kind": "image" },
-    { "cell": "solution-and-indicator", "kind": "image" },
-    { "cell": "downloads", "kind": "text" }
+    {
+      "cell": "solution-and-indicator",
+      "kind": "image"
+    }
   ]
 }

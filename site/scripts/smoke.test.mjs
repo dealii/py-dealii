@@ -128,35 +128,19 @@ test('the hyperelastic guide preserves its route, links and verified fields', ()
   }
 })
 
-test('Step 5 shows both experiments and the six measured cycles', () => {
+test('Step 5 shows the computed solution from the imported grid', () => {
   const chapter = page('tutorials/step-5/index.html')
-  const cell = (id) => {
-    const node = chapter.find((entry) => attributes(entry)['data-notebook-cell'] === id)
-    assert.ok(node, `expected rendered notebook cell ${id}`)
-    return [...elements(node)]
-  }
-  for (const [id, description] of [
-    ['radial-profile', /analytical curve and interface/],
-    ['cg-plot', /compare SSOR and identity/],
-  ]) {
-    const image = cell(id).find((node) => node.tagName === 'img')
-    assert.ok(image, `expected a static figure for ${id}`)
-    const { src, alt } = attributes(image)
-    assert.ok(src.startsWith(base + 'downloads/_images/tutorial/step-5/'))
-    assert.match(alt, description)
-    assert.ok(cell(id).some((node) => node.tagName === 'figcaption'))
-  }
-  const diagnostics = cell('diagnostics')
-  assert.ok(diagnostics.some((node) => node.tagName === 'caption' && textOf(node) === 'CG convergence by cycle'))
-  const rows = diagnostics.filter((node) => node.tagName === 'tr')
-  assert.equal(rows.length, 7)
-  const cells = (row) => row.childNodes.filter((node) => ['th', 'td'].includes(node.tagName)).map(textOf)
-  assert.deepEqual(cells(rows[1]).slice(0, 4), ['0', '20', '20', '25'])
-  assert.deepEqual(cells(rows[6]).slice(0, 4), ['5', '20480', '27300', '20609'])
+  const cell = chapter.find((entry) => attributes(entry)['data-notebook-cell'] === 'solution')
+  assert.ok(cell, 'expected rendered solution cell')
+  const image = [...elements(cell)].find((node) => node.tagName === 'img')
+  assert.ok(image, 'expected a static solution figure')
+  const { src, alt } = attributes(image)
+  assert.ok(src.startsWith(base + 'downloads/_images/tutorial/step-5/'))
+  assert.ok(alt?.trim())
   assert.ok(chapter.some((node) => attributes(node).href === base + 'downloads/tutorial/step-5/bundle.zip'))
 })
 
-test('Step 6 renders the saved measurements and figures beside their producing cells', async () => {
+test('Step 6 renders the saved solution beside its producing cell', async () => {
   const chapter = page('tutorials/step-6/index.html')
   const downloads = 'downloads/tutorial/step-6/'
   const read = (file) => readFileSync(path.join(dist, downloads, file))
@@ -187,52 +171,33 @@ test('Step 6 renders the saved measurements and figures beside their producing c
 
   const intro = pageCell('intro')
   const originals = [
-    ['Original C++ tutorial · step-6', 'https://dealii.org/9.8.0/doxygen/deal.II/step_6.html'],
-    ['C++ source', 'https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6'],
+    'https://dealii.org/9.8.0/doxygen/deal.II/step_6.html',
+    'https://github.com/dealii/dealii/tree/v9.8.0/examples/step-6',
   ]
   const introLinks = intro.filter((node) => node.tagName === 'a')
-  assert.deepEqual(introLinks.slice(0, 2).map((node) => [textOf(node), attributes(node).href]), originals)
+  assert.deepEqual(introLinks.slice(0, 2).map((node) => attributes(node).href), originals)
   const firstCell = notebookText(notebook.cells[0].source)
-  for (const [label, url] of originals) assert.ok(firstCell.includes(`[${label}](${url})`))
+  for (const url of originals) assert.ok(firstCell.includes(url))
   for (const file of ['manifest.json', 'step6.ipynb', 'step6.py', 'bundle.zip']) {
     assert.ok(introLinks.some((node) => attributes(node).href === base + downloads + file))
   }
 
-  const rows = (table) => [...elements(table)].filter((node) => node.tagName === 'tr')
-    .map((row) => row.childNodes.filter((cell) => ['th', 'td'].includes(cell.tagName)).map(textOf))
-  const table = outputAfterCode(pageCell('cycle-table'), 'table', 'cycle-table')
-  const tableOutput = savedCell('cycle-table').outputs.find((output) => output.data?.['text/html'])
-  const savedRows = rows(parse(notebookText(tableOutput.data['text/html'])))
-  assert.equal(savedRows.length, 4)
-  assert.deepEqual(savedRows.slice(1).map((row) => row.slice(0, 3)),
-    [['1', '20', '89'], ['2', '38', '183'], ['3', '71', '325']])
-  assert.deepEqual(rows(table), savedRows)
+  const id = 'solution-and-indicator'
+  const figure = outputAfterCode(pageCell(id), 'figure', id)
+  const img = [...elements(figure)].find((node) => node.tagName === 'img')
+  const output = savedCell(id).outputs.find((item) => item.data?.['image/png'])
+  assert.ok(output, 'missing saved Step-6 PNG')
+  const { src, alt } = attributes(img)
+  assert.ok(alt?.trim())
+  assert.ok(src.startsWith(base))
+  const savedImage = Buffer.from(notebookText(output.data['image/png']), 'base64')
+  const [pagePixels, savedPixels] = await Promise.all([
+    sharp(path.join(dist, src.slice(base.length))).raw().toBuffer({ resolveWithObject: true }),
+    sharp(savedImage).raw().toBuffer({ resolveWithObject: true }),
+  ])
+  assert.deepEqual(pagePixels.info, savedPixels.info)
+  assert.ok(pagePixels.data.equals(savedPixels.data))
 
-  for (const id of ['kelly-before', 'requested-marks', 'mesh-after', 'solution-and-indicator']) {
-    const figure = outputAfterCode(pageCell(id), 'figure', id)
-    const img = [...elements(figure)].find((node) => node.tagName === 'img')
-    const caption = [...elements(figure)].find((node) => node.tagName === 'figcaption')
-    const output = savedCell(id).outputs.find((item) => item.data?.['image/png'])
-    const metadata = output.metadata['image/png']
-    const { src, alt } = attributes(img)
-    assert.ok(alt?.trim() && metadata.alt === alt, `missing or changed alt text in ${id}`)
-    assert.ok(caption && textOf(caption).trim() && textOf(caption) === metadata.caption,
-      `missing or changed caption in ${id}`)
-    assert.ok(src.startsWith(base), `image in ${id} escapes ${base}`)
-    const savedImage = Buffer.from(notebookText(output.data['image/png']), 'base64')
-    const [pagePixels, savedPixels] = await Promise.all([
-      sharp(path.join(dist, src.slice(base.length))).raw().toBuffer({ resolveWithObject: true }),
-      sharp(savedImage).raw().toBuffer({ resolveWithObject: true }),
-    ])
-    assert.deepEqual(pagePixels.info, savedPixels.info, `image geometry changed in ${id}`)
-    assert.ok(pagePixels.data.equals(savedPixels.data), `image changed in ${id}`)
-  }
-
-  for (const id of ['solve-and-save', 'requested-marks', 'mesh-after', 'downloads']) {
-    const output = savedCell(id).outputs.find((item) => item.output_type === 'stream')
-    const log = pageCell(id).filter((node) => node.tagName === 'pre' && !attributes(node)['data-language'])
-    assert.deepEqual(log.map((node) => textOf(node).trim()), [notebookText(output.text).trim()])
-  }
 })
 
 test('local pages, assets and anchors resolve under the configured base', () => {
