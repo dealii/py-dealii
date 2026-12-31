@@ -5,6 +5,27 @@ from itertools import product
 import numpy as np
 
 
+def assert_observable(actual, expected, *, quantity, atol, rtol):
+    """Compare finite numerical values in the declared order without broadcasting."""
+    actual = np.asarray(actual, dtype=float)
+    expected = np.asarray(expected, dtype=float)
+    if actual.shape != expected.shape:
+        raise AssertionError(
+            f"{quantity}: actual shape {actual.shape}, expected shape {expected.shape}"
+        )
+
+    error = np.abs(actual - expected)
+    tolerance = atol + rtol * np.abs(expected)
+    invalid = ~np.isfinite(actual) | ~np.isfinite(expected) | (error > tolerance)
+    if np.any(invalid):
+        index = np.unravel_index(np.flatnonzero(invalid)[0], invalid.shape)
+        raise AssertionError(
+            f"{quantity}{index}: actual={actual[index]:.17g}, "
+            f"expected={expected[index]:.17g}, error={error[index]:.17g}, "
+            f"tolerance={tolerance[index]:.17g} (atol={atol:g}, rtol={rtol:g})"
+        )
+
+
 def asymmetric_integrand(test_slots, trial_slots):
     """Evaluate the scalar fixture in value, x derivative, y derivative order."""
     v, vx, vy = test_slots

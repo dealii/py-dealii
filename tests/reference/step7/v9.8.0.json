@@ -2,6 +2,12 @@
   "source": "dealii/dealii v9.8.0 examples/step-7/step-7.cc",
   "source_commit": "02c5025ef5e042381dbd5772a73691520a4b1aea",
   "deal_ii": "9.8.0",
+  "schema_version": 1,
+  "source_sha256": "337f4de9a478487182cbf49ab16530133c03fe36f4c21d1e0c71693d476bf09d",
+  "trace_patch_sha256": "e1b112037430c0a28054c7366f8590e96682d57b1365096264355c97561a0ca6",
+  "cmake_source_sha256": "58f238a86d6a75e4d4eaefe95295bb3b5e067f97d08176b82bb6124109f2810b",
+  "build_type": "Release",
+  "command": ["step7_reference"],
   "studies": {
     "Q1 adaptive": [
       {

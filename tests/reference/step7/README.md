@@ -13,7 +13,8 @@ with the commands below.
 ```sh
 work="$PWD/build/step7-reference"
 mkdir -p "$work/source" "$work/run"
-git -C "$DEAL_II_SOURCE" show v9.8.0:examples/step-7/step-7.cc > "$work/source/step-7.cc"
+git -C "$DEAL_II_SOURCE" show 02c5025ef5e042381dbd5772a73691520a4b1aea:examples/step-7/step-7.cc > "$work/step-7.original.cc"
+cp "$work/step-7.original.cc" "$work/source/step-7.cc"
 cp tests/reference/step7/CMakeLists.txt "$work/source/"
 patch -d "$work/source" -p0 < tests/reference/step7/cpp-trace.patch
 cmake -S "$work/source" -B "$work/native" -DCMAKE_BUILD_TYPE=Release \
@@ -24,8 +25,28 @@ cmake --build "$work/native" --parallel 1
 python tests/reference/step7/compare.py --full --cpp-trace "$work/run/cpp.log" "$work/run/python.json"
 ```
 
-Use `--write-reference PATH` with `--cpp-trace` to extract a fixture. The
-committed fixture contains the four full sequences. Pytest uses the prefix
+For baseline review, use an SDK reporting 9.8.0 in the CMake configure
+output. Write a new candidate and compare its four studies against the
+approved fixture:
+
+```sh
+candidate_dir=$(mktemp -d)
+python tests/reference/step7/compare.py --cpp-trace "$work/run/cpp.log" \
+  --original-source "$work/step-7.original.cc" --deal-ii-version 9.8.0 \
+  --write-reference "$candidate_dir/step7.json"
+python tests/reference/step7/compare.py --cpp-trace "$work/run/cpp.log" \
+  --original-source "$work/step-7.original.cc" --deal-ii-version 9.8.0 \
+  --compare-approved
+```
+
+The candidate command checks the input, patch and build recipe digests.
+It uses exclusive creation, so neither the approved fixture nor an
+existing candidate can be overwritten. Review study and cycle diagnostics
+and inspect the candidate diff before deliberately updating a baseline.
+Use the normal live C++ comparison on other SDK versions and report those
+results separately from baseline regeneration.
+
+The committed fixture contains the four full sequences. Pytest uses the prefix
 corresponding to the upstream three-global, six-adaptive regression.
 The mesh ID hash uses sorted active CellIds, so equal counts alone cannot
 pass for identical meshes.

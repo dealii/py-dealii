@@ -4,7 +4,7 @@ from collections import defaultdict
 from copy import deepcopy
 from itertools import product
 import json
-from math import hypot, isclose, sqrt
+from math import hypot, isfinite, sqrt
 from pathlib import Path
 import subprocess
 import sys
@@ -19,7 +19,13 @@ GAUSS = tuple(zip(((1 - sqrt(0.6)) / 2, 0.5, (1 + sqrt(0.6)) / 2), (5/18, 4/9, 5
 
 
 def close(actual, expected, context):
-    assert isclose(actual, expected, rel_tol=2e-12, abs_tol=2e-12), (context, actual, expected)
+    error = abs(actual - expected)
+    tolerance = max(2e-12, 2e-12 * max(abs(actual), abs(expected)))
+    if not isfinite(actual) or not isfinite(expected) or error > tolerance:
+        raise AssertionError(
+            f"{context}: actual={actual:.17g}, expected={expected:.17g}, "
+            f"error={error:.17g}, tolerance={tolerance:.17g}"
+        )
 
 
 def mapped(vertices, weights):
@@ -98,7 +104,7 @@ def verify_square_scatter(cycle, system_name):
     projection = {i: [(i, 1.0)] for i in system["free_dofs"]}
     assert any(entries for _, _, entries in system["constraints"]), "expected hanging DoFs"
     for i, offset, entries in system["constraints"]:
-        assert offset == 0
+        close(offset, 0.0, f"homogeneous constraint at DoF {i}")
         projection[i] = entries
         if entries:
             x, y = cycle["support_points"][i]
@@ -144,6 +150,13 @@ def verify_negatives(disk, square):
     mixed = next(sample for sample in flipped["system"]["samples"] if len(set(sample["coefficients"])) == 2)
     mixed["coefficients"] = [21 - k for k in mixed["coefficients"]]
     rejects(flipped, verify_local, "diffusion predicate")
+
+    wrong_boundary = deepcopy(square)
+    constraints = wrong_boundary["system"]["constraints"]
+    boundary = next(row for row in constraints if not row[2])
+    boundary[1] = 0.125
+    rejects(wrong_boundary, lambda data: verify_square_scatter(data, "system"),
+            "homogeneous constraint")
 
     transposed = deepcopy(square)
     sample = transposed["asymmetric_system"]["samples"][0]

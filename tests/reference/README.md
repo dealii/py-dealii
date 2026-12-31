@@ -18,7 +18,19 @@ ctest --test-dir build/reference --output-on-failure
 
 The comparison covers local mass, Laplace and asymmetric matrices on a unit square and a distorted quadrilateral. Local order is (0,0), (1,0), (0,1), (1,1) on the reference cell. The two paths apply the same tensor-product Gauss rule. The unit-square matrices also have exact tensor-product references.
 
-The [native step-6 reference](step6/README.md) generates adaptive traces and replay plans for comparisons with the Python runtime.
+## Evidence and comparisons
+
+| Case | Independent source | Observable and identity | Tolerance |
+| --- | --- | --- | --- |
+| Local Q1 tensor | Exact 1D mass and stiffness tensor products and an independent NumPy Gauss integrator | Mass and Laplace entries on the unit square in reference vertex order, with two Gauss points per direction | Absolute `2e-15` for the analytic pilot, covering quadrature roundoff |
+| [Step-6](step6/README.md) | Live C++ solve and an independent polynomial integration and scatter | Physical support points and cell IDs identify local tensors and constraints on the disk and nonconforming square. Q2 with three Gauss points per direction. | Local and scatter checks use the larger of absolute and relative `2e-12`; solver residuals are checked against the solver's own threshold |
+| [Step-7](step7/README.md) | Reviewed C++ trace from the pinned 9.8.0 program | Cell ID digest, cells and DoFs identify each mesh. L2, H1 seminorm and sampled Linfty are reported by study and cycle in the program's nondimensional units. | Exact mesh identity for fixture regeneration; absolute `1e-10` plus relative `2e-6` for the three norms, allowing float cell-error storage |
+
+For reporting, keep the Step-6 native JSON (`schema_version`, SDK version,
+settings, and cycles) and Step-7 candidate JSON (provenance and ordered
+studies) as evidence. Store pass/fail and process timing at the test runner
+level. A candidate is for review and never replaces an approved fixture
+as a side effect of testing.
 
 With the `py-dealii` runtime and its `plot` extra installed, the `reference_step1_tutorial`
 CTest runs the [step-1 Python script](../../examples/step1/step1.py) in a clean

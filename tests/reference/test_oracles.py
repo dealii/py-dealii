@@ -1,14 +1,69 @@
 """Self-checks for the numerical references, with no compiler or runtime imports."""
 
+from copy import deepcopy
+import json
+from pathlib import Path
+import runpy
 import unittest
 
 import numpy as np
 
 from oracles import asymmetric_integrand, neo_hookean_response, quadrilateral_matrices
-from oracles import unit_square_matrices
+from oracles import assert_observable, unit_square_matrices
 
 
 class PointwiseReferenceTests(unittest.TestCase):
+
+    def test_exact_unit_square_reference_rejects_coefficient_and_order_changes(self):
+        mass, laplace = unit_square_matrices()
+        vertices = np.array([[0, 0], [1, 0], [0, 1], [1, 1]])
+        _, integrated_mass, integrated_laplace, _ = quadrilateral_matrices(vertices, 2)
+        for label, actual, expected in (
+            ("Q1 mass", integrated_mass, mass),
+            ("Q1 Laplace", integrated_laplace, laplace),
+        ):
+            assert_observable(actual, expected, quantity=label, atol=2e-15, rtol=0)
+
+        changed = integrated_mass.copy()
+        changed[0, 1] *= -1
+        with self.assertRaisesRegex(AssertionError, r"Q1 mass.*actual=.*expected=.*error=.*tolerance="):
+            assert_observable(changed, mass, quantity="Q1 mass", atol=2e-15, rtol=0)
+        permutation = [1, 0, 2, 3]
+        permuted = integrated_laplace[np.ix_(permutation, permutation)]
+        with self.assertRaisesRegex(AssertionError, r"Q1 Laplace.*actual="):
+            assert_observable(permuted, laplace, quantity="Q1 Laplace", atol=2e-15, rtol=0)
+
+    def test_reference_comparison_rejects_nonfinite_and_missing_values(self):
+        with self.assertRaisesRegex(AssertionError, r"trace.*actual=nan"):
+            assert_observable([np.nan], [1], quantity="trace", atol=0, rtol=0)
+        with self.assertRaisesRegex(AssertionError, r"trace.*actual shape"):
+            assert_observable([], [1], quantity="trace", atol=0, rtol=0)
+
+
+    def test_step7_candidate_rejects_perturbed_table_value(self):
+        directory = Path(__file__).with_name("step7")
+        compare = runpy.run_path(str(directory / "compare.py"))["compare_reference"]
+        approved = json.loads((directory / "v9.8.0.json").read_text())["studies"]
+        candidate = deepcopy(approved)
+        compare(candidate, approved)
+
+        candidate["Q1 global"][0]["errors"][0] *= 1.01
+        with self.assertRaisesRegex(
+            AssertionError, r"Q1 global, cycle 0, L2: actual=.*expected=.*error=.*tolerance="
+        ):
+            compare(candidate, approved)
+
+
+    def test_step7_candidate_rejects_incompatible_provenance(self):
+        directory = Path(__file__).with_name("step7")
+        verify = runpy.run_path(str(directory / "compare.py"))["candidate_provenance"]
+        approved = json.loads((directory / "v9.8.0.json").read_text())
+        wrong_source = directory / "CMakeLists.txt"
+        with self.assertRaisesRegex(ValueError, r"deal.II version: actual=9.9.*, expected=9.8"):
+            verify(approved, wrong_source, "9.9.0")
+        with self.assertRaisesRegex(ValueError, r"source_sha256: actual=.*expected="):
+            verify(approved, wrong_source, "9.8.0")
+
     def test_asymmetric_contraction_detects_transpose(self):
         matrix = np.array([[2, 3, 0], [0, 0, 7], [-5, 0, 0]])
         test, trial = np.array([1, 2, 3]), np.array([4, 5, 6])
