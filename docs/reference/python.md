@@ -247,22 +247,6 @@ and evaluator state. Any mesh or active layout change requires refreshing
 the level numbering. A level-only redistribution preserves active DoF
 indices and existing fields.
 
-### Independent triangulation copies
-
-Use `mesh2 = mesh.copy()` to create a new serial planar quadrilateral
-triangulation. Use `mesh2.copy_triangulation(mesh)` when the destination
-already exists and is empty.
-
-The native copy preserves vertices, the refinement hierarchy, boundary and
-material IDs, manifold IDs and cloned manifold objects, and cell flags.
-Native cell user flags and indices follow deal.II's copy rules. Native
-user-pointer values retain their pointee ownership. Signal subscriptions
-stay with the triangulation on which they were registered.
-
-The destination receives its own generation and UFL domain. Distribute
-DoFs on it and construct its fields and constraints with that new layout.
-Either mesh can then be adapted independently.
-
 ### Boundary IDs
 
 In the `(2, 2)` runtime, assign `face.boundary_id` or call
@@ -308,6 +292,22 @@ boundary trace values, prepared constraints, and assembled numerical systems
 keep their original selections and values. Reprepare these snapshots to use
 new markers. Facet assembly should read current IDs when selecting faces for
 an assembly pass.
+
+### Independent triangulation copies
+
+Use `mesh2 = mesh.copy()` to create a new serial planar quadrilateral
+triangulation. Use `mesh2.copy_triangulation(mesh)` when the destination
+already exists and is empty.
+
+The native copy preserves vertices, the refinement hierarchy, boundary and
+material IDs, manifold IDs and cloned manifold objects, and cell flags.
+Native cell user flags and indices follow deal.II's copy rules. Native
+user-pointer values retain their pointee ownership. Signal subscriptions
+stay with the triangulation on which they were registered.
+
+The destination receives its own generation and UFL domain. Distribute
+DoFs on it and construct its fields and constraints with that new layout.
+Either mesh can then be adapted independently.
 
 ## DoF renumbering
 
