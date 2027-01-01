@@ -46,6 +46,7 @@ __all__ = [
     "DerivativeApproximation",
     "Dimensions",
     "DirichletBC",
+    "DiscreteTime",
     "DoFHandler",
     "DoFRenumbering",
     "DoFTools",
