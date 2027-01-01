@@ -203,6 +203,12 @@ namespace py_dealii
     std::vector<dealii::types::global_dof_index>
     cuthill_mckee();
 
+    std::vector<dealii::types::global_dof_index>
+    component_wise(const std::vector<unsigned int> &target_component);
+
+    std::vector<dealii::types::global_dof_index>
+    block_wise();
+
     const Native &
     native() const;
 
@@ -216,6 +222,17 @@ namespace py_dealii
     layout_generation() const;
 
   private:
+    void
+    apply_renumbering(const std::vector<dealii::types::global_dof_index> &permutation);
+
+    template <class Renumber>
+    void
+    change_numbering(Renumber &&renumber);
+
+    template <class Renumber>
+    std::vector<dealii::types::global_dof_index>
+    renumber_and_capture(Renumber &&renumber);
+
     // The handler must be destroyed before its triangulation.
     std::shared_ptr<Mesh> mesh;
     std::shared_ptr<Element> element;

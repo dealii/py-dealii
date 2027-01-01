@@ -313,6 +313,41 @@ The operation is also available as
 one made stale by a mesh change raises `ValueError` without changing the
 layout. Passing an object other than a DoFHandler raises `TypeError`.
 
+## Component numbering and field maps
+
+```text wrap
+d.DoFRenumbering.component_wise(dh, target_component=None)
+d.DoFRenumbering.block_wise(dh)
+d.DoFTools.count_dofs_per_fe_component(dh, vector_valued_once=False, target_component=None)
+d.DoFTools.count_dofs_per_fe_block(dh, target_block=None)
+d.DoFTools.extract_dofs(dh, *, components=None, component_mask=None)
+```
+
+Component-wise and block-wise numbering use the native deal.II order
+inside each group. They return a detached NumPy permutation with
+`p[old_index]` giving the new index, using the same layout invalidation
+rules as Cuthill–McKee. For component-wise grouping, pass one destination
+group index per component. For a two-component velocity and scalar
+pressure, `target_component=[0, 0, 1]` groups velocity before pressure.
+Block-wise ordering uses the finite element's native blocks.
+Inspect their number with `fe.n_blocks` and inspect a local shape's
+native `(block, index_within_block)` with `fe.system_to_block_index(i)`.
+
+The component counter follows the native treatment of nonprimitive
+elements such as Raviart–Thomas. It counts a shared DoF under every
+associated component by default. With `vector_valued_once=True`,
+deal.II counts it only in its first associated component. The component
+and block counters can combine counts by their respective target
+indices. Native blocks count each DoF once.
+
+Use `DoFTools.extract_dofs(dh, components=[0, 1])` to map a logical
+velocity field into its parent numbering, including a noncontiguous
+layout. You can instead provide a `ComponentMask`. The selection must
+include every component of each selected nonprimitive DoF. The result
+is an `IndexSet` containing sorted, unique global DoF indices. Use
+`indices.validate_for(dh)` before consuming a stored field map. For a
+logical field's size, use `len(indices)`.
+
 ## DoF support points
 
 ```text wrap

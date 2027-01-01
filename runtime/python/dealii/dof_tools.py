@@ -6,6 +6,7 @@ import numpy as np
 
 from .affine_constraints import _add_hanging_nodes
 from .dimensions import _check_dimensions
+from .dof_renumbering import _target_grouping
 from .index_set import IndexSet
 from .model.objects import DoFHandler, _native
 
@@ -37,6 +38,51 @@ class DoFTools:
                 selected.append(int(value))
 
         return IndexSet._from_layout(_native()._extract_boundary_dofs(dh._handle, selected), dh)
+
+    @staticmethod
+    def count_dofs_per_fe_component(dh, vector_valued_once=False, target_component=None):
+        """Count DoFs by native component, optionally grouped by target index.
+
+        The default counts a nonprimitive DoF in each associated component.
+        With vector_valued_once, deal.II counts it in its first component.
+        Use an extracted field map to obtain the unique DoFs of a logical field.
+        """
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        _check_dimensions("DoFTools.count_dofs_per_fe_component", dh)
+        if not isinstance(vector_valued_once, (bool, np.bool_)):
+            raise TypeError("vector_valued_once must be a boolean")
+        return _native()._count_dofs_per_fe_component(
+            dh._handle, bool(vector_valued_once), _target_grouping(target_component, "target_component"),
+        )
+
+    @staticmethod
+    def count_dofs_per_fe_block(dh, target_block=None):
+        """Count each DoF once by its native FE block, with optional block grouping."""
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        _check_dimensions("DoFTools.count_dofs_per_fe_block", dh)
+        return _native()._count_dofs_per_fe_block(
+            dh._handle, _target_grouping(target_block, "target_block"),
+        )
+
+    @staticmethod
+    def extract_dofs(dh, *, components=None, component_mask=None):
+        """Return a checked IndexSet of parent indices for a logical field.
+
+        Select component indices or a ComponentMask. Omit both to select all
+        DoFs. Select all associated components of a nonprimitive DoF when
+        selecting that DoF. The result remains readable after renumbering.
+        Use validate_for(dh) to require its original current numbering.
+        """
+        from .kelly_estimator import _component_selection
+
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        _check_dimensions("DoFTools.extract_dofs", dh)
+        dh.n_dofs()
+        mask = _component_selection(dh.finite_element.n_components, components, component_mask)
+        return IndexSet._from_layout(_native()._extract_dofs(dh._handle, mask), dh)
 
     @staticmethod
     def make_hanging_node_constraints(dh, constraints):

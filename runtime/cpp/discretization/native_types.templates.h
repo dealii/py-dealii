@@ -317,13 +317,86 @@ namespace py_dealii
     std::vector<dealii::types::global_dof_index> permutation(dofs.n_dofs());
     dealii::DoFRenumbering::compute_Cuthill_McKee(permutation, dofs);
 
+    apply_renumbering(permutation);
+    return permutation;
+  }
+
+  template <int dim, int spacedim>
+  void
+  DofLayoutHandle<dim, spacedim>::apply_renumbering(
+    const std::vector<dealii::types::global_dof_index> &permutation)
+  {
+    change_numbering([&](Native &dofs) { dofs.renumber_dofs(permutation); });
+  }
+
+  template <int dim, int spacedim>
+  template <class Renumber>
+  void
+  DofLayoutHandle<dim, spacedim>::change_numbering(Renumber &&renumber)
+  {
     // Invalidate layout consumers before native mutation, including on failure.
     ++layout_revision;
     mg_distributed = false;
     distributed_mesh_generation.reset();
-    handler.renumber_dofs(permutation);
+    renumber(handler);
     distributed_mesh_generation = mesh->generation();
+  }
+
+  template <int dim, int spacedim>
+  template <class Renumber>
+  std::vector<dealii::types::global_dof_index>
+  DofLayoutHandle<dim, spacedim>::renumber_and_capture(Renumber &&renumber)
+  {
+    const auto &dofs = native();
+    using Index = dealii::types::global_dof_index;
+    std::vector<Index> permutation(dofs.n_dofs());
+    if (permutation.empty())
+      return permutation;
+
+    // The exported native renumbering APIs mutate the layout without returning
+    // a permutation. Active cells and their local DoF order remain stable.
+    std::vector<Index> local(dofs.get_fe().n_dofs_per_cell());
+    std::vector<Index> before;
+    before.reserve(local.size() * mesh->native().n_active_cells());
+    for (const auto &cell : dofs.active_cell_iterators())
+      {
+        cell->get_dof_indices(local);
+        before.insert(before.end(), local.begin(), local.end());
+      }
+
+    change_numbering(std::forward<Renumber>(renumber));
+
+    auto old_index = before.begin();
+    for (const auto &cell : dofs.active_cell_iterators())
+      {
+        cell->get_dof_indices(local);
+        for (const auto new_index : local)
+          permutation[*old_index++] = new_index;
+      }
     return permutation;
+  }
+
+  template <int dim, int spacedim>
+  std::vector<dealii::types::global_dof_index>
+  DofLayoutHandle<dim, spacedim>::component_wise(const std::vector<unsigned int> &target_component)
+  {
+    const auto count = native().get_fe().n_components();
+    if (!target_component.empty() && target_component.size() != count)
+      throw std::invalid_argument("target_component must contain one entry per finite-element component");
+    if (std::any_of(target_component.begin(), target_component.end(),
+                    [count](const auto target) { return target >= count; }))
+      throw std::invalid_argument("target_component entries must be valid component indices");
+
+    return renumber_and_capture([&](Native &dofs) {
+      dealii::DoFRenumbering::component_wise(dofs, target_component);
+    });
+  }
+
+  template <int dim, int spacedim>
+  std::vector<dealii::types::global_dof_index>
+  DofLayoutHandle<dim, spacedim>::block_wise()
+  {
+    return renumber_and_capture([](Native &dofs) { dealii::DoFRenumbering::block_wise(dofs); });
   }
 
   template <int dim, int spacedim>

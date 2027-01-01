@@ -294,6 +294,15 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_point_source_check.py"
             "$<TARGET_FILE:test_reference_point_source>"
   )
+  add_executable(test_reference_dof_numbering ../tests/discretization/reference_dof_numbering.cc)
+  target_link_libraries(test_reference_dof_numbering PRIVATE dealii::dealii)
+  add_test(
+    NAME native_dof_numbering
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_dof_numbering_check.py"
+            "$<TARGET_FILE:test_reference_dof_numbering>"
+  )
   add_executable(test_reference_sparsity ../tests/discretization/reference_sparsity.cc)
   target_link_libraries(test_reference_sparsity PRIVATE dealii::dealii)
   add_test(

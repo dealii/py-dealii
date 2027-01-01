@@ -92,6 +92,15 @@ a snapshot after redistribution, renumbering, refinement or owner deletion.
 A consumer that uses a set with a DoF handler should call
 `indices.validate_for(dh)` first to check layout provenance whenever available.
 
+Component-wise and block-wise renumbering return an old-to-new snapshot
+and advance the same layout generation as Cuthill–McKee. A component
+group table can combine repeated scalar components into one logical
+field. Native FE blocks remain inspectable through their own count and
+local indices. Use component selection to obtain an `IndexSet` of unique
+parent DoFs for a logical field, and validate it against the current
+handler before reuse. A field selection must keep the components of a
+nonprimitive DoF together. Its size comes from the unique parent indices.
+
 ### Sample prescribed vector boundary data
 
 On a continuous vector Q space, `DirichletBC` and

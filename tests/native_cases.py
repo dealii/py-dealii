@@ -105,6 +105,7 @@ CASES = {
         "native_solution_transfer": ("_native", "test_reference_solution_transfer"),
         "native_dof_support_points": ("_native", "test_reference_support_points"),
         "native_point_source": ("_native", "test_reference_point_source"),
+        "native_dof_numbering": ("_native", "test_reference_dof_numbering"),
         "native_sparsity": ("_native", "test_reference_sparsity"),
         "native_simplex_dgp": ("_native", "test_reference_simplex_dgp"),
         "native_matrix_tools": ("_native", "test_reference_matrix_tools"),
