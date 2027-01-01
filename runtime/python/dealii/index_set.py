@@ -29,9 +29,17 @@ class IndexSet(Sequence):
         self._level = None
 
     @classmethod
-    def _from_layout(cls, handle, dh, *, level=None):
+    def _from_native(cls, handle):
         result = cls.__new__(cls)
         result._handle = handle
+        result._owner = None
+        result._generation = None
+        result._level = None
+        return result
+
+    @classmethod
+    def _from_layout(cls, handle, dh, *, level=None):
+        result = cls._from_native(handle)
         result._owner = ref(dh)
         result._level = level
         result._generation = (
