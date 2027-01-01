@@ -174,7 +174,7 @@ def context_members(context, backend):
 
     names = set()
     for name in dir(context):
-        if name.startswith("_") or name in {"dim", "spacedim"}:
+        if name.startswith("_") or name in {"dim", "spacedim", "comm"}:
             continue
         value = getattr(context, name)
         if not available(value):

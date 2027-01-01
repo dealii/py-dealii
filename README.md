@@ -210,6 +210,30 @@ reactivate `.venv`. To reinstall a changed package with the same dependencies,
 repeat its install command with `--force-reinstall --no-deps`. For runtime
 rebuilds, set the compiler and CMake options again.
 
+For MPI programs, install `'./runtime[mpi]'` with an MPI-enabled deal.II
+build. Use the deal.II build's MPI launcher and a matching mpi4py installation.
+For example, save this as `mpi_example.py`:
+
+```python
+from mpi4py import MPI
+import dealii as d
+
+comm = MPI.COMM_WORLD
+context = d.Dimensions(2, comm=comm)
+grid = context.Triangulation()
+context.GridGenerator.hyper_cube(grid)
+print(comm.rank, grid.n_active_cells())
+```
+
+```bash
+mpiexec -n 2 python mpi_example.py
+bash tests/mpi/run.sh
+```
+
+Each rank owns a local copy of the mesh. See the
+[MPI communicator contract](docs/contracts.md#4-numerical-runtime)
+for lifetime, validation and serial assembly behavior.
+
 - **CMake cannot find deal.II.** Check that `deal.II_DIR` names the directory
   containing `deal.IIConfig.cmake`.
 - **The compiler is incompatible.** Set `CXX` to a compiler compatible with the

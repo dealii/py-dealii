@@ -1,7 +1,7 @@
 """Pair selection for the public numerical runtime."""
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 from importlib import import_module
 from numbers import Integral
@@ -10,6 +10,8 @@ import ufl
 from ufl.corealg.traversal import traverse_unique_terminals
 from ufl.domain import AbstractDomain
 from ufl.equation import Equation
+
+from ._communicator import _ACTIVE_COMM, _UNSPECIFIED_COMM, _validate_communicator
 
 
 _DEFAULT_PAIR = (2, 2)
@@ -83,6 +85,8 @@ _LINEAR_OPERATIONS = {
     "Constant", "DirichletBC", "bind_form", "assemble", "assemble_system",
     "prepare_constraints", "apply_constraints", "update_constraints", "solve", "BlockFunctionSpace",
 }
+
+_COMMUNICATOR_OPERATIONS = {"Triangulation", "assemble", "assemble_system"}
 
 _PLANNED_OPERATIONS = {
     "SystemAssembler", "LocalAssembler", "CellData",
@@ -175,13 +179,16 @@ def _native_backend(pair):
     return native._for_dimensions(*pair)
 
 
-def _in_dimensions(operation, pair):
+def _in_dimensions(operation, pair, comm=_UNSPECIFIED_COMM):
     @wraps(operation)
     def call(*args, **kwargs):
         token = _ACTIVE_PAIR.set(pair)
+        comm_token = _ACTIVE_COMM.set(comm) if comm is not _UNSPECIFIED_COMM else None
         try:
             return operation(*args, **kwargs)
         finally:
+            if comm_token is not None:
+                _ACTIVE_COMM.reset(comm_token)
             _ACTIVE_PAIR.reset(token)
 
     return call
@@ -274,10 +281,14 @@ class _OperationNamespace:
 
 @dataclass(frozen=True, slots=True)
 class Dimensions:
-    """Select a deal.II runtime pair. The module-level shorthand is (2, 2)."""
+    """Select a runtime pair and an optional default MPI communicator.
+
+    The module-level shorthand uses (2, 2) and a serial context.
+    """
 
     dim: int
     spacedim: int | None = None
+    comm: object = field(default=None, kw_only=True, hash=False)
 
     @property
     def SpatialFunction(self):
@@ -302,6 +313,7 @@ class Dimensions:
             raise ValueError(f"Dimensions got {pair}, expected 1 <= dim <= spacedim <= 3")
         object.__setattr__(self, "dim", pair[0])
         object.__setattr__(self, "spacedim", pair[1])
+        _validate_communicator(self.comm)
 
     def __getattr__(self, name):
         if name in _SHARED_EXPORTS:
@@ -315,7 +327,11 @@ class Dimensions:
             or name in _SUBMODULE_OPERATIONS or name in _PLANNED_OPERATIONS
         ):
             operation = _lookup_operation(pair, name)
-            return operation if operation is not None else _unavailable(pair, name)
+            if operation is None:
+                return _unavailable(pair, name)
+            if self.comm is not None and name in _COMMUNICATOR_OPERATIONS:
+                return _in_dimensions(operation, pair, self.comm)
+            return operation
         raise AttributeError(f"Dimensions has no operation {name!r}")
 
     def __dir__(self):

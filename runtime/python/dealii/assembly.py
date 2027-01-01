@@ -21,6 +21,7 @@ from ._boundary_vector import evaluate_vector_boundary, validate_vector_boundary
 from ._component_mask import ComponentMask, _component_selection
 from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
+from ._communicator import _UNSPECIFIED_COMM, _resolve_communicator
 from .model import Function, FunctionSpace
 from .model.objects import _Domain, _native
 from .quadrature import QGauss, Quadrature, _native_quadrature
@@ -425,11 +426,13 @@ def _native_integral_batches(prepared, rules_by_form, space):
 
 
 def assemble(form, *, backend="dealii", mapping=None, quadrature=None,
-             cache_dir=None, compiler="c++"):
+             cache_dir=None, compiler="c++", comm=_UNSPECIFIED_COMM):
     """Assemble a raw functional, vector or matrix with the selected mapping.
 
     The default backend is deal.II serial algebra. Rank-one results remain
     NumPy arrays, and rank-zero functionals require no matrix allocation.
+    An optional communicator must match the mesh in membership and rank order.
+    Results are computed locally for each replicated triangulation.
 
     Serial 2D scalar forms can include ds and ds(id). Named rules resolve per
     integration entity. Explicit points must match the integration dimension.
@@ -442,6 +445,7 @@ def assemble(form, *, backend="dealii", mapping=None, quadrature=None,
     metadata supplies an order.
     """
     _check_dimensions("assemble", form, mapping)
+    _resolve_communicator(comm, owners=(_form_triangulation(form),))
     native = _native()
     native._require_algebra_backend(backend)
     mapping = _mapping_for_forms(
@@ -487,15 +491,17 @@ def _assemble_bound(bound, mapping, quadrature, *, snapshots=None):
 
 
 def assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping=None,
-                    quadrature=None, cache_dir=None, compiler="c++"):
+                    quadrature=None, cache_dir=None, compiler="c++", comm=_UNSPECIFIED_COMM):
     """Jointly assemble a sparse operator and lifted NumPy RHS on one geometry.
 
     With constraints, pass the complete closed set on the current DoF layout.
     It replaces automatic hanging and Dirichlet constraints, even if empty.
     The returned system owns a snapshot of the rows it uses to reconstruct fields.
+    An optional communicator must match the mesh in membership and rank order.
     """
     bcs = tuple(bcs)
     _check_dimensions("assemble_system", a, L, bcs, constraints, mapping)
+    _resolve_communicator(comm, owners=(_form_triangulation(a), _form_triangulation(L)))
     native = _native()
     native._require_algebra_backend(backend)
     if constraints is not None:

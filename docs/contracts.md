@@ -231,6 +231,34 @@ coefficient cell from that side's geometry, including the selected
 coarse cell or fine neighbor. The face/subface quadrature and ordering
 belong to the paired integration consumer.
 
+**MPI communicators.** Install mpi4py with the MPI library used to build
+deal.II. An MPI-aware constructor or assembly operation accepts a live
+`mpi4py.MPI.Comm` intracommunicator through the keyword `comm`.
+`Dimensions(dim, spacedim, comm=comm)` supplies the default to its
+communicator-aware operations. Explicit `comm=None` selects serial operation
+and an explicit communicator overrides the context. Assembly without an
+explicit or context communicator inherits its mesh's communicator. All
+participating owners must agree on membership and rank order. MPI
+`IDENT` and `CONGRUENT` comparisons are accepted, while `SIMILAR` and
+`UNEQUAL` comparisons fail before work begins.
+
+The triangulation retains the original Python communicator. It borrows
+the native communicator for operation-level checks, with ownership left
+to mpi4py or the application. Keep the communicator live and MPI active
+until the last operation completes. A plain import of `dealii` is safe before
+or after importing mpi4py. MPI must be active before passing a communicator.
+The runtime leaves MPI initialization and finalization to mpi4py or the
+application. Use the same MPI implementation and shared library for
+deal.II, mpi4py, the process launcher and any future PETSc or notebook
+worker. Linux and macOS builds verify library identity before interpreting
+an MPI handle.
+
+A plain `Triangulation` is serial and replicated on every rank, including
+when attached to an MPI communicator. Cell ownership and the results of
+serial assembly remain local to each rank. PETSc and distributed operations
+must use the retained communicator and its rank order when they perform
+collectives.
+
 ### Point-source loads
 
 `VectorTools.create_point_source_vector(W, x0)` returns the raw global
@@ -252,7 +280,6 @@ d.solve(system, z, solver="cg")
 
 The assembled matrix has the constrained couplings. The solver uses the
 prepared right-hand side and reconstructs the constrained field.
-
 
 **Quadrature.** For polynomial integrands on affine cells select a rule from the polynomial degree in each reference direction. For nonpolynomial forms, nonaffine mappings or inconclusive degree estimates, expose the chosen fallback and document its limits. Accept `quadrature=d.QGauss(n)` in assembly and solve calls, with n points per direction. For comparisons and differentiation tests use a common rule for the energy, residual, tangent and action. Include the rule in any cache of quadrature samples.
 

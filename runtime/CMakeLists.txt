@@ -63,6 +63,8 @@ target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
 target_sources(_native PRIVATE cpp/discretization/tagged_connectivity.cc
                                cpp/discretization/tagged_connectivity_bindings.cc)
 
+target_sources(_native PRIVATE cpp/mpi/communicator.cc)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(test_native_quadrature
