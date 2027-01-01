@@ -1,6 +1,7 @@
 #ifndef PY_DEALII_SERIAL_SYSTEM_H
 #define PY_DEALII_SERIAL_SYSTEM_H
 
+#include "linear/block_ssor.h"
 #include "linear/solver_data.h"
 
 #include <deal.II/base/config.h>
@@ -51,6 +52,7 @@ namespace py_dealii::linear
     double                 rtol = 1e-12;
     double                 atol = 1e-14;
     unsigned int           max_iterations = 1000;
+    std::shared_ptr<BlockSSORSetup> block_ssor = nullptr;
   };
 
   struct SerialSolveOptions
@@ -72,6 +74,7 @@ namespace py_dealii::linear
     std::optional<double> residual_tolerance;
     std::optional<double> initial_algebraic_residual_norm;
     std::optional<SolverData> additional_data;
+    std::optional<BlockSSORData> preconditioner_additional_data;
   };
 
   class LinearSolveError : public std::runtime_error
@@ -110,8 +113,11 @@ namespace py_dealii::linear
     inline void
     validate_gmres_options(const GMRESOptions &options)
     {
-      if (options.preconditioner != "identity" && options.preconditioner != "jacobi")
-        throw std::invalid_argument("GMRES preconditioner must be 'identity' or 'jacobi'");
+      if (options.preconditioner != "identity" && options.preconditioner != "jacobi" &&
+          options.preconditioner != "block_ssor")
+        throw std::invalid_argument("GMRES preconditioner must be 'identity', 'jacobi' or 'block_ssor'");
+      if ((options.preconditioner == "block_ssor") != bool(options.block_ssor))
+        throw std::invalid_argument("GMRES BlockSSOR requires its matching preconditioner setup");
       if (options.omega)
         {
           if (options.preconditioner != "jacobi")
@@ -219,7 +225,7 @@ namespace py_dealii::linear
       data = std::get<GMRESData>(*options.additional_data);
     else
       {
-        if (options.gmres && options.gmres->preconditioner == "jacobi")
+        if (options.gmres && options.gmres->preconditioner != "identity")
           data.use_default_residual = false;
         if (options.max_basis_size)
           data.max_basis_size = *options.max_basis_size;
@@ -303,6 +309,8 @@ namespace py_dealii::linear
         else
           {
             detail::validate_gmres_options(gmres_options);
+            if (gmres_options.block_ssor)
+              report.preconditioner_additional_data = gmres_options.block_ssor->settings();
             report.residual_tolerance = std::max(gmres_options.atol, gmres_options.rtol * rhs_norm);
             if (!std::isfinite(rhs_norm) || !std::isfinite(*report.residual_tolerance))
               {
@@ -370,7 +378,9 @@ namespace py_dealii::linear
           {
             using Solver = dealii::SolverGMRES<dealii::Vector<double>>;
             Solver solver(*control, std::get<GMRESData>(*report.additional_data));
-            if (gmres_options.preconditioner == "jacobi")
+            if (gmres_options.block_ssor)
+              solver.solve(matrix, candidate, rhs, gmres_options.block_ssor->prepare(matrix));
+            else if (gmres_options.preconditioner == "jacobi")
               {
                 const double omega = gmres_options.omega.value_or(1.0);
                 for (dealii::types::global_dof_index i = 0; i < matrix.m(); ++i)

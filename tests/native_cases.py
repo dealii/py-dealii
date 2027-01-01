@@ -58,6 +58,7 @@ CASES = {
     "linear": {
         "linear_serial_system": ("serial_system_test",),
         "linear_serial_system_no_umfpack": ("serial_system_no_umfpack_test",),
+        "linear_block_ssor": ("block_ssor_test",),
     },
     "reference": {
         "reference_step6_compact": ("step6_reference",),

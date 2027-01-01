@@ -1,9 +1,11 @@
 #ifndef PY_DEALII_SOLVER_DATA_BINDINGS_H
 #define PY_DEALII_SOLVER_DATA_BINDINGS_H
 
+#include "linear/block_ssor.h"
 #include "linear/solver_data.h"
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/vector.h>
 
 #include <new>
 
@@ -69,6 +71,41 @@ namespace py_dealii::linear
     nb::class_<UMFPACKData>(module, "_UMFPACKAdditionalData", "Empty native UMFPACK options.")
       .def(nb::init<>())
       .def("_copy", [](const UMFPACKData &data) { return data; });
+
+    nb::enum_<BlockSSORInversion>(module, "_BlockSSORInversion")
+      .value("gauss_jordan", BlockSSORInversion::gauss_jordan)
+      .value("householder", BlockSSORInversion::householder)
+      .value("svd", BlockSSORInversion::svd);
+
+    const auto checked_block_size = [](nb::handle value) {
+      if (!PyIndex_Check(value.ptr()) || PyBool_Check(value.ptr()))
+        throw nb::type_error("block_size must be an integer");
+      auto index = nb::steal<nb::object>(PyNumber_Index(value.ptr()));
+      if (!index.is_valid())
+        throw nb::python_error();
+      return nb::cast<dealii::types::global_dof_index>(index);
+    };
+    const BlockSSORData defaults(1);
+    nb::class_<BlockSSORData>(module, "_BlockSSORAdditionalData", "Native BlockSSOR options.")
+      .def("__init__", [checked_block_size](BlockSSORData *data, nb::handle size,
+                                           double relaxation, bool invert, bool same) {
+        new (data) BlockSSORData(checked_block_size(size), relaxation, invert, same);
+      }, "block_size"_a, "relaxation"_a = defaults.relaxation,
+           "invert_diagonal"_a = defaults.invert_diagonal, "same_diagonal"_a = defaults.same_diagonal)
+      .def_prop_rw("block_size", [](const BlockSSORData &data) { return data.block_size; },
+                   [checked_block_size](BlockSSORData &data, nb::handle value) {
+                     data.block_size = checked_block_size(value);
+                   })
+      .def_rw("relaxation", &BlockSSORData::relaxation)
+      .def_rw("invert_diagonal", &BlockSSORData::invert_diagonal)
+      .def_rw("same_diagonal", &BlockSSORData::same_diagonal)
+      .def_rw("inversion", &BlockSSORData::inversion)
+      .def_rw("threshold", &BlockSSORData::threshold)
+      .def("_copy", [](const BlockSSORData &data) { return data; });
+
+    nb::class_<BlockSSORSetup>(module, "_BlockSSORSetup")
+      .def("settings", [](const BlockSSORSetup &setup) { return setup.settings(); })
+      .def("apply", &BlockSSORSetup::apply);
   }
 } // namespace py_dealii::linear
 
