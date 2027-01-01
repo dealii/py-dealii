@@ -224,6 +224,14 @@ namespace py_dealii::assembly
       for (std::size_t i = 0; i < form.inputs.size(); ++i)
         if (form.inputs[i].source == Source::cell_diameter)
           input[i] = values.get_cell()->diameter();
+        else if (form.inputs[i].source == Source::cell_data)
+          {
+            const auto cell = values.get_cell();
+            const auto &samples = form.cell_values.at(form.inputs[i].index);
+            if (!cell->is_active() || samples.size() != cell->get_triangulation().n_active_cells())
+              throw std::invalid_argument("CellData coefficients require one scalar per active cell");
+            input[i] = samples.at(cell->active_cell_index());
+          }
 
       for (auto &field : fields)
         {
@@ -281,6 +289,7 @@ namespace py_dealii::assembly
                 break;
               case Source::constant:
               case Source::cell_diameter:
+              case Source::cell_data:
                 break;
             }
         }

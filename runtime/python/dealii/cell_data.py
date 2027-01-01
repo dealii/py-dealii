@@ -4,6 +4,9 @@ from math import prod
 from operator import index
 
 import numpy as np
+from ufl.core.expr import Expr
+
+from .cell_coefficient import _CellDataCoefficient
 
 from .model.objects import Triangulation, _native
 
@@ -32,6 +35,7 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
                 prod(self._value_shape),
             )
         self._triangulation = tria
+        self._revision = 0
 
     @classmethod
     def _from_native(cls, tria, handle):
@@ -40,6 +44,7 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
         result = cls.__new__(cls)
         result._handle = handle
         result._triangulation = tria
+        result._revision = 0
         result._value_shape = ()
         return result
 
@@ -90,6 +95,7 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
             self._handle.set_cell(position, np.ascontiguousarray(value, dtype=np.float64).reshape(-1))
         else:
             self._handle.set(position, float(value))
+        self._revision += 1
 
     def __array__(self, dtype=None, copy=None):
         """Return a writable snapshot. NumPy 2's copy=False requires a view."""
@@ -99,6 +105,25 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
         result = np.empty(shape, dtype=np.float64)
         self._handle.copy_to(result.reshape(-1))
         return result.astype(dtype, copy=False) if dtype is not None else result
+
+    def as_coefficient(self):
+        """Return the scalar UFL symbol that reads the current cell values."""
+        self._handle.validate_for(self.triangulation._handle)
+        coefficient = getattr(self, "_coefficient", None)
+        if coefficient is None:
+            coefficient = _CellDataCoefficient(self)
+            self._coefficient = coefficient
+        return coefficient
+
+    def __mul__(self, other):
+        if isinstance(other, Expr):
+            return self.as_coefficient() * other
+        return super().__mul__(other)
+
+    def __rmul__(self, other):
+        if isinstance(other, Expr):
+            return other * self.as_coefficient()
+        return super().__rmul__(other)
 
     def component(self, *indices):
         """Select leading value-axis indices and retain the cell association."""

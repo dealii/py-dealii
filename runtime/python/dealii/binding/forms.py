@@ -9,6 +9,7 @@ from dealii_ufl.ir import PointwiseForm
 from dealii_ufl.jit import compile_kernel
 from dealii_ufl.jit.kernel import Kernel
 
+from ..cell_coefficient import _CellDataCoefficient
 from ..dimensions import _check_dimensions
 from ..model import Constant, Function, FunctionSpace, Triangulation
 from ..model.objects import _Domain
@@ -34,7 +35,8 @@ class PreparedForm:
     point's buffer from constant_inputs, then overwrite the coefficient and
     coordinate and normal slots. Normal slots use the requested physical
     component of the outward unit normal. Neither the data nor the point
-    function applies JxW.
+    function applies JxW. Cell values are snapshots keyed by the UFL
+    constant number, in native active-cell order.
     """
 
     kernel: Kernel
@@ -45,6 +47,7 @@ class PreparedForm:
     coefficients: tuple[CoefficientSnapshot, ...]
     constant_inputs: np.ndarray
     triangulation_generation: int
+    cell_values: tuple[tuple[int, np.ndarray], ...] = ()
 
     def validate_layout(self):
         """Check triangulation and DoF generations before native dispatch."""
@@ -106,9 +109,16 @@ class BoundForm:
                 if slot.source == "constant":
                     constant_inputs[index] = constant_values[slot.number][slot.slot.component]
             constant_inputs.setflags(write=False)
+            cell_values = tuple(
+                (slot.number, constant_values[slot.number])
+                for slot in pointwise.inputs if slot.source == "cell_data"
+            )
+            for _, values in cell_values:
+                values.setflags(write=False)
             group = PreparedForm(
                 kernel, self.triangulation, self.test_space, self.trial_space,
                 pointwise, coefficients, constant_inputs, self.triangulation_generation,
+                cell_values=cell_values,
             )
             group.validate_layout()
             prepared.append(group)
@@ -148,8 +158,8 @@ def bind_form(form, *, cache_dir, compiler="c++"):
             raise ValueError("Form coefficients must be dealii.model.Function objects")
         _check_space(field.function_space, triangulation, domain)
     for constant in lowered.constants:
-        if not isinstance(constant, Constant):
-            raise ValueError("Form constants must be dealii.model.Constant objects")
+        if not isinstance(constant, (Constant, _CellDataCoefficient)):
+            raise ValueError("Form constants must be dealii Constant or CellData coefficient objects")
         if constant.ufl_domains()[0] is not domain:
             raise ValueError("A form constant belongs to a different triangulation")
     kernels = tuple(
