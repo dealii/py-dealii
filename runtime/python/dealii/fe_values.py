@@ -21,7 +21,8 @@ def FEValues(space_or_mapping, element_or_rule=None, quadrature=None, *, mapping
     Call reinit(cell) to resolve the rule on the cell before reading data.
     Array results are independent read-only snapshots, with quadrature first
     and derivatives in physical coordinates. Vector shapes place the
-    component axis after the local DoF.
+    component axis after the local DoF. Multigrid level cells support
+    geometry and basis evaluation, including on refined parents.
     Use evaluate(expression) to sample a real scalar UFL coordinate expression
     in quadrature order. Coordinate inputs require update_quadrature_points.
     """

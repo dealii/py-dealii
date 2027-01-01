@@ -184,6 +184,15 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_fe_values_check.py"
             "$<TARGET_FILE:test_reference_fe_values>"
   )
+  add_executable(test_reference_mg_levels ../tests/discretization/reference_mg_levels.cc)
+  target_link_libraries(test_reference_mg_levels PRIVATE dealii::dealii)
+  add_test(
+    NAME native_mg_levels
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_mg_levels_check.py"
+            "$<TARGET_FILE:test_reference_mg_levels>"
+  )
   add_executable(test_reference_face_values ../tests/discretization/reference_face_values.cc)
   target_link_libraries(test_reference_face_values PRIVATE dealii::dealii)
   add_test(

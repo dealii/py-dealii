@@ -121,6 +121,10 @@ class Triangulation:
     def n_active_cells(self):
         return self._handle.n_active_cells()
 
+    def n_levels(self):
+        """Return the number of refinement levels in the mesh."""
+        return self._handle.n_levels()
+
     def boundary_ids(self):
         return self._handle.boundary_ids()
 
@@ -301,16 +305,35 @@ class DoFHandler:
         )
         self._handle.distribute_dofs(element)
 
-    def n_dofs(self):
-        return self._handle.n_dofs()
+    def distribute_mg_dofs(self):
+        """Distribute an independent Q1 DoF numbering on each mesh level."""
+        return _native_operation(self._handle, "distribute_mg_dofs")()
+
+    def n_dofs(self, level=None):
+        """Return the active layout size or the DoF count on a mesh level."""
+        if level is None:
+            return self._handle.n_dofs()
+        self._validate_mg_level(level)
+        return self._handle.n_dofs(int(level))
+
+    def _validate_mg_level(self, level):
+        if isinstance(level, bool) or not isinstance(level, Integral):
+            raise TypeError("Expected an integer multigrid level")
+        _native_operation(self._handle, "_mg_generation")()
+        if not 0 <= level < self.triangulation.n_levels():
+            raise IndexError("Multigrid level is out of range")
 
     def active_cells(self):
         """Return a restartable traversal of active cells in the current layout."""
         return _native_operation(self._handle, "active_cells")()
 
-    def cells(self):
-        """Return a restartable traversal of cells, including inactive parents."""
-        return _native_operation(self._handle, "cells")()
+    def cells(self, level=None):
+        """Traverse all cells, or traverse one level using its local numbering."""
+        cells = _native_operation(self._handle, "cells")
+        if level is None:
+            return cells()
+        self._validate_mg_level(level)
+        return cells(int(level))
 
     def plot(self, ax=None):
         """Label the current global DoFs on the mesh and return its Matplotlib axes."""
@@ -417,12 +440,44 @@ class FunctionSpace(ufl.FunctionSpace):
         self.validate_layout()
         return self.dof_handler.active_cells()
 
+    def levels(self):
+        """Return restartable views of each numbered multigrid level."""
+        self.validate_layout()
+        generation = _native_operation(self.dof_handler._handle, "_mg_generation")()
+        return tuple(_FunctionSpaceLevel(self, level, generation)
+                     for level in range(self.triangulation.n_levels()))
+
     def validate_layout(self):
         """Reject reads and writes after mesh changes or DoF layout changes."""
         if self.triangulation.generation != self._triangulation_generation:
             raise ValueError("The function space is stale after a triangulation change")
         if self.dof_handler.layout_generation != self._layout_generation:
             raise ValueError("The function space is stale after DoF redistribution or renumbering")
+
+
+class _FunctionSpaceLevel:
+    def __init__(self, space, level, generation):
+        self._space = space
+        self._level = level
+        self._generation = generation
+
+    def _validated_handler(self):
+        self._space.validate_layout()
+        handler = self._space.dof_handler
+        if handler._handle._mg_generation() != self._generation:
+            raise ValueError("The function space level is stale after multigrid redistribution")
+        return handler
+
+    @property
+    def level(self):
+        self._validated_handler()
+        return self._level
+
+    def n_dofs(self):
+        return self._validated_handler().n_dofs(self._level)
+
+    def cells(self):
+        return self._validated_handler().cells(self._level)
 
 
 def VectorFunctionSpace(triangulation, family, degree, *, components=None):

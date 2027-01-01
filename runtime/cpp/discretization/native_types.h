@@ -183,6 +183,15 @@ namespace py_dealii
     void
     distribute_dofs(std::shared_ptr<Element> element);
 
+    void
+    distribute_mg_dofs();
+
+    unsigned int
+    checked_mg_level(std::int64_t level) const;
+
+    std::uint64_t
+    mg_generation() const;
+
     std::vector<dealii::types::global_dof_index>
     cuthill_mckee();
 
@@ -204,6 +213,8 @@ namespace py_dealii
     std::shared_ptr<Element> element;
     Native handler;
     std::uint64_t layout_revision = 0;
+    std::uint64_t mg_revision = 0;
+    bool mg_distributed = false;
     std::optional<std::uint64_t> distributed_mesh_generation;
   };
 

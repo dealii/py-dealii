@@ -90,6 +90,7 @@ CASES = {
         "native_discretization": ("_native",),
         "native_fe_nothing": ("_native", "test_reference_fe_nothing"),
         "native_fe_values": ("_native", "test_reference_fe_values"),
+        "native_mg_levels": ("_native", "test_reference_mg_levels"),
         "native_face_values": ("_native", "test_reference_face_values"),
         "native_mapping_q": ("_native", "test_reference_mapping_q"),
         "native_mapping_q_cache": ("test_native_mapping_q_cache",),
