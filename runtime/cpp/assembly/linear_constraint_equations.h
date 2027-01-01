@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -19,11 +20,14 @@ namespace py_dealii::assembly
   using ConstraintIndex = dealii::types::global_dof_index;
   using ConstraintEntries = std::vector<std::pair<ConstraintIndex, double>>;
 
+  struct PendingConstraintForm;
+
   struct PendingLinearEquation
   {
     ConstraintEntries coefficients;
     double target;
     std::optional<ConstraintIndex> pivot;
+    std::shared_ptr<const PendingConstraintForm> form;
   };
 
   namespace detail

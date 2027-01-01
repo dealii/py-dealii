@@ -1408,6 +1408,32 @@ coefficients and targets. The final rows participate in normal distribution,
 condensation and sparsity expansion. A globally supported equation can
 couple distant DoFs and make the reduced matrix substantially denser.
 
+A real UFL form with one test argument also supplies the weights. Its test
+space must use the constraint object's current DoF handler. Use `dx` for a
+volume integral or `ds(id)` for an integral over a marked exterior boundary.
+The target is the integral value. Coefficients and constants are sampled as
+one committed snapshot during `close()`. Later field edits leave the closed
+rows unchanged. Use `mapping=` and `quadrature=` to select the raw integration
+geometry and rule for each equation.
+
+```python
+v = ufl.TestFunction(V)
+constraints = d.AffineConstraints(V.dof_handler)
+constraints.add_constraint(v * ufl.dx, value=0.0)
+constraints.add_constraint(v * ufl.ds(1), value=1.0, pivot=i,
+                           mapping=mapping, quadrature=d.QGauss(3))
+constraints.close()
+
+solution = d.Function(V)
+d.solve(a == L, solution, constraints=constraints, mapping=mapping)
+```
+
+This example assumes boundary ID 1 is marked and `i` is an eligible pivot.
+Mix form-based equations with dense and sparse equations on the same open
+object. Closure resolves all equations together with the existing affine
+rows. A boundary integral weights each degree of freedom by its basis
+integral. An unweighted boundary sum instead uses explicit algebraic weights.
+
 Before assembly, you can combine constraints on the same planar DoF
 layout. The source remains available for reuse. An open receiver stays
 open for further population, and a closed receiver stays closed.

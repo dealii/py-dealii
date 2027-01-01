@@ -62,12 +62,13 @@ namespace py_dealii::assembly
       throw std::invalid_argument("merging the affine constraints would introduce a cycle");
   }
 
-  template <typename State>
+  template <typename State, typename ResolveEquations>
   void
   merge_constraints(State &receiver,
                     const State &source,
                     const MergeConflictBehavior conflict_behavior,
-                    const bool allow_different_local_lines)
+                    const bool allow_different_local_lines,
+                    const ResolveEquations &resolve_equations)
   {
     receiver.require_mutable();
     receiver.validate_current_layout();
@@ -101,6 +102,8 @@ namespace py_dealii::assembly
     CustomConstraintRows open_rows;
     if (receiver.closed)
       {
+        resolve_equations(pending);
+        receiver.validate_current_layout();
         close_with_linear_equations(rows, pending);
         validate_merged_weights(rows);
         pending.clear();

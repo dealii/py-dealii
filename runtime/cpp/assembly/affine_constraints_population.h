@@ -138,7 +138,8 @@ namespace py_dealii::assembly
 
   template <typename Layout, int dim, int spacedim>
   void
-  close_constraints(LayoutConstraints<Layout, dim, spacedim> &state)
+  close_constraints(LayoutConstraints<Layout, dim, spacedim> &state,
+                    const std::vector<PendingLinearEquation> &equations)
   {
     state.validate_current_layout();
     if (state.closed)
@@ -150,7 +151,7 @@ namespace py_dealii::assembly
     add_prescribed_boundary_values(closed, state.prescribed);
     for (const auto &[index, row] : state.custom_rows)
       closed.add_constraint(index, dealii::make_array_view(row.entries), row.inhomogeneity);
-    close_with_linear_equations(closed, state.pending_equations);
+    close_with_linear_equations(closed, equations);
     if (!state.custom_rows.empty() || !state.pending_equations.empty())
       for (const auto &row : closed.get_lines())
         {
@@ -161,10 +162,10 @@ namespace py_dealii::assembly
               throw std::overflow_error("closing constraints produced a non-finite weight");
         }
     state.constraints = std::move(closed);
+    state.closed = true;
     state.prescribed.clear();
     state.custom_rows.clear();
     state.pending_equations.clear();
-    state.closed = true;
   }
 } // namespace py_dealii::assembly
 

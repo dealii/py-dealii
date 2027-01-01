@@ -152,6 +152,15 @@ coordinate axis. Previously returned arrays are independent snapshots.
 Reinitialize after a pure geometry change and construct a new evaluator
 if the DoF layout changes.
 
+### Deferred UFL constraint equations
+
+A planar affine-constraint object can retain rank-one UFL forms as queued
+linear equations on its exact DoF layout. At closure it captures all form
+operands once, uses raw assembly to form the global coefficient vectors and
+resolves them alongside queued algebraic rows. A failed sampling or
+elimination leaves the original open object usable. Once closed, the
+result contains ordinary affine rows and no live UFL operands.
+
 ## 2. UFL to a pointwise representation
 
 1. Read the actual UFL domain, arguments, coefficients, constants and integral metadata. Check rank 0, 1 or 2, test argument 0 and trial argument 1 where present. Reject unsupported integrals, mixed domains, complex data and unsupported elements with a diagnostic identifying the offending form or terminal.
