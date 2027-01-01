@@ -1,6 +1,7 @@
 #include "discretization/dof_cell_bindings.h"
 #include "discretization/dof_support_points.h"
 #include "discretization/cell_data_bindings.h"
+#include "discretization/fe_interface_values_bindings.h"
 #include "discretization/fe_values_bindings.h"
 #include "discretization/grid_in.h"
 #include "discretization/grid_out.h"
@@ -36,6 +37,7 @@ namespace py_dealii
     register_derivative_approximation(module);
     register_kelly_estimator(module);
     register_fe_values<2>(module);
+    register_fe_interface_values<2>(module, handler);
     register_dof_support_points(module);
     register_grid_msh(module);
     register_assembly_2_2(module);

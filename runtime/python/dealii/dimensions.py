@@ -18,7 +18,7 @@ _NATIVE_EXPORTS = {
     "AffineConstraints", "MergeConflictBehavior",
     "SphericalManifold",
     "Mapping", "MappingQ", "MappingQCache", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
-    "TriangulationCell", "TriangulationFace", "DoFCell", "DoFLevelCell",
+    "TriangulationCell", "TriangulationFace", "DoFCell", "DoFLevelCell", "InteriorFace",
     "DynamicSparsityPattern", "SparsityPattern",
     "SparseMatrix",
     "FE_DGQ", "FE_SimplexDGP", "FE_Nothing",
@@ -198,7 +198,7 @@ def _lookup_operation(pair, name):
         return getattr(_native_backend(pair), name, None)
     if name in _LINEAR_OPERATIONS and _native_backend(pair) is not None:
         return _in_dimensions(_python_operation(name), pair)
-    if name in {"FEValues", "SystemAssembler"} and hasattr(_native_backend(pair), f"_{name}"):
+    if name in {"FEValues", "FEInterfaceValues", "SystemAssembler"} and hasattr(_native_backend(pair), f"_{name}"):
         return _in_dimensions(_python_operation(name), pair)
     if name == "QuadratureData" and hasattr(_native_backend(pair), "_quadrature_data_layout"):
         return _in_dimensions(_python_operation(name), pair)

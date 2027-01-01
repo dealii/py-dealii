@@ -1,5 +1,6 @@
 #include "discretization/dof_cell_bindings.h"
 #include "discretization/dof_support_points.templates.h"
+#include "discretization/fe_interface_values_bindings.h"
 #include "discretization/fe_values_bindings.h"
 #include "discretization/native_bindings.templates.h"
 #include "discretization/triangulation_cell_bindings.h"
@@ -26,6 +27,7 @@ namespace py_dealii
     register_triangulation_cells(module, triangulation);
     register_dof_cells(module, handler);
     register_fe_values<3>(module);
+    register_fe_interface_values<3>(module, handler);
     register_dof_support_points<3, 3>(module);
     register_assembly_3_3(module);
   }

@@ -10,6 +10,7 @@ from .derivative_approximation import DerivativeApproximation
 from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
+from .fe_interface_values import FEInterfaceValues
 from .fe_tools import FETools, interpolate
 from .fe_point_evaluation import FEPointEvaluation
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
@@ -51,6 +52,7 @@ __all__ = [
     "DoFRenumbering",
     "DoFTools",
     "FEFaceValues",
+    "FEInterfaceValues",
     "FEPointEvaluation",
     "FESubfaceValues",
     "FETools",
