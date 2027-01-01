@@ -168,7 +168,7 @@ namespace py_dealii::detail
                          true));
       }
 
-      enum class Source { constant, coordinate, normal, cell_diameter, value, gradient };
+      enum class Source { constant, coordinate, normal, cell_diameter, value, gradient, hessian };
 
       struct Input
       {
@@ -176,6 +176,7 @@ namespace py_dealii::detail
         unsigned int index;
         unsigned int component;
         unsigned int axis = 0;
+        unsigned int second_axis = 0;
       };
 
       CellFormLayout                   layout;
@@ -232,6 +233,9 @@ namespace py_dealii::detail
                 case Source::gradient:
                   flags |= dealii::update_gradients;
                   break;
+                case Source::hessian:
+                  flags |= dealii::update_hessians;
+                  break;
                 case Source::constant:
                 case Source::cell_diameter:
                   break;
@@ -259,6 +263,15 @@ namespace py_dealii::detail
             for (unsigned int axis = 0; axis < spacedim; ++axis)
               if (source == derivatives[axis])
                 return {Source::gradient, index, component, axis};
+            if (source.size() == 3 && source[0] == 'd' && layout.rank == 0 && component == 0)
+              {
+                constexpr std::string_view axes{"xyz"};
+                const auto axis = axes.find(source[1]);
+                const auto second_axis = axes.find(source[2]);
+                if (axis < spacedim && second_axis < spacedim)
+                  return {Source::hessian, index, component, static_cast<unsigned int>(axis),
+                          static_cast<unsigned int>(second_axis)};
+              }
           }
         throw std::invalid_argument("invalid pointwise input source or index");
       }
@@ -403,15 +416,19 @@ namespace py_dealii::detail
     {
       const auto &dofs = layout->native();
       const auto &mesh = *layout->triangulation();
-      validate_field_mapping(*layout, mapping);
+      const bool needs_hessians = form.flags & dealii::update_hessians;
+      if (needs_hessians)
+        mesh.validate_mapping(mapping);
+      else
+        validate_field_mapping(*layout, mapping);
       const auto quadrature = resolve_cell_rule(mesh.native_reference_cell(), rule);
       const auto rank = form.layout.rank;
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
         throw std::invalid_argument("scalar assembly requires a scalar finite element");
       assembly::detail::validate_components(form.layout, dofs.get_fe().n_components());
+      CellKernel evaluate(form, dofs, needs_hessians && mesh.has_affine_cells());
       dealii::FEValues<dim, spacedim> values(mapping, dofs.get_fe(), quadrature,
                                              CellKernel::cell_update_flags(form));
-      CellKernel evaluate(form, dofs);
       return assemble_raw(layout, rank, [&](const auto &cell) -> const CellTensor & {
         values.reinit(cell);
         return evaluate.assemble(values);
@@ -463,8 +480,14 @@ namespace py_dealii::detail
       if (rank > 2)
         throw std::invalid_argument("assembly supports only ranks 0, 1 and 2");
       const auto &dofs = layout->native();
-      validate_field_mapping(*layout, mapping);
-      GroupedIntegrals evaluate(dofs, mapping, {rank}, std::move(volume), std::move(exterior));
+      const auto &mesh = *layout->triangulation();
+      const bool needs_hessians = GroupedIntegrals::needs_hessian_samples(volume);
+      if (needs_hessians)
+        mesh.validate_mapping(mapping);
+      else
+        validate_field_mapping(*layout, mapping);
+      GroupedIntegrals evaluate(dofs, mapping, {rank}, std::move(volume), std::move(exterior),
+                                needs_hessians && mesh.has_affine_cells());
       return assemble_raw(layout, rank, [&](const auto &cell) -> const CellTensor & {
         return evaluate.assemble(cell)[0];
       });

@@ -308,6 +308,10 @@ def _native_kernel(prepared, *, component_aware=False):
             source, operand = inp.source, inp.slot.component[0]
         elif inp.source == "cell_diameter":
             source, operand = inp.source, 0
+        elif inp.slot.quantity == "hessian":
+            axes = "xyz"
+            source = f"d{axes[inp.slot.axis]}{axes[inp.slot.second_axis]}"
+            operand = inp.number
         else:
             source = ("value", "dx", "dy", "dz")[basis_slot(inp.slot)]
             operand = inp.number

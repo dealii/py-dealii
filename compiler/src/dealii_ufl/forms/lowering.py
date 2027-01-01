@@ -143,12 +143,14 @@ _COMPARISONS = {
 
 class _Factorization:
     def __init__(self, arguments, coefficients, constants, geometric_dimension, *,
-                 exterior_facet=False, interior_facet=False, cell_integral=False):
+                 exterior_facet=False, interior_facet=False, cell_integral=False,
+                 cell_hessians=False):
         self.geometric_dimension = geometric_dimension
         self.arguments = arguments
         self.exterior_facet = exterior_facet
         self.interior_facet = interior_facet
         self.cell_integral = cell_integral
+        self.cell_hessians = cell_hessians
         self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
         self.constant_numbers = {value: i for i, value in enumerate(constants)}
         self.inputs = {}
@@ -168,16 +170,33 @@ class _Factorization:
         return node.side()
 
     def _terminal(self, terminal, component, side):
-        axis = None
+        axes = []
         while isinstance(terminal, (classes.Restricted, classes.Grad)):
             if isinstance(terminal, classes.Restricted):
                 side = self._restriction_side(terminal, side)
             else:
-                if not component or axis is not None:
-                    raise FormLoweringError("Expected a first physical gradient component")
+                if not component or len(axes) == 2:
+                    raise FormLoweringError("Expected a physical derivative component of order at most two")
                 component, axis = component[:-1], component[-1]
+                axes.append(axis)
             (terminal,) = terminal.ufl_operands
 
+        if len(axes) == 2:
+            if (
+                not self.cell_hessians or side is not None
+                or not isinstance(terminal, classes.Coefficient)
+                or terminal.ufl_shape
+                or terminal.ufl_function_space().ufl_element().sobolev_space != ufl.H1
+            ):
+                raise FormLoweringError(
+                    "Physical Hessians require scalar H1 coefficients in a rank-zero "
+                    "cell form on a planar quadrilateral"
+                )
+            outer_axis, inner_axis = axes
+            slot = Slot("hessian", axis=inner_axis, second_axis=outer_axis)
+            return self._input("coefficient", self.coefficient_numbers[terminal], slot)
+
+        axis = axes[0] if axes else None
         if isinstance(terminal, (classes.Constant, classes.SpatialCoordinate)):
             # Both traces have the same physical point and global constants.
             side = None
@@ -481,11 +500,16 @@ def _check_integral(integral, domain, arguments):
 
 def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients, constants):
     kind, selector, degree = key
+    cell_hessians = (
+        kind == "cell" and not arguments and reference_cell == "quadrilateral"
+        and domain.topological_dimension == domain.geometric_dimension == 2
+    )
     factorization = _Factorization(
         arguments, coefficients, constants, domain.geometric_dimension,
         exterior_facet=kind == "exterior_facet",
         interior_facet=kind == "interior_facet",
         cell_integral=kind == "cell",
+        cell_hessians=cell_hessians,
     )
     polynomial = {}
     estimated_degrees = []

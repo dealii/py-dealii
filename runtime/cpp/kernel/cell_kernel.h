@@ -6,6 +6,7 @@
 #include "assembly/cell_assembly.h"
 
 #include <deal.II/base/quadrature.h>
+#include <deal.II/fe/fe_q.h>
 #include <deal.II/grid/reference_cell.h>
 
 #include <algorithm>
@@ -20,18 +21,26 @@ namespace py_dealii::assembly
   {
   public:
     KernelEvaluation(const KernelForm &form,
-                     const dealii::DoFHandler<dim, spacedim> &dofs)
-      : KernelEvaluation(form, &dofs)
+                     const dealii::DoFHandler<dim, spacedim> &dofs,
+                     const bool affine_cell = false)
+      : KernelEvaluation(form, &dofs, affine_cell)
     {}
 
     KernelEvaluation(const KernelForm &form,
-                     const dealii::DoFHandler<dim, spacedim> *dofs)
+                     const dealii::DoFHandler<dim, spacedim> *dofs,
+                     const bool affine_cell = false)
       : form(form)
       , input(form.inputs.size())
       , fields(form.coefficients.size())
     {
       if (!dofs && (form.layout.rank != 0 || !fields.empty()))
         throw std::invalid_argument("geometry-only assembly requires a rank-zero form without fields");
+      if (form.flags & dealii::update_hessians)
+        if (!dofs || !affine_cell || dim != 2 || spacedim != 2 ||
+            !dynamic_cast<const dealii::FE_Q<dim, spacedim> *>(&dofs->get_fe()))
+          throw std::invalid_argument(
+            "Physical coefficient Hessians require scalar FE_Q on planar affine quadrilateral cells");
+
       const auto n_components = dofs ? dofs->get_fe().n_components() : 0;
       for (std::size_t i = 0; i < fields.size(); ++i)
         {
@@ -45,18 +54,21 @@ namespace py_dealii::assembly
 
       for (std::size_t i = 0; i < form.inputs.size(); ++i)
         {
-          const auto &[source, index, component, axis] = form.inputs[i];
+          const auto &[source, index, component, axis, second_axis] = form.inputs[i];
           if (source == Source::constant)
             input[i] = form.constants[index];
-          else if (source == Source::value || source == Source::gradient)
+          else if (source == Source::value || source == Source::gradient ||
+                   source == Source::hessian)
             {
               if (component >= n_components)
                 throw std::invalid_argument("coefficient component exceeds element value shape");
               auto &samples = fields[index].component[component];
               if (source == Source::value)
                 samples.values.emplace();
-              else
+              else if (source == Source::gradient)
                 samples.gradients.emplace();
+              else
+                samples.hessians.emplace();
             }
         }
     }
@@ -109,7 +121,7 @@ namespace py_dealii::assembly
              ++component)
           {
             auto &samples = field.component[component];
-            if (!samples.values && !samples.gradients)
+            if (!samples.values && !samples.gradients && !samples.hessians)
               continue;
             const auto &view = values[dealii::FEValuesExtractors::Scalar(component)];
             if (samples.values)
@@ -122,6 +134,11 @@ namespace py_dealii::assembly
                 samples.gradients->resize(values.n_quadrature_points);
                 view.get_function_gradients(field.values, *samples.gradients);
               }
+            if (samples.hessians)
+              {
+                samples.hessians->resize(values.n_quadrature_points);
+                view.get_function_hessians(field.values, *samples.hessians);
+              }
           }
     }
 
@@ -131,7 +148,7 @@ namespace py_dealii::assembly
     {
       for (std::size_t i = 0; i < form.inputs.size(); ++i)
         {
-          const auto &[source, index, component, axis] = form.inputs[i];
+          const auto &[source, index, component, axis, second_axis] = form.inputs[i];
           switch (source)
             {
               case Source::coordinate:
@@ -145,6 +162,9 @@ namespace py_dealii::assembly
                 break;
               case Source::gradient:
                 input[i] = (*fields[index].component[component].gradients)[q][axis];
+                break;
+              case Source::hessian:
+                input[i] = (*fields[index].component[component].hessians)[q][axis][second_axis];
                 break;
               case Source::constant:
               case Source::cell_diameter:
@@ -160,6 +180,7 @@ namespace py_dealii::assembly
     {
       std::optional<std::vector<double>> values;
       std::optional<std::vector<dealii::Tensor<1, spacedim>>> gradients;
+      std::optional<std::vector<dealii::Tensor<2, spacedim>>> hessians;
     };
 
     struct Field

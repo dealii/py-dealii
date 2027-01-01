@@ -30,13 +30,23 @@ namespace py_dealii::assembly
                              std::shared_ptr<const KernelForm>>;
     using Description = std::pair<QuadratureRule, std::vector<Group>>;
 
+    static bool
+    needs_hessian_samples(const Description &description)
+    {
+      return std::any_of(description.second.begin(), description.second.end(),
+                         [](const Group &group) {
+                           const auto &kernel = std::get<2>(group);
+                           return kernel && (kernel->flags & dealii::update_hessians);
+                         });
+    }
+
     IntegralBatch(const Dofs &dofs, const Mapping &mapping, const Element &element,
-                  Description description)
-      : IntegralBatch(&dofs, mapping, element, std::move(description))
+                  Description description, const bool affine_cell = false)
+      : IntegralBatch(&dofs, mapping, element, std::move(description), affine_cell)
     {}
 
     IntegralBatch(const Dofs *dofs, const Mapping &mapping, const Element &element,
-                  Description description)
+                  Description description, const bool affine_cell = false)
       : mapping(mapping)
       , element(element)
       , rule(std::move(description.first))
@@ -52,7 +62,7 @@ namespace py_dealii::assembly
                 throw std::invalid_argument("Boundary IDs require exterior faces");
               flags |= Evaluation::cell_update_flags(*kernel);
             }
-          entries.emplace_back(index, marker, std::move(kernel), dofs);
+          entries.emplace_back(index, marker, std::move(kernel), dofs, !exterior && affine_cell);
         }
     }
 
@@ -102,11 +112,12 @@ namespace py_dealii::assembly
     struct Entry
     {
       Entry(const std::size_t index, const std::optional<dealii::types::boundary_id> marker,
-            std::shared_ptr<const KernelForm> kernel, const Dofs *dofs)
+            std::shared_ptr<const KernelForm> kernel, const Dofs *dofs,
+            const bool affine_cell)
         : index(index)
         , marker(marker)
         , kernel(std::move(kernel))
-        , evaluate(*this->kernel, dofs)
+        , evaluate(*this->kernel, dofs, affine_cell)
       {}
 
       bool matches(const dealii::types::boundary_id boundary) const

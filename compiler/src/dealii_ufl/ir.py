@@ -15,12 +15,17 @@ def _is_supported_expression_shape(shape):
 
 @dataclass(frozen=True)
 class Slot:
-    """One value or physical derivative component, optionally tied to a face side."""
+    """One value or physical derivative component, optionally tied to a face side.
+
+    A Hessian slot uses axis for the inner derivative and second_axis for
+    the outer derivative, in physical coordinates.
+    """
 
     quantity: str
     component: tuple[int, ...] = ()
     axis: int | None = None
     side: Literal["+", "-"] | None = None
+    second_axis: int | None = None
 
 
 @dataclass(frozen=True)

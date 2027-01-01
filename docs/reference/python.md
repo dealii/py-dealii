@@ -1940,6 +1940,22 @@ builder validates the dimension pair, handler and layout and applies the
 prepared constraints during native scatter. `finalize()` returns an
 `AssembledSystem` for `s.solve`.
 
+Rank-zero volume groups can read physical Hessian components of continuous
+scalar `FE_Q` coefficients on affine planar quadrilaterals with a degree-one
+mapping. `ufl.div(ufl.grad(u_high))` traces those components to obtain the
+cell Laplacian. Use `u_high.dx(i).dx(j)` for a single component.
+
+```python
+volume = (1 + ufl.div(ufl.grad(u_high))) * w * ufl.dx
+total = d.assemble(volume, quadrature=rule)
+local = d.LocalAssembler(volume, quadrature=rule)
+cells = [local.cell(cell) for cell in u_high.function_space.active_cells()]
+```
+
+The global and local paths sample the same physical Hessians at cell
+quadrature points. Supplying the same rule gives the same cell contributions
+in both paths.
+
 `QGauss(n)` requests a Gauss-type reference-cell rule. Quadrilaterals
 use `n` points per axis and triangles use the native simplex rule of order
 `n`. The automatic rule uses a polynomial degree bound on affine cells.
