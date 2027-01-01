@@ -6,10 +6,60 @@
 #include <deal.II/fe/fe_q.h>
 
 #include <cmath>
+#include <unordered_set>
 #include <utility>
 
 namespace py_dealii::assembly
 {
+  // Adding a row creates a cycle if one of its masters depends on the row
+  // index. Follow only the nonzero edges reachable from the new row.
+  inline void
+  check_constraint_cycle(
+    const ConstraintIndex index,
+    const ConstraintEntries &entries,
+    const CustomConstraintRows &custom,
+    const dealii::AffineConstraints<double> &hanging)
+  {
+    std::vector<ConstraintIndex> pending;
+    const auto enqueue = [&pending](const ConstraintEntries &row) {
+      for (const auto &[master, weight] : row)
+        if (weight != 0.0)
+          pending.push_back(master);
+    };
+
+    enqueue(entries);
+    std::unordered_set<ConstraintIndex> visited;
+    while (!pending.empty())
+      {
+        const auto master = pending.back();
+        pending.pop_back();
+        if (master == index)
+          throw std::invalid_argument("the affine constraint would introduce a cycle");
+        if (!visited.insert(master).second)
+          continue;
+        if (const auto row = custom.find(master); row != custom.end())
+          enqueue(row->second.entries);
+        else if (const auto *row = hanging.get_constraint_entries(master))
+          enqueue(*row);
+      }
+  }
+
+  template <typename Layout, int dim, int spacedim>
+  void
+  add_custom_constraint(LayoutConstraints<Layout, dim, spacedim> &state,
+                        const ConstraintIndex index,
+                        CustomConstraintRow row)
+  {
+    state.validate_current_layout();
+    if (state.closed)
+      throw std::invalid_argument("cannot populate closed constraints");
+    if (state.custom_rows.count(index) || state.prescribed.count(index) ||
+        state.constraints.is_constrained(index))
+      throw std::invalid_argument("a constraint row already exists for the DoF");
+    check_constraint_cycle(index, row.entries, state.custom_rows, state.constraints);
+    state.custom_rows.emplace(index, std::move(row));
+  }
+
   template <typename Layout, int dim, int spacedim>
   const auto &
   check_constraint_population(const LayoutConstraints<Layout, dim, spacedim> &state,
@@ -38,6 +88,12 @@ namespace py_dealii::assembly
     const auto &dofs = check_constraint_population(state, *layout);
     dealii::AffineConstraints<double> hanging;
     dealii::DoFTools::make_hanging_node_constraints(dofs, hanging);
+    for (const auto &[index, row] : state.custom_rows)
+      {
+        if (hanging.is_constrained(index))
+          throw std::invalid_argument("a custom row conflicts with a hanging constraint");
+        check_constraint_cycle(index, row.entries, state.custom_rows, hanging);
+      }
     state.constraints = std::move(hanging);
     state.size = dofs.n_dofs();
     state.generation = layout->layout_generation();
@@ -58,6 +114,8 @@ namespace py_dealii::assembly
       {
         if (index >= dofs.n_dofs())
           throw std::out_of_range("the boundary DoF index is out of range");
+        if (state.custom_rows.count(index))
+          throw std::invalid_argument("a custom row conflicts with a Dirichlet constraint");
         if (!std::isfinite(value))
           throw std::invalid_argument("a Dirichlet value must be finite");
       }
@@ -81,9 +139,21 @@ namespace py_dealii::assembly
     dealii::AffineConstraints<double> closed;
     closed.copy_from(state.constraints);
     add_prescribed_boundary_values(closed, state.prescribed);
+    for (const auto &[index, row] : state.custom_rows)
+      closed.add_constraint(index, dealii::make_array_view(row.entries), row.inhomogeneity);
     closed.close();
+    if (!state.custom_rows.empty())
+      for (const auto &row : closed.get_lines())
+        {
+          if (!std::isfinite(row.inhomogeneity))
+            throw std::overflow_error("closing constraints produced a non-finite inhomogeneity");
+          for (const auto &[master, weight] : row.entries)
+            if (!std::isfinite(weight))
+              throw std::overflow_error("closing constraints produced a non-finite weight");
+        }
     state.constraints = std::move(closed);
     state.prescribed.clear();
+    state.custom_rows.clear();
     state.closed = true;
   }
 } // namespace py_dealii::assembly

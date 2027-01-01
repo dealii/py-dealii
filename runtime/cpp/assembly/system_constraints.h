@@ -7,9 +7,23 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace py_dealii::assembly
 {
+  using ConstraintIndex = dealii::types::global_dof_index;
+  using ConstraintEntries = std::vector<std::pair<ConstraintIndex, double>>;
+
+  struct CustomConstraintRow
+  {
+    ConstraintEntries entries;
+    double inhomogeneity;
+  };
+
+  using CustomConstraintRows = std::unordered_map<ConstraintIndex, CustomConstraintRow>;
+
   template <typename Layout, int dim, int spacedim = dim>
   struct LayoutConstraints
   {
@@ -21,6 +35,7 @@ namespace py_dealii::assembly
     std::shared_ptr<const Mapping> mapping;
     std::uint64_t generation = 0;
     BoundaryValueMap prescribed;
+    CustomConstraintRows custom_rows;
     // deal.II considers an empty row set closed even before close() is called.
     bool closed = false;
 

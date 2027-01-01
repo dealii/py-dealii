@@ -79,6 +79,27 @@ namespace
   };
 
   void
+  print_rows(const dealii::AffineConstraints<double> &constraints,
+             const dealii::types::global_dof_index size)
+  {
+    using namespace dealii;
+    Vector<double> field(size);
+    for (types::global_dof_index i = 0; i < field.size(); ++i)
+      field[i] = i + 0.25;
+    constraints.distribute(field);
+    for (types::global_dof_index i = 0; i < field.size(); ++i)
+      {
+        const auto *entries = constraints.get_constraint_entries(i);
+        std::cout << (entries != nullptr) << ' ' << constraints.get_inhomogeneity(i)
+                  << ' ' << field[i];
+        if (entries != nullptr)
+          for (const auto &[master, weight] : *entries)
+            std::cout << ' ' << master << ' ' << weight;
+        std::cout << '\n';
+      }
+  }
+
+  void
   print_constraint_rows(const unsigned int degree, const std::string_view boundary)
   {
     using namespace dealii;
@@ -99,20 +120,31 @@ namespace
         Functions::ConstantFunction<2>(boundary == "bottom" ? 3.5 : 0.0), constraints);
     constraints.close();
 
-    Vector<double> field(dofs.n_dofs());
-    for (types::global_dof_index i = 0; i < field.size(); ++i)
-      field[i] = i + 0.25;
-    constraints.distribute(field);
-    for (types::global_dof_index i = 0; i < field.size(); ++i)
-      {
-        const auto *entries = constraints.get_constraint_entries(i);
-        std::cout << (entries != nullptr) << ' ' << constraints.get_inhomogeneity(i)
-                  << ' ' << field[i];
-        if (entries != nullptr)
-          for (const auto &[master, weight] : *entries)
-            std::cout << ' ' << master << ' ' << weight;
-        std::cout << '\n';
-      }
+    print_rows(constraints, dofs.n_dofs());
+  }
+
+  void
+  print_custom_constraint_rows(const double offset)
+  {
+    using namespace dealii;
+    Triangulation<2> tria;
+    GridGenerator::subdivided_hyper_cube(tria, 2, 0., 1.);
+    const FE_Q<2> element(1);
+    DoFHandler<2> dofs(tria);
+    dofs.distribute_dofs(element);
+
+    AffineConstraints<double> constraints;
+    constraints.add_line(0);
+    constraints.add_entry(0, 1, -1.);
+    constraints.add_entry(0, 2, -1.);
+    constraints.set_inhomogeneity(0, offset);
+    constraints.add_line(1);
+    constraints.add_entry(1, 3, 0.5);
+    constraints.add_entry(1, 8, 0.5);
+    constraints.set_inhomogeneity(1, 0.5 * offset);
+    constraints.close();
+
+    print_rows(constraints, dofs.n_dofs());
   }
 
   void
@@ -228,6 +260,12 @@ namespace
 int
 main(int argc, char **argv)
 {
+  if (argc == 3 && std::string_view(argv[1]) == "--custom-constraint-rows")
+    {
+      std::cout << std::setprecision(17);
+      print_custom_constraint_rows(std::string_view(argv[2]) == "offset" ? 2. : 0.);
+      return 0;
+    }
   if (argc == 4 && std::string_view(argv[1]) == "--constraint-rows")
     {
       std::cout << std::setprecision(17);

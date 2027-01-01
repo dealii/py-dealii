@@ -92,8 +92,11 @@ applies hanging-node precedence when installing prescribed values.
 **Boundary conditions.** Define the mathematical reference through u = C y + g, where C injects free DoFs and g carries prescribed data. Raw `assemble` returns the unconstrained functional, vector or matrix. The free system for a linear problem is Cᵀ A C y = Cᵀ (b − A g). Use joint matrix and right-hand-side assembly for inhomogeneous data. The equations above describe the free part of the system. The public `A, b = d.assemble_system(a, L, bcs)` retains all DoFs and follows the deal.II `AffineConstraints` convention for constrained rows. Make the constraint object available to callers. After solving, distribute the constraints to reconstruct the physical field, including prescribed values and hanging nodes.
 
 **Explicit affine constraints.** Bind an open object to a single current
-DoF layout on its first successful population, including a layout with zero
-hanging rows. Boundary population and automatic preparation share trace
+DoF layout at construction or on its first successful population, including
+a layout with zero hanging rows. The layout-bound constructor starts empty.
+Caller-defined rows coexist with explicitly populated hanging and boundary
+relations. Reject duplicate constrained DoFs, repeated masters, self-references
+and cycles before committing any change. Boundary population and automatic preparation share trace
 interpolation, conflict handling and hanging-node precedence. deal.II closes
 the rows and eliminates their constrained masters. Require a closed, current
 layout for inspection and distribution. Inspect the same rows on
