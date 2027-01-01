@@ -64,6 +64,8 @@ class DataOut:
                 raise ValueError(f"DataOut field {name!r} belongs to a different DoF handler")
         elif isinstance(field, CellData):
             _check_dimensions("DataOut.add_data_vector", field.triangulation, expected=self._pair)
+            if field.value_shape:
+                raise ValueError("DataOut requires scalar CellData; select a component first")
             if self._handler is None:
                 # Cell fields can precede the point field that determines the layout.
                 len(field)

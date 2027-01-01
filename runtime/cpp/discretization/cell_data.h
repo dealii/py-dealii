@@ -20,14 +20,17 @@ namespace py_dealii
   {
   public:
     explicit CellData(std::shared_ptr<Mesh> owner);
-    CellData(std::shared_ptr<Mesh> owner, dealii::Vector<double> values);
-    CellData(std::shared_ptr<Mesh> owner, dealii::Vector<float> values);
+    CellData(std::shared_ptr<Mesh> owner, dealii::Vector<double> values, std::size_t components = 1);
+    CellData(std::shared_ptr<Mesh> owner, dealii::Vector<float> values, std::size_t components = 1);
 
     std::size_t size() const;
     std::size_t index(const TriangulationCell &cell) const;
     double get(std::size_t index) const;
     void set(std::size_t index, double value);
     void copy_to(dealii::ArrayView<double> destination) const;
+    void copy_cell_to(std::size_t index, dealii::ArrayView<double> destination) const;
+    void set_cell(std::size_t index, dealii::ArrayView<const double> source);
+    std::size_t n_components() const;
 
     void validate_for(const Mesh &mesh) const;
     void mark(Mesh &mesh,
@@ -37,13 +40,14 @@ namespace py_dealii
 
   private:
     using Storage = std::variant<dealii::Vector<double>, dealii::Vector<float>>;
-    CellData(std::shared_ptr<Mesh> owner, Storage values);
+    CellData(std::shared_ptr<Mesh> owner, Storage values, std::size_t components);
     void validate() const;
     void check_index(std::size_t index) const;
 
     std::shared_ptr<Mesh> owner;
     std::uint64_t generation;
     Storage values;
+    std::size_t components;
   };
 } // namespace py_dealii
 

@@ -144,21 +144,28 @@ namespace py_dealii
     : CellData(owner, dealii::Vector<double>(checked_owner(owner).native().n_active_cells()))
   {}
 
-  CellData::CellData(std::shared_ptr<Mesh> owner, dealii::Vector<double> values)
-    : CellData(std::move(owner), Storage(std::move(values)))
+  CellData::CellData(std::shared_ptr<Mesh> owner, dealii::Vector<double> values,
+                     const std::size_t components)
+    : CellData(std::move(owner), Storage(std::move(values)), components)
   {}
 
-  CellData::CellData(std::shared_ptr<Mesh> owner, dealii::Vector<float> values)
-    : CellData(std::move(owner), Storage(std::move(values)))
+  CellData::CellData(std::shared_ptr<Mesh> owner, dealii::Vector<float> values,
+                     const std::size_t components)
+    : CellData(std::move(owner), Storage(std::move(values)), components)
   {}
 
-  CellData::CellData(std::shared_ptr<Mesh> owner, Storage values)
+  CellData::CellData(std::shared_ptr<Mesh> owner, Storage values,
+                     const std::size_t components)
     : owner(std::move(owner))
     , generation(checked_owner(this->owner).generation())
     , values(std::move(values))
+    , components(components)
   {
-    if (size() != this->owner->native().n_active_cells())
-      throw std::invalid_argument("expected one CellData value per active cell");
+    const auto entries = std::visit([](const auto &vector) { return vector.size(); },
+                                    this->values);
+    if (components == 0 || entries % components != 0 ||
+        size() != this->owner->native().n_active_cells())
+      throw std::invalid_argument("CellData requires the declared components for every active cell");
   }
 
   void
@@ -180,7 +187,14 @@ namespace py_dealii
   CellData::size() const
   {
     validate();
-    return std::visit([](const auto &vector) { return vector.size(); }, values);
+    return std::visit([this](const auto &vector) { return vector.size() / components; }, values);
+  }
+
+  std::size_t
+  CellData::n_components() const
+  {
+    validate();
+    return components;
   }
 
   std::size_t
@@ -202,6 +216,8 @@ namespace py_dealii
   double
   CellData::get(const std::size_t index) const
   {
+    if (components != 1)
+      throw std::invalid_argument("scalar access requires scalar CellData");
     check_index(index);
     return std::visit([index](const auto &vector) -> double { return vector[index]; }, values);
   }
@@ -209,6 +225,8 @@ namespace py_dealii
   void
   CellData::set(const std::size_t index, const double value)
   {
+    if (components != 1)
+      throw std::invalid_argument("scalar access requires scalar CellData");
     check_index(index);
     std::visit([index, value](auto &vector) { vector[index] = value; }, values);
   }
@@ -216,12 +234,36 @@ namespace py_dealii
   void
   CellData::copy_to(const dealii::ArrayView<double> destination) const
   {
-    if (destination.size() != size())
+    if (destination.size() != size() * components)
       throw std::invalid_argument("CellData snapshot has the wrong size");
     if (!destination.empty())
       std::visit([destination](const auto &vector) {
         std::copy(vector.begin(), vector.end(), destination.begin());
       }, values);
+  }
+
+  void
+  CellData::copy_cell_to(const std::size_t index, const dealii::ArrayView<double> destination) const
+  {
+    check_index(index);
+    if (destination.size() != components)
+      throw std::invalid_argument("CellData cell snapshot has the wrong size");
+    const auto offset = index * components;
+    std::visit([&](const auto &vector) {
+      std::copy_n(vector.begin() + offset, components, destination.begin());
+    }, values);
+  }
+
+  void
+  CellData::set_cell(const std::size_t index, const dealii::ArrayView<const double> source)
+  {
+    check_index(index);
+    if (source.size() != components)
+      throw std::invalid_argument("CellData cell value has the wrong size");
+    const auto offset = index * components;
+    std::visit([&](auto &vector) {
+      std::copy(source.begin(), source.end(), vector.begin() + offset);
+    }, values);
   }
 
   void
@@ -231,6 +273,8 @@ namespace py_dealii
                  const double coarsen_fraction) const
   {
     validate_for(mesh);
+    if (components != 1)
+      throw std::invalid_argument("marking requires scalar CellData");
     if (!std::isfinite(refine_fraction) || !std::isfinite(coarsen_fraction) ||
         refine_fraction < 0. || coarsen_fraction < 0. ||
         refine_fraction > 1. || coarsen_fraction > 1. ||

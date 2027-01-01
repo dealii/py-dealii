@@ -105,6 +105,97 @@ def test_constructor_array_validation_and_float_storage():
             eta[0] = bad_value
 
 
+@pytest.mark.parametrize("value_shape", [(2,), (2, 2)])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_shaped_storage_and_cell_assignment(value_shape, dtype):
+    tria = rectangle()
+    shape = (tria.n_active_cells(), *value_shape)
+    original = np.arange(np.prod(shape), dtype=dtype).reshape(shape)
+    values = original[:, ::-1]
+    expected = values.copy()
+    field = d.CellData(tria, values)
+    assert field.shape == shape and field.value_shape == value_shape
+    assert len(field) == tria.n_active_cells()
+    values[...] = -1
+    np.testing.assert_array_equal(np.asarray(field), expected)
+
+    cell = min(tria.active_cells(), key=lambda c: c.active_cell_index)
+    value = field[cell]
+    value[...] = 50
+    np.testing.assert_array_equal(field[0], expected[0])
+    replacement = np.full(value_shape, 1 + 2.**-40)
+    field[cell] = replacement
+    np.testing.assert_array_equal(field[0], replacement.astype(dtype))
+    with pytest.raises(ValueError, match="real with shape"):
+        field[cell] = 4
+    with pytest.raises(ValueError, match="real with shape"):
+        field[cell] = replacement.astype(complex)
+
+
+def test_value_broadcasting_reductions_and_scalar_only_consumers():
+    tria = rectangle()
+    tensor = np.arange(24, dtype=float).reshape(6, 2, 2) + 1
+    vector = np.arange(12, dtype=float).reshape(6, 2) + 1
+    measure = np.arange(6, dtype=float) + 1
+    data = d.CellData(tria, tensor)
+    directional = d.CellData(tria, vector)
+    area = d.CellData(tria, measure)
+
+    rates = data / area
+    assert isinstance(rates, d.CellData) and rates.triangulation is tria
+    np.testing.assert_array_equal(np.asarray(rates), tensor / measure[:, None, None])
+    np.testing.assert_array_equal(np.asarray(directional * data), vector[:, None, :] * tensor)
+    np.testing.assert_array_equal(np.asarray(data + [10., 20.]), tensor + [10., 20.])
+    np.testing.assert_array_equal(np.asarray(np.sum(data, axis=-1)), tensor.sum(axis=-1))
+    scalar = np.sum(data, axis=(1, 2))
+    assert scalar.value_shape == ()
+    np.testing.assert_array_equal(np.asarray(scalar), tensor.sum(axis=(1, 2)))
+    np.testing.assert_array_equal(np.asarray(np.mean(data, axis=1)), tensor.mean(axis=1))
+    np.testing.assert_array_equal(np.asarray(data.component(1, 0)), tensor[:, 1, 0])
+    across = np.sum(data, axis=0, keepdims=True)
+    assert isinstance(across, np.ndarray)
+    np.testing.assert_array_equal(across, tensor.sum(axis=0, keepdims=True))
+    assert np.add.reduce(data, axis=None) == tensor.sum()
+    with pytest.raises((IndexError, ValueError), match="axis"):
+        np.sum(data, axis=3)
+    with pytest.raises(ValueError, match="different triangulation"):
+        data + d.CellData(rectangle(), tensor)
+    with pytest.raises(TypeError, match="initialized out"):
+        np.divide(data, area, where=np.asarray(area) > 0)
+    with pytest.raises(TypeError, match="do not write to out"):
+        np.add(data, 1, out=data)
+
+    for candidate in (directional, d.CellData(tria, vector[:, :1])):
+        with pytest.raises(ValueError, match="requires scalar CellData"):
+            d.GridRefinement.refine_and_coarsen_fixed_number(
+                tria, candidate, refine_fraction=.2, coarsen_fraction=0.,
+            )
+        with pytest.raises(ValueError, match="requires scalar CellData"):
+            d.DataOut().add_data_vector(candidate, "components")
+
+
+def test_empty_shaped_data_and_remeshed_axes():
+    empty = d.Triangulation()
+    data = d.CellData(empty, np.empty((0, 2, 2)))
+    assert (data * 2).shape == (0, 2, 2)
+    np.testing.assert_array_equal(np.sum(data, axis=0), np.zeros((2, 2)))
+    assert np.sum(data, axis=-1).shape == (0, 2)
+
+    tria = rectangle(3, 1)
+    parent = refine_first(tria)
+    right = max(tria.active_cells(), key=lambda cell: cell.center[0])
+    count = tria.n_active_cells()
+    current = d.CellData(tria, np.ones((count, 2)))
+    for child in parent.children():
+        child.set_coarsen_flag()
+    right.set_refine_flag()
+    tria.execute_coarsening_and_refinement()
+    assert tria.n_active_cells() == count
+    other = d.CellData(tria, np.ones((count, 2)))
+    with pytest.raises(ValueError, match="stale CellData"):
+        other + current
+
+
 @pytest.mark.parametrize("strategy", ["fixed_number", "fixed_fraction"])
 def test_invalid_marking_preserves_existing_flags(strategy):
     mark = getattr(d.GridRefinement, f"refine_and_coarsen_{strategy}")
