@@ -48,6 +48,7 @@ _SHARED_EXPORTS = {
     "AssembledSystem": "assembly",
     "LinearSolveError": "linear",
     "SolveReport": "nonlinear",
+    "solver_additional_data": "linear",
     "NewtonSolveError": "nonlinear",
     "InadmissibleStateError": "nonlinear",
     "newton_solve": "nonlinear",

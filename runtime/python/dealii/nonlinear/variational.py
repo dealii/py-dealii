@@ -5,7 +5,7 @@ import ufl
 
 from .. import assembly
 from ..dimensions import _check_dimensions
-from ..linear import _UNSET, _select_linear_solver
+from ..linear import _UNSET, _select_linear_solver, _solver_data_options
 from ..model import Function
 from ..model.objects import _native
 from .newton import InadmissibleStateError, NewtonSolveError, newton_solve
@@ -31,6 +31,7 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=Non
         raise ValueError("Unsupported nonlinear solver. Select 'newton'.")
     if solver == "cg" or {"preconditioner", "omega"}.intersection(newton_options):
         raise TypeError("CG and its preconditioner controls require a linear system")
+    linear_options = _solver_data_options(solver, newton_options)
     bcs = tuple(bcs)
     _check_dimensions("solve_nonlinear", residual, u, bcs, J, mapping)
     space = u.function_space
@@ -70,9 +71,8 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=Non
             raise InadmissibleStateError(str(error)) from error
 
     def linear_solve(matrix, rhs):
-        status, values, _, message = native.solve_serial(
-            matrix, rhs.tolist(), homogeneous, solver,
-        )
+        run = native._solve_serial_report if linear_options else native.solve_serial
+        status, values, _, message = run(matrix, rhs.tolist(), homogeneous, solver, **linear_options)
         if status != "solved":
             raise np.linalg.LinAlgError(f"{status}: {message}")
         return values

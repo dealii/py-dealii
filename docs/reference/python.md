@@ -2481,6 +2481,46 @@ Where reconstruction is needed, distribute the accepted values afterward
 or use `d.solve(system, solution)` to reconstruct automatically. Numerical
 failure raises `LinearSolveError` with its report and preserves the field.
 
+### Linear solver additional data
+
+Obtain native defaults without constructing a matrix with
+`d.solver_additional_data("gmres")` or `d.SolverGMRES.AdditionalData()`.
+Use `d.SolverCG.AdditionalData()` for CG and
+`d.SparseDirectUMFPACK.AdditionalData()` for UMFPACK. The UMFPACK
+type is empty and can be created on installations without UMFPACK.
+Attempting to solve still reports whether the native factorization is available.
+
+```python
+data = d.SolverGMRES.AdditionalData(max_basis_size=100)
+solver = d.SolverGMRES(control, additional_data=data)
+solver.additional_data.force_re_orthogonalization = True
+report = solver.solve(A, solution, b)
+same_settings = report.additional_data
+report = d.solve(a == L, solution, solver="gmres", additional_data=same_settings)
+```
+
+The solver copies constructor input. Its own `additional_data` is writable
+and field edits affect subsequent solves. Each solve captures its settings
+before assembly or iteration. Retrieve `report.additional_data` to obtain
+a detached copy of the effective settings, including on a
+`LinearSolveError` report. An outer Newton solve can use `additional_data`
+for its inner solver but has no single linear-solver report of its own.
+
+GMRES exposes the Arnoldi basis size, right preconditioning, default
+residual selection, forced reorthogonalization, batched mode, and
+`SolverGMRES.OrthogonalizationStrategy`. Use `max_basis_size=100` as a
+shorthand when you omit `additional_data`. The deprecated native
+`max_n_tmp_vectors` alias is omitted. When no residual choice is supplied
+with Jacobi, py-dealii selects the unpreconditioned monitor as before.
+An explicit typed choice is honored. The report's independently checked
+algebraic residual remains separate from the convergence monitor.
+
+CG's `use_default_residual` selects implicit versus explicitly
+recomputed residuals. Use `d.SolverCG(control)` for a raw matrix, with
+identity or SSOR preconditioning, or pass its settings to `d.solve`.
+Stopping tolerances remain with `SolverControl` or the explicit solve
+keywords. Preconditioner options remain separate from solver data.
+
 Select `solver="cg"` for a symmetric positive definite assembled matrix.
 CG starts from zero when `initial_guess` is omitted, even if `u` already
 contains values. It accepts `max_iterations=1000`, `rtol=1e-6` and

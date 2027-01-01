@@ -1,0 +1,75 @@
+#ifndef PY_DEALII_SOLVER_DATA_BINDINGS_H
+#define PY_DEALII_SOLVER_DATA_BINDINGS_H
+
+#include "linear/solver_data.h"
+
+#include <nanobind/nanobind.h>
+
+#include <new>
+
+namespace py_dealii::linear
+{
+  inline unsigned int
+  basis_size(nanobind::handle value)
+  {
+    namespace nb = nanobind;
+    if (!PyIndex_Check(value.ptr()) || PyBool_Check(value.ptr()))
+      throw nb::type_error("max_basis_size must be an integer");
+    auto index = nb::steal<nb::object>(PyNumber_Index(value.ptr()));
+    if (!index.is_valid())
+      throw nb::python_error();
+    return nb::cast<unsigned int>(index);
+  }
+
+  inline void
+  register_solver_data(nanobind::module_ &module)
+  {
+    namespace nb = nanobind;
+    using namespace nb::literals;
+    using Orthogonalization = dealii::LinearAlgebra::OrthogonalizationStrategy;
+
+    nb::enum_<Orthogonalization>(module, "_GMRESOrthogonalizationStrategy")
+      .value("modified_gram_schmidt", Orthogonalization::modified_gram_schmidt)
+      .value("classical_gram_schmidt", Orthogonalization::classical_gram_schmidt)
+      .value("delayed_classical_gram_schmidt", Orthogonalization::delayed_classical_gram_schmidt);
+
+    const CGData cg;
+    nb::class_<CGData>(module, "_CGAdditionalData", "Native conjugate gradient options.")
+      .def(nb::init<bool>(), "use_default_residual"_a = cg.use_default_residual)
+      .def_rw("use_default_residual", &CGData::use_default_residual)
+      .def("_copy", [](const CGData &data) { return data; });
+
+    const GMRESData gmres;
+    nb::class_<GMRESData>(module, "_GMRESAdditionalData", "Native restarted GMRES options.")
+      .def("__init__", [](GMRESData *data, nb::handle basis, bool right, bool default_residual,
+                           bool reorthogonalize, bool batched, Orthogonalization strategy) {
+        new (data) GMRESData(basis_size(basis), right, default_residual,
+                             reorthogonalize, batched, strategy);
+      }, "max_basis_size"_a = gmres.max_basis_size,
+           "right_preconditioning"_a = gmres.right_preconditioning,
+           "use_default_residual"_a = gmres.use_default_residual,
+           "force_re_orthogonalization"_a = gmres.force_re_orthogonalization,
+           "batched_mode"_a = gmres.batched_mode,
+           "orthogonalization_strategy"_a = gmres.orthogonalization_strategy)
+      .def_prop_rw("max_basis_size", [](const GMRESData &data) { return data.max_basis_size; },
+                   [](GMRESData &data, nb::handle value) { data.max_basis_size = basis_size(value); })
+      .def_rw("right_preconditioning", &GMRESData::right_preconditioning)
+      .def_prop_rw("use_default_residual", [](const GMRESData &data) {
+        return data.use_default_residual;
+      }, [](GMRESData &data, bool value) {
+        data.use_default_residual = value;
+        data.residual_was_set = true;
+      })
+      .def_prop_ro("_residual_was_set", [](const GMRESData &data) { return data.residual_was_set; })
+      .def_rw("force_re_orthogonalization", &GMRESData::force_re_orthogonalization)
+      .def_rw("batched_mode", &GMRESData::batched_mode)
+      .def_rw("orthogonalization_strategy", &GMRESData::orthogonalization_strategy)
+      .def("_copy", [](const GMRESData &data) { return data; });
+
+    nb::class_<UMFPACKData>(module, "_UMFPACKAdditionalData", "Empty native UMFPACK options.")
+      .def(nb::init<>())
+      .def("_copy", [](const UMFPACKData &data) { return data; });
+  }
+} // namespace py_dealii::linear
+
+#endif
