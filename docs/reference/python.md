@@ -608,6 +608,39 @@ be distributed on the same mesh and have current DoF numbering.
 The operations are also available through `d.Dimensions`. Use
 [SolutionTransfer](#solution-transfer) when the mesh itself changes.
 
+### Interpolate UFL expressions into scalar fields
+
+Pass a real scalar UFL expression to `Function.interpolate` to update an
+existing field, or pass it to `d.interpolate(expression, V)` to create a
+new field. These entry points support scalar nodal elements on serial
+planar meshes, including `DGQ(0)`. Field operands can have independent
+DoF handlers on the same mesh. An optional `mapping=` sets the physical
+sample points and gradient transformation.
+
+```python
+mobility = d.Function(M)
+inverse_mobility = 1.0 / (1.0 + saturation**2)
+mobility.interpolate(inverse_mobility)
+new_mobility = d.interpolate(inverse_mobility, M)
+```
+
+Each call captures the current committed operands before evaluating the
+expression. The destination is assigned only after all cells succeed,
+including when it also appears in the expression. Existing output values
+are independent of later operand edits. Build a new interpolation to
+reflect those edits.
+
+Each destination cell is sampled at its native support points. DG DoFs
+use the source trace from that same cell. Different traces at a shared,
+independent continuous DoF raise `ValueError`. Continuous hanging values
+are reconstructed from the independent destination values. Moment elements
+and vector destinations require another transfer method.
+
+Nodal interpolation matches the sampled values at the independent nodes.
+For a function outside the target finite element space, interior values
+carry interpolation error. An L² projection would instead impose a
+variational condition on the error.
+
 ## Solution transfer
 
 ```text wrap

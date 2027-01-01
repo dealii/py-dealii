@@ -20,19 +20,26 @@ def _transfer(source, target, *, difference):
     return Function(origin if difference else target).assign(result)
 
 
-def interpolate(source, target):
-    """Return a new field on the target Q1 or Q2 space on the same mesh.
+def interpolate(source, target, *, mapping=None):
+    """Return a new target field from a Function or a scalar UFL expression.
 
-    Native interpolation uses hanging-node constraints on both layouts.
-    The input field is read from a private snapshot.
+    A Function without an explicit mapping uses the native Q1/Q2 transfer.
+    Expression interpolation samples the target's scalar nodal points.
     """
-    return _transfer(source, target, difference=False)
+    if isinstance(source, Function) and mapping is None:
+        return FETools.interpolate(source, target)
+    if not isinstance(target, FunctionSpace):
+        raise TypeError("Expected a target dealii FunctionSpace")
+    return Function(target).interpolate(source, mapping=mapping)
 
 
 class FETools:
     """Native operations on different finite element spaces of a fixed triangulation."""
 
-    interpolate = staticmethod(interpolate)
+    @staticmethod
+    def interpolate(source, target):
+        """Transfer between Q1 or Q2 spaces using hanging-node constraints."""
+        return _transfer(source, target, difference=False)
 
     @staticmethod
     def interpolation_difference(source, target):
