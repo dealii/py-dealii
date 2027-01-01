@@ -287,6 +287,34 @@ tria.prepare_coarsening_and_refinement()
 tria.execute_coarsening_and_refinement()
 ```
 
+### Domain diameter and mesh smoothing
+
+`GridTools.diameter(mesh)` measures the largest distance between boundary
+vertices of a populated serial triangulation. It uses the mesh vertices
+even when a higher-order mapping curves the boundary.
+
+```python
+mesh = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(mesh, [3, 5], (2., 4.), (5., 8.))
+domain_diameter = d.GridTools.diameter(mesh)  # 5.0
+```
+
+Choose native smoothing rules before building the mesh. The default is
+`MeshSmoothing.none`. The no-smoothing mode still follows deal.II's
+one-irregular mesh rule. The maximum policy can add refinements or cancel
+coarsenings to improve regularity.
+
+```python
+mesh = d.Triangulation(smoothing=d.MeshSmoothing.maximum_smoothing)
+d.GridGenerator.hyper_cube(mesh)
+assert mesh.smoothing == d.MeshSmoothing.maximum_smoothing
+```
+
+For local marking with maximum smoothing, first refine globally once to
+establish the native patch and coarsest-level invariants. Use the supported
+local-adaptation path, such as a planar quadrilateral grid. The enum also
+provides individual native flags for choosing a more specific policy.
+
 ### Multigrid level DoFs
 
 For a planar scalar `FE_Q(1)` space on a serial quadrilateral mesh, call

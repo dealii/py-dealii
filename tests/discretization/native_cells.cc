@@ -210,6 +210,69 @@ namespace
   }
 
   void
+  check_maximum_smoothing()
+  {
+    using Native = dealii::Triangulation<2>;
+    const auto smoothing = Native::maximum_smoothing;
+    auto mesh = std::make_shared<Mesh>(smoothing);
+    Native reference(smoothing);
+    Native unsmoothed;
+    mesh->generate_unit_square(5, 5, false);
+    dealii::GridGenerator::subdivided_hyper_cube(reference, 5);
+    dealii::GridGenerator::subdivided_hyper_cube(unsmoothed, 5);
+    check(mesh->native().get_mesh_smoothing() == smoothing,
+          "The native mesh must own the requested smoothing from construction");
+    mesh->refine_global(1);
+    reference.refine_global(1);
+    unsmoothed.refine_global(1);
+    const auto initial_cells = reference.n_active_cells();
+
+    const auto same_topology = [&]() {
+      const auto keys = [](const auto &grid) {
+        std::set<std::pair<std::string, unsigned int>> result;
+        for (const auto &cell : grid.active_cell_iterators())
+          result.emplace(cell->id().to_string(), cell->level());
+        return result;
+      };
+      return keys(mesh->native()) == keys(reference) &&
+             mesh->native().n_levels() == reference.n_levels();
+    };
+    const auto selected = [](const auto &point) {
+      return point[0] > 0.4 && point[0] < 0.5 && point[1] > 0.4 && point[1] < 0.5;
+    };
+    for (const auto &cell : mesh->native().active_cell_iterators())
+      if (selected(cell->center()))
+        TriangulationCell(mesh, cell, mesh->generation()).set_refine_flag();
+    for (auto *grid : {&reference, &unsmoothed})
+      {
+        for (const auto &cell : grid->active_cell_iterators())
+          if (selected(cell->center()))
+            cell->set_refine_flag();
+        grid->prepare_coarsening_and_refinement();
+        grid->execute_coarsening_and_refinement();
+      }
+    mesh->prepare_coarsening_and_refinement();
+    mesh->execute_coarsening_and_refinement();
+    check(same_topology(), "Smoothed refinement must match the independent native grid");
+    check(reference.n_active_cells() != unsmoothed.n_active_cells(),
+          "The fixture must exercise smoothing rather than default refinement");
+
+    for (const auto &cell : mesh->native().active_cell_iterators())
+      if (cell->level() == 2)
+        TriangulationCell(mesh, cell, mesh->generation()).set_coarsen_flag();
+    for (const auto &cell : reference.active_cell_iterators())
+      if (cell->level() == 2)
+        cell->set_coarsen_flag();
+    mesh->prepare_coarsening_and_refinement();
+    mesh->execute_coarsening_and_refinement();
+    reference.prepare_coarsening_and_refinement();
+    reference.execute_coarsening_and_refinement();
+    check(same_topology(), "Smoothed coarsening must preserve native levels and active cells");
+    check(reference.n_active_cells() == initial_cells,
+          "The fixture must exercise actual coarsening back to the initial grid");
+  }
+
+  void
   check_triangle_geometry()
   {
     auto owner = std::make_shared<Mesh>();
@@ -253,6 +316,7 @@ main()
       check_coarse_fine_neighbors();
       check_mesh_copy();
       check_triangle_geometry();
+      check_maximum_smoothing();
       check_dof_layouts();
       return 0;
     }

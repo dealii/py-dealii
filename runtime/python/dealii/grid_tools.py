@@ -51,3 +51,11 @@ class GridTools:
             )
             if len(points):
                 points[:] = proposed
+
+    @staticmethod
+    def diameter(tria):
+        """Return the native diameter measured between boundary vertices."""
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        _check_dimensions("GridTools.diameter", tria)
+        return tria._handle._diameter()

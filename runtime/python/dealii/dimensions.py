@@ -19,6 +19,7 @@ _ACTIVE_PAIR = ContextVar("dealii_dimensions", default=_DEFAULT_PAIR)
 _NATIVE_EXPORTS = {
     "AffineConstraints", "MergeConflictBehavior", "DiscreteTime",
     "SphericalManifold", "FE_RaviartThomas",
+    "MeshSmoothing",
     "Mapping", "MappingQ", "MappingQCache", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
     "TriangulationCell", "TriangulationFace", "DoFCell", "DoFLevelCell", "InteriorFace",
     "DynamicSparsityPattern", "SparsityPattern",
@@ -33,6 +34,7 @@ _SHARED_EXPORTS = {
     "DiscreteTime": "_native",
     "IndexSet": "index_set",
     "MergeConflictBehavior": "_native",
+    "MeshSmoothing": "_native",
     "ConvergenceTable": "convergence_table",
     "TableHandler": "convergence_table",
     "DynamicSparsityPattern": "_native",
@@ -97,7 +99,7 @@ _PLANNED_OPERATIONS = {
 }
 
 _NAMESPACES = {
-    "GridTools": {"minimal_cell_diameter", "maximal_cell_diameter", "move"},
+    "GridTools": {"diameter", "minimal_cell_diameter", "maximal_cell_diameter", "move"},
     "FETools": {"interpolate", "interpolation_difference"},
     "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise"},
     "DoFTools": {
@@ -246,7 +248,7 @@ def _lookup_namespace_member(pair, namespace_name, operation):
         backend = _native_backend(pair)
         if operation == "move" and hasattr(backend, "_displaced_vertices"):
             return _in_dimensions(namespace.move, pair)
-        if operation in {"minimal_cell_diameter", "maximal_cell_diameter"} and hasattr(
+        if operation in {"diameter", "minimal_cell_diameter", "maximal_cell_diameter"} and hasattr(
             getattr(backend, "Triangulation", None), f"_{operation}"
         ):
             return _in_dimensions(getattr(namespace, operation), pair)

@@ -17,6 +17,7 @@
 namespace py_dealii
 {
   struct TaggedConnectivity;
+  using MeshSmoothing = dealii::Triangulation<2, 2>::MeshSmoothing;
 
   template <int dim, int spacedim>
   class TriangulationHandle
@@ -26,6 +27,10 @@ namespace py_dealii
 
     static constexpr int dimension = Native::dimension;
     static constexpr int space_dimension = Native::space_dimension;
+
+    explicit TriangulationHandle(const MeshSmoothing smoothing = MeshSmoothing::none)
+      : triangulation(static_cast<typename Native::MeshSmoothing>(smoothing))
+    {}
 
     void
     copy_triangulation(const TriangulationHandle &source);
