@@ -25,6 +25,7 @@ from .kelly_estimator import ComponentMask, KellyErrorEstimator
 from .linear import LinearSolveError, solve
 from .linear_protocol import AlgebraicMatrix, LinearPreconditioner, LinearSolver, LinearSolverResult
 from .local_assembly import LocalAssembler
+from .matrix_creator import MatrixCreator
 from .matrix_tools import MatrixTools
 from .multigrid import MGConstrainedDoFs, MGTools
 from .nonlinear import SolveReport
@@ -85,6 +86,7 @@ __all__ = [
     "LinearSolver",
     "LinearSolverResult",
     "LocalAssembler",
+    "MatrixCreator",
     "MatrixTools",
     "MGConstrainedDoFs",
     "MGTools",
