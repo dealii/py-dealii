@@ -30,6 +30,56 @@ and quadrilateral surfaces in three dimensions. The caller supplies coordinates 
 gradients expressed in physical axes, including for embedded cells. Geometry terminals such as `CellNormal` remain
 outside the supported subset.
 
+### Mixed H(div) and L² forms
+
+On planar quadrilaterals, the compiler accepts one mixed parent argument on
+each test or trial axis. Each parent contains one two-component H(div) field
+with contravariant Piola pullback and one scalar L² field with identity
+pullback. The fields may appear in either order. The following example assumes
+`W` is a UFL function space with those descriptors.
+
+```python
+import ufl
+from dealii_ufl.forms import lower_form, select_mixed_block
+
+u, p = ufl.TrialFunctions(W)
+v, q = ufl.TestFunctions(W)
+a = (ufl.inner(u, v) - p * ufl.div(v) - q * ufl.div(u)) * ufl.dx
+pointwise = lower_form(a).pointwise
+flux_pressure = select_mixed_block(pointwise, 0, 1)
+assert select_mixed_block(pointwise, 1, 1) is None
+```
+
+`pointwise.mixed_layout.arguments` lists the test and trial axes by UFL
+argument number. Each axis is a tuple of field descriptors with a subelement
+`path`, flat UFL `component_offset`, child `shape` and `pullback`. An
+argument `Slot.field` is the index of the child on that axis, and
+`Slot.component` indexes within that child. A `"divergence"` slot is scalar
+and uses the native physical divergence of the H(div) basis. Full divergence
+is supported. Individual H(div) gradient entries are outside this contract.
+
+Each mixed output uses the same dense slot order as ordinary pointwise forms.
+`select_mixed_block(pointwise, test_field, trial_field)` reduces that layout
+to a chosen block and drops unused inputs. For a rank-one load, supply just
+the test field. A structurally absent contribution returns `None`. This
+preserves the vector flux as one field even when a kernel uses two physical
+components.
+
+For a load, the cell group may use scalar forcing and physical coordinates.
+An exterior group such as
+`-p_D * ufl.dot(v, ufl.FacetNormal(W.ufl_domain())) * ufl.ds` uses the
+physical outward normal and the oriented physical flux test basis.
+The runtime supplies physical values and divergence with the native
+contravariant Piola transform and orientation already applied. The compiler
+leaves UFL pullback and integral scaling disabled. Quadrature traversal,
+physical `JxW`, basis contraction and global scatter remain with the caller.
+
+Use an H(div) descriptor matching the native RT element. In the pinned
+Basix 0.12.0 fixture environment, the Basix quadrilateral RT element reports
+`HCurl` alongside its contravariant Piola mapping. The compiler checks both
+metadata items and the standalone tests supply a synthetic H(div) descriptor
+matching the native contract.
+
 ### Particle point sums
 
 The standalone compiler accepts a synthetic `ParticleSamples` source with
