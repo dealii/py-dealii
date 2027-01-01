@@ -233,6 +233,24 @@ def test_vector_fields_have_one_named_array_each(tmp_path):
     check_fields(path, space, False, 2, formulas)
 
 
+def test_rebuilding_patches_after_vertex_edit_samples_new_positions(tmp_path):
+    mesh = make_mesh(False, 1)
+    field = d.Function(d.FunctionSpace(mesh, "Q", 1))
+    out = d.DataOut(solution=field)
+    path = tmp_path / "mesh_motion.vtu"
+    out.build_patches()
+    out.write_vtu(path)
+    original = read_vtu(path)[0]
+
+    with mesh.edit_vertices() as coordinates:
+        coordinates += [2., 1.]
+    out.write_vtu(path)
+    np.testing.assert_array_equal(read_vtu(path)[0], original)
+    out.build_patches()
+    out.write_vtu(path)
+    np.testing.assert_allclose(read_vtu(path)[0], original + [2., 1., 0.], atol=ATOL)
+
+
 def test_build_captures_values_and_unbuilt_output_resamples(tmp_path):
     space = d.FunctionSpace(make_mesh(False, 1), "Q", 2)
     field = d.Function(space).assign(np.ones(space.n_dofs))

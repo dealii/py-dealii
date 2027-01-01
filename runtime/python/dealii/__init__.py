@@ -14,6 +14,7 @@ from .fe_tools import FETools, interpolate
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
 from .grid_out import GridOut
+from .grid_tools import GridTools
 from .index_set import IndexSet
 from .kelly_estimator import ComponentMask, KellyErrorEstimator
 from .linear import LinearSolveError, solve
@@ -55,6 +56,7 @@ __all__ = [
     "GridGenerator",
     "GridIn",
     "GridOut",
+    "GridTools",
     "GridRefinement",
     "IndexSet",
     "ComponentMask",
