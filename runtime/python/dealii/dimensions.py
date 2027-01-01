@@ -200,6 +200,8 @@ def _lookup_operation(pair, name):
         return _in_dimensions(_python_operation(name), pair)
     if name in {"FEValues", "SystemAssembler"} and hasattr(_native_backend(pair), f"_{name}"):
         return _in_dimensions(_python_operation(name), pair)
+    if name == "QuadratureData" and hasattr(_native_backend(pair), "_quadrature_data_layout"):
+        return _in_dimensions(_python_operation(name), pair)
     if name == "interpolate" and hasattr(_native_backend(pair), "_interpolate_field"):
         return _in_dimensions(_python_operation(name), pair)
     if name in {"DataOut", "write_vtu"} and hasattr(
