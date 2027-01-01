@@ -308,9 +308,9 @@ uses the installed deal.II METIS path and
 `GridTools.partition_triangulation_zorder(n, tria)` uses its built-in Z-order
 path. `GridTools.available_partitioners()` reports the methods in the installed
 build. The operations assign integer `cell.subdomain_id` on active cells.
-Boundary and material tags and deal.II's serial `cell.is_locally_owned()`
-behavior are preserved. Use `cell.subdomain_id == rank` to choose which
-replicated cells to assemble. `GridTools.get_subdomain_association()` returns
+On a serial triangulation, `cell.is_locally_owned()` returns true for
+every active cell. Use `cell.subdomain_id == rank` to choose which replicated
+cells to assemble. `GridTools.get_subdomain_association()` returns
 the active-cell assignments in native order.
 
 After distributing DoFs, `DoFRenumbering.subdomain_wise(dh)` groups the global
@@ -324,8 +324,7 @@ ownership snapshots. Repartitioning alone invalidates ownership snapshots
 and retains the current DoF numbering. For a live mpi4py intracommunicator,
 `tria.partition(comm)` uses its size to apply the same partitioning and returns
 a rank-specific view. Query `partition.locally_owned_dofs(dh)` on a current DoF
-handler. The view becomes stale after repartitioning or adaptation. Native MPI
-cell ownership is unchanged.
+handler. The view becomes stale after repartitioning or adaptation.
 
 ### Point-source loads
 

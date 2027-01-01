@@ -4,6 +4,11 @@ import numpy as np
 
 
 def exercise_partition(d, MPI, world, expect_error):
+    local_mesh = d.Triangulation()
+    d.GridGenerator.hyper_cube(local_mesh)
+    local = local_mesh.partition(MPI.COMM_SELF, method="zorder")
+    assert (local.rank, local.size) == (0, 1)
+
     api = d.Dimensions(2, comm=world)
     explicit, compact = api.Triangulation(), api.Triangulation()
     for mesh in (explicit, compact):
