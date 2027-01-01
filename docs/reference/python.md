@@ -2382,6 +2382,51 @@ observes its current state. Prepared constraints and systems retain the
 values computed during their own preparation and retain their usual layout
 validity checks.
 
+### Time-dependent volume loads
+
+For a periodic source, compute the scalar phase at the physical endpoint
+and assign it to a domain-bound `Constant`. Keep the spatial switches and
+the comparisons against the phase in UFL. For example, Step-26 uses two
+source windows.
+
+```python
+from math import floor
+
+x, y = ufl.SpatialCoordinate(V.triangulation)
+v = ufl.TestFunction(V)
+phase = d.Constant(V.triangulation, 0.0)
+
+def source_window(start, end, lower_x, lower_y):
+    spatial = ufl.conditional(
+        ufl.gt(x, lower_x), ufl.conditional(ufl.gt(y, lower_y), 1.0, 0.0), 0.0,
+    )
+    return ufl.conditional(
+        ufl.ge(phase, start), ufl.conditional(ufl.le(phase, end), spatial, 0.0), 0.0,
+    )
+
+source = source_window(0.0, 0.2, 0.5, -0.5) + source_window(0.5, 0.7, -0.5, 0.5)
+load = d.bind_form(source * v * ufl.dx, cache_dir=cache_dir)
+
+def load_at(time):
+    cycles = time / 0.2
+    phase.assign(cycles - floor(cycles))
+    return d.assemble(load, quadrature=d.QGauss(2))
+```
+
+Calling `load_at` for both endpoints produces two independent assembled
+vectors with the same compiled kernel. For a single form that evaluates both
+endpoints, give each phase its own Constant. Construct a new field
+layout and binding after a mesh change. Near an inclusive switching endpoint,
+repeated floating-point additions of `dt` can select a different branch than
+an integer tick converted directly to time. Use the actual time sequence
+of the solver when comparing a transient reference.
+
+A vectorized NumPy callable can supply independent values on the same
+physical quadrature sites. With `FEValues` reinitialized on each active
+cell, evaluate the callable on `fe.quadrature_points`, multiply by
+`fe.JxW`, contract with `fe.shape_values.T` and add the resulting
+cell vector in `cell.dof_indices` order.
+
 ## Local UFL assembly
 
 ```text wrap
