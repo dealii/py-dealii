@@ -19,7 +19,7 @@ _SCALAR_NODES = (
 
 
 class CoordinateBoundaryValue:
-    def __init__(self, expression, domain):
+    def __init__(self, expression, domain, *, allow_conditionals=False):
         if expression.ufl_shape or expression.ufl_free_indices:
             raise ValueError("A Dirichlet expression must be scalar with no free indices")
         for terminal in traverse_unique_terminals(expression):
@@ -39,8 +39,12 @@ class CoordinateBoundaryValue:
                 raise ValueError(f"Unsupported Dirichlet terminal {type(terminal).__name__}")
 
         self._expression = expand_indices(apply_algebra_lowering(expression))
+        supported = _SCALAR_NODES
+        if allow_conditionals:
+            supported += (classes.Conditional, classes.EQ, classes.NE, classes.LT,
+                          classes.LE, classes.GT, classes.GE)
         for node in unique_pre_traversal(self._expression):
-            if type(node) not in _SCALAR_NODES:
+            if type(node) not in supported:
                 raise ValueError(f"Unsupported Dirichlet operation {type(node).__name__}")
 
     def __call__(self, point):
@@ -51,3 +55,18 @@ class CoordinateBoundaryValue:
         except (ArithmeticError, ValueError):
             pass
         raise ValueError(f"Dirichlet expression must be finite and real at boundary point {point}")
+
+
+class VectorCoordinateBoundaryValue:
+    """Evaluate validated scalar components of a vector UFL expression."""
+
+    def __init__(self, expression, domain, count):
+        if expression.ufl_shape != (count,) or expression.ufl_free_indices:
+            raise ValueError(f"A vector Dirichlet expression must have shape ({count},)")
+        self._components = tuple(
+            CoordinateBoundaryValue(expression[i], domain, allow_conditionals=True)
+            for i in range(count)
+        )
+
+    def __call__(self, points):
+        return [[component(point) for component in self._components] for point in points]

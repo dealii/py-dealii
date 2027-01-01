@@ -83,3 +83,15 @@ for case in index_cases:
     assert indices.size == n_dofs
     assert indices.cardinality == len(expected)
     assert indices.to_numpy().tolist() == expected
+
+
+vector_cases = subprocess.check_output([sys.argv[1], "--vector-sign"], text=True).splitlines()
+expected_vector = {int(index): float(value) for index, value in map(str.split, vector_cases)}
+vector_mesh = native.Triangulation()
+vector_mesh.subdivided_hyper_rectangle([2, 1], (-1., 0.), (1., 1.), colorize=True)
+vector_layout = native.DoFHandler(vector_mesh)
+vector_layout.distribute_dofs(native.FESystem(native.FE_Q(2), 2))
+trace = native._vector_boundary_dof_points(vector_layout, 3, native.MappingQ1())
+actual_vector = {index: (1. if point[0] > 0 else -1. if point[0] < 0 else 0.)
+                 if component == 0 else 0. for index, component, point in trace}
+assert actual_vector == expected_vector

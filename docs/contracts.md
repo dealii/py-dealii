@@ -63,6 +63,25 @@ a snapshot after redistribution, renumbering, refinement or owner deletion.
 A consumer that uses a set with a DoF handler should call
 `indices.validate_for(dh)` first to check layout provenance whenever available.
 
+### Sample prescribed vector boundary data
+
+On a continuous vector Q space, `DirichletBC` and
+`VectorTools.interpolate_boundary_values` sample a vector UFL expression,
+a batched NumPy callable or a continuous vector Function on the same
+mesh. The supplied mapping determines physical boundary node coordinates.
+For example, the Step-22 horizontal lid data can be written as
+`ufl.as_vector((ufl.sign(x[0]), 0))`. The value is zero at `x[0] == 0`.
+
+A callable receives an array of shape `(n, spacedim)` of distinct physical
+support points and must return finite real values of shape
+`(n, n_components)`. Empty traces produce no values and do not call the
+sampler. A discrete source on the same handler uses its current nodal
+coefficients. A different compatible nodal layout on the same mesh is
+evaluated at the target support points with the same mapping. Component
+selection restricts the resulting DoFs after the full vector data is
+validated. Callbacks that mutate the target mesh geometry or DoF layout
+invalidate the evaluation.
+
 ### Sample a discrete solution at physical points
 
 Use `u.at((x, y))` or `VectorTools.point_value(u, (x, y))` to sample a

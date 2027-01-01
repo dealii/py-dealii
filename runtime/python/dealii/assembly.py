@@ -15,8 +15,9 @@ from ufl.core.expr import Expr
 from dealii_ufl.forms import FormLoweringError
 
 from ._boundary_callback import evaluate_boundary_callback
-from ._boundary_expression import CoordinateBoundaryValue
+from ._boundary_expression import CoordinateBoundaryValue, VectorCoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
+from ._boundary_vector import evaluate_vector_boundary, validate_vector_boundary_function
 from ._component_mask import ComponentMask, _component_selection
 from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
@@ -30,9 +31,10 @@ from .spatial_function import _SpatialFunction, _is_spatial_callback
 class DirichletBC:
     """Prescribe constants, coordinate expressions, Functions or spatial callbacks.
 
-    With vector constants, select zero-based components or a ComponentMask.
-    For example, on boundary 1 use a full value (0, 0, -0.08 * dt) with
-    components=(2,) to leave the horizontal displacement unconstrained.
+    A vector Q space also accepts a vector UFL coordinate expression, a
+    compatible continuous Function on the same mesh or a NumPy callable
+    returning an array of shape (n, n_components) at n physical points.
+    Select zero-based components or a ComponentMask for any vector source.
     """
 
     space: FunctionSpace
@@ -41,7 +43,7 @@ class DirichletBC:
     components: tuple[int, ...] | None = field(default=None, kw_only=True)
     component_mask: ComponentMask | None = field(default=None, kw_only=True)
     _selection: tuple[bool, ...] = field(init=False, default=(), repr=False, compare=False)
-    _expression: CoordinateBoundaryValue | None = field(
+    _expression: CoordinateBoundaryValue | VectorCoordinateBoundaryValue | None = field(
         init=False, default=None, repr=False, compare=False,
     )
 
@@ -59,19 +61,16 @@ class DirichletBC:
         object.__setattr__(self, "components", components)
         object.__setattr__(self, "_selection", selection)
         if isinstance(self.value, Function):
-            if self.value.function_space is not self.space:
+            if shape:
+                validate_vector_boundary_function(self.space.dof_handler, self.value, shape[0])
+            elif self.value.function_space is not self.space:
                 raise ValueError("The boundary Function must use the exact DirichletBC space")
-            if shape:
-                raise ValueError("A boundary Function requires a scalar nodal space")
         elif isinstance(self.value, Expr):
-            if shape:
-                raise ValueError("Vector DirichletBC expects one finite value per component")
-            object.__setattr__(self, "_expression", CoordinateBoundaryValue(
-                self.value, self.space.ufl_domain(),
-            ))
+            domain = self.space.ufl_domain()
+            expression = (VectorCoordinateBoundaryValue(self.value, domain, shape[0])
+                          if shape else CoordinateBoundaryValue(self.value, domain))
+            object.__setattr__(self, "_expression", expression)
         elif _is_spatial_callback(self.value):
-            if shape:
-                raise ValueError("A boundary callback requires a scalar nodal space")
             _check_dimensions("DirichletBC", self.value)
         elif shape:
             try:
@@ -547,19 +546,24 @@ def _boundary_values(space, bcs, mapping):
     conditions = []
     discrete_conditions = {}
     callback_conditions = []
+    vector_conditions = []
     for bc in bcs:
         if not isinstance(bc, DirichletBC) or bc.space.dof_handler is not space.dof_handler:
             raise ValueError("Boundary conditions must use the system's DoF handler")
         bc.space.validate_layout()
         boundary = None if bc.boundary == "on_boundary" else bc.boundary
         value = bc._expression if bc._expression is not None else bc.value
-        if isinstance(value, Function):
+        if space.ufl_element().reference_value_shape and (
+            isinstance(value, (Function, VectorCoordinateBoundaryValue)) or _is_spatial_callback(value)
+        ):
+            vector_conditions.append((len(conditions), boundary, value, bc._selection))
+        elif isinstance(value, Function):
             if bc.space is not space:
                 raise ValueError("The boundary Function must use the exact system space")
             discrete_conditions.setdefault(value, []).append((len(conditions), boundary))
         elif bc._expression is None and _is_spatial_callback(value):
             callback_conditions.append((len(conditions), boundary, value))
-        if bc._selection and space.finite_element.n_components > 1:
+        elif bc._selection and space.finite_element.n_components > 1:
             value = _native()._interpolate_vector_boundary_values(
                 space.dof_handler._handle, boundary, value, mapping, bc._selection,
             )
@@ -573,7 +577,11 @@ def _boundary_values(space, bcs, mapping):
         values = evaluate_boundary_callback(space.dof_handler, boundary, callback, mapping)
         space.validate_layout()
         conditions[position] = (boundary, values)
-    return conditions, bool(callback_conditions)
+    for position, boundary, value, selection in vector_conditions:
+        values = evaluate_vector_boundary(space.dof_handler, boundary, value, mapping, selection)
+        space.validate_layout()
+        conditions[position] = (boundary, values)
+    return conditions, bool(callback_conditions or vector_conditions)
 
 
 def prepare_constraints(space, bcs=(), *, mapping=None):
