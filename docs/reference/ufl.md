@@ -22,8 +22,8 @@ test/trial slots and output expressions. A pure `dx` form also exposes
 directly on the lowered form. For forms with facets, use `groups`.
 
 A `dealii_ufl.forms.FormLoweringError` signals an unsupported expression,
-domain or integral. The compiler supports real single-domain H¹ cell
-integrals on intervals, triangles, quadrilaterals and hexahedra, with ranks
+domain or integral. The compiler supports real single-domain H¹ and scalar
+L² identity-pullback cell integrals on intervals, triangles, quadrilaterals and hexahedra, with ranks
 0–2 and separate linearity in each argument. The tests cover P1 and P2
 triangles, intervals embedded in two or three dimensions, and triangular
 and quadrilateral surfaces in three dimensions. The caller supplies coordinates and field
@@ -32,7 +32,7 @@ outside the supported subset.
 
 ### Exterior facet dispatch
 
-Scalar H¹ linear and bilinear forms can use `ds` and `ds(id)`, alone or
+Scalar H¹ and L² identity-pullback linear and bilinear forms can use `ds` and `ds(id)`, alone or
 alongside `dx`. The pointwise `integral_type` is `"cell"` or
 `"exterior_facet"`. The `subdomain_id` is `"everywhere"` or the explicit
 nonnegative integer boundary ID, including zero. The
@@ -80,11 +80,51 @@ templated header interfaces as cell kernels.
 
 Supported scalar predicates are `lt`, `le`, `gt` and `ge` in
 argument-independent `conditional` expressions. Unsupported cases include
-interior facet measures, explicit restrictions, jumps, averages, cell
-markers, a facet normal in a volume integral, mixed domains, complex data,
+explicit restrictions on exterior facets, cell markers, a facet normal
+in a volume integral, mixed domains, complex data,
 test-dependent predicates and unsupported pullbacks. See the
 [standalone tutorial](../tutorials/compiler.md#piecewise-coefficients)
 for the piecewise step-6 coefficient and its strict interface test.
+
+### Interior facet dispatch
+
+The standalone compiler lowers scalar H¹ and discontinuous L²
+identity-pullback forms with whole-interface `dS`, alone or alongside
+`dx`, `ds` and `ds(id)`. For example, on a scalar DG space:
+
+```python
+p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+facet = lower_form(ufl.jump(p) * ufl.jump(v) * ufl.dS).groups[0].pointwise
+```
+
+The descriptor has `integral_type == "interior_facet"` and
+`subdomain_id == "everywhere"`. Interior facet IDs and marker data
+are unsupported. The Python native assembly path rejects the two-sided
+descriptor until it can traverse and assemble cell pairs.
+
+Each input occupies one scalar position in the order of `facet.inputs`.
+Coefficient slots identify the original operand, then side, value or
+physical gradient, component and axis. Constants and coordinates are
+shared, even if they were explicitly restricted. Normal slots identify
+the outward unit normal for the indicated side. The caller aligns
+quadrature points physically before packing a sample. At the same point,
+the two normals are opposite and the coordinate is shared.
+
+Use explicit restrictions for test and trial traces, discontinuous
+coefficients, gradients and normals. A continuous coefficient's
+unrestricted value is sampled on the plus side. UFL expands `jump`
+and `avg` into the restricted quantities. Gradients are physical
+derivatives of the trace's cell field.
+
+Each test or trial slot has `side="+"` or `side="-"`. List all plus
+slots first and all minus slots second, using the same ordered quantities
+on both sides. Within a side, put the value first and gradients in
+physical-axis order. Return the linear output as two consecutive side
+vectors. For a bilinear form, interpret the flat output as a row-major
+matrix of test slots by trial slots. Its blocks are plus/plus,
+plus/minus, minus/plus and minus/minus. The example returns those four
+value coefficients as `(1, -1, -1, 1)`. The kernel does not traverse
+faces, contract basis functions or apply quadrature weights.
 
 ## Expression analysis
 
@@ -206,7 +246,8 @@ argument slots. Expressions use version 4 with `kind: "expression"` and
 `output_shape`, for example `[]`, `[4]` or `[2, 2]`. Exterior facets use version 5 with
 `integral: "exterior_facet"`, form rank, argument slots, `subdomain_id` and
 `quadrature_degree`. Facet selectors and explicit degrees get separate
-artifacts even when they produce identical C++. Cache each group separately.
+artifacts even when they produce identical C++. Interior facets use version 6
+with sided slots and the same C ABI. Cache each group separately.
 The manifests share the v1 C ABI, with sample-major batch rows and
 the first failing active row reported as a one-based status. Different
 shapes, dimensions or layout kinds get separate cache entries even when

@@ -41,6 +41,15 @@ def exterior_faces(cell):
     return ((i, face.boundary_id) for i, face in enumerate(cell.faces()) if face.at_boundary)
 
 
+def test_runtime_rejects_compiler_only_interior_facets(tmp_path):
+    space = square()
+    p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    form = p * v * ufl.dx + ufl.jump(p) * ufl.jump(v) * ufl.dS
+    with pytest.raises(ValueError, match="native assembly does not yet support"):
+        d.assemble(form, cache_dir=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("simplex", [False, True])
 def test_pure_exterior_and_additive_markers(tmp_path, simplex):
     V = square(simplex=simplex)

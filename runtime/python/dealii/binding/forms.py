@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from dealii_ufl.forms import LoweredForm, lower_form
+from dealii_ufl.forms import FormLoweringError, LoweredForm, lower_form
 from dealii_ufl.ir import PointwiseForm
 from dealii_ufl.jit import compile_kernel
 from dealii_ufl.jit.kernel import Kernel
@@ -123,6 +123,11 @@ def bind_form(form, *, cache_dir, compiler="c++"):
     """Lower a UFL form, check its native objects and compile its point kernels."""
     _check_dimensions("bind_form", form)
     lowered = lower_form(form)
+    if any(group.pointwise.integral_type == "interior_facet" for group in lowered.groups):
+        raise FormLoweringError(
+            "interior_facet (dS) kernels are available in the compiler; "
+            "native assembly does not yet support their two-sided layout"
+        )
     domain = lowered.domain
     if not isinstance(domain, _Domain):
         raise ValueError("The form must be defined on a dealii Triangulation")

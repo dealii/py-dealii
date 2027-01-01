@@ -177,7 +177,8 @@ Use fixed input arrays, then seeded nonsymmetric gradients and directions. Compa
 | Different slot counts | For v ∂ₓp with both trial gradient components retained, the sole test row is [1, 0] |
 | Coefficients and constants | Swap two unequal coefficient fields and check operand order. Change a constant in place and verify that outputs change without recompiling |
 | Exterior facets | Compare mixed and facet-only scalar forms to a Gaussian normal derivative and Robin factors with rotated normals. Check additive global and tagged groups, ID zero, binding order and facet cache layouts |
-| Unsupported input | Reject interior facet integrals, unsupported selectors, a second domain, an unsupported element and nonlinear use of a test argument with a useful diagnostic |
+| Interior facets | Compare both load sides and all four matrix blocks of diffusion and upwind fluxes against independent references. Exercise swapped orientations and lazy zero-speed evaluation. |
+| Unsupported input | Reject unsupported selectors and unqualified discontinuous traces, a second domain, an unsupported element and nonlinear use of a test argument with a useful diagnostic |
 | Artifact lifecycle | Concurrent cache miss, corrupted manifest, compile failure followed by retry, incompatible target, and safe use after the originating Python scope exits |
 
 Install the compiler package alone with no deal.II or runtime bindings on the search path. Generate a header without invoking a compiler. Then compile a standalone `double` consumer and compare it with scalar and batched JIT calls. In a separate deal.II consumer instantiate the same header with `dealii::VectorizedArray<double>`. Compare active lanes individually. Include invalid inputs in masked lanes and a failing active lane. Check that the full tangent applied to a direction agrees with the directly generated action.

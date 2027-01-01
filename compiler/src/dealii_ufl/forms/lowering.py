@@ -1,4 +1,4 @@
-"""Pointwise analysis for real H¹ forms and expressions in physical coordinates."""
+"""Pointwise analysis for real finite element forms and expressions in physical coordinates."""
 
 from dataclasses import dataclass, replace
 from functools import cache
@@ -47,7 +47,7 @@ class LoweredForm:
     def _cell_group(self):
         if len(self.groups) == 1 and self.groups[0].pointwise.integral_type == "cell":
             return self.groups[0]
-        raise FormLoweringError("Forms with exterior facets require dispatch through groups")
+        raise FormLoweringError("Forms with facet integrals require dispatch through groups")
 
     @property
     def pointwise(self) -> PointwiseForm:
@@ -143,10 +143,11 @@ _COMPARISONS = {
 
 class _Factorization:
     def __init__(self, arguments, coefficients, constants, geometric_dimension, *,
-                 exterior_facet=False, cell_integral=False):
+                 exterior_facet=False, interior_facet=False, cell_integral=False):
         self.geometric_dimension = geometric_dimension
         self.arguments = arguments
         self.exterior_facet = exterior_facet
+        self.interior_facet = interior_facet
         self.cell_integral = cell_integral
         self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
         self.constant_numbers = {value: i for i, value in enumerate(constants)}
@@ -159,14 +160,37 @@ class _Factorization:
         index = self.inputs.setdefault(Input(source, number, slot), len(self.inputs))
         return {(): Expr("input", value=index)}
 
-    def _terminal(self, terminal, component):
+    def _restriction_side(self, node, side):
+        if not self.interior_facet:
+            raise FormLoweringError("Unsupported trace restriction outside an interior facet integral")
+        if side is not None:
+            raise FormLoweringError("Expected one + or - trace restriction on an interior facet")
+        return node.side()
+
+    def _terminal(self, terminal, component, side):
         axis = None
-        if isinstance(terminal, classes.Grad):
+        while isinstance(terminal, (classes.Restricted, classes.Grad)):
+            if isinstance(terminal, classes.Restricted):
+                side = self._restriction_side(terminal, side)
+            else:
+                if not component or axis is not None:
+                    raise FormLoweringError("Expected a first physical gradient component")
+                component, axis = component[:-1], component[-1]
             (terminal,) = terminal.ufl_operands
-            if not component:
-                raise FormLoweringError("Expected an indexed gradient component")
-            component, axis = component[:-1], component[-1]
-        slot = Slot("value" if axis is None else "gradient", component, axis)
+
+        if isinstance(terminal, (classes.Constant, classes.SpatialCoordinate)):
+            # Both traces have the same physical point and global constants.
+            side = None
+        elif self.interior_facet and side is None:
+            if (isinstance(terminal, classes.Coefficient) and axis is None
+                    and terminal.ufl_function_space().ufl_element().sobolev_space == ufl.H1):
+                side = "+"
+            else:
+                raise FormLoweringError(
+                    "interior_facet requires an explicit + or - trace for arguments, "
+                    "discontinuous coefficients, gradients and normals"
+                )
+        slot = Slot("value" if axis is None else "gradient", component, axis, side)
 
         if isinstance(terminal, classes.Argument):
             number = terminal.number()
@@ -190,7 +214,7 @@ class _Factorization:
         if isinstance(terminal, classes.FacetNormal):
             if axis is not None:
                 raise FormLoweringError("FacetNormal gradients are unsupported")
-            if not self.exterior_facet:
+            if not (self.exterior_facet or self.interior_facet):
                 raise FormLoweringError(
                     "FacetNormal values are supported only on exterior facets in forms "
                     "or with facet=True in expressions"
@@ -199,26 +223,30 @@ class _Factorization:
 
         raise FormLoweringError(f"Unsupported terminal {type(terminal).__name__}")
 
-    def factors(self, node):
-        if node not in self.memo:
-            self.memo[node] = self._factors(node)
-        return self.memo[node]
+    def factors(self, node, side=None):
+        key = (node, side)
+        if key not in self.memo:
+            self.memo[key] = self._factors(node, side)
+        return self.memo[key]
 
-    def _factors(self, node):
+    def _factors(self, node, side):
         if isinstance(node, classes.Zero):
             return {(): _ZERO}
         if isinstance(node, (classes.IntValue, classes.FloatValue)):
             return {(): _literal(node)}
+        if isinstance(node, classes.Restricted):
+            (operand,) = node.ufl_operands
+            return self.factors(operand, self._restriction_side(node, side))
         if isinstance(node, classes.Indexed):
             terminal, index = node.ufl_operands
-            return self._terminal(terminal, tuple(int(i) for i in index.indices()))
+            return self._terminal(terminal, tuple(int(i) for i in index.indices()), side)
         if isinstance(node, (classes.Argument, classes.Coefficient, classes.Constant,
                              classes.CellDiameter)):
-            return self._terminal(node, ())
+            return self._terminal(node, (), side)
         if isinstance(node, classes.Conditional):
-            return self._conditional(node)
+            return self._conditional(node, side)
 
-        operands = tuple(self.factors(arg) for arg in node.ufl_operands)
+        operands = tuple(self.factors(arg, side) for arg in node.ufl_operands)
         if isinstance(node, classes.Sum):
             return _sum_polynomials(*operands)
         if isinstance(node, classes.Product):
@@ -232,7 +260,7 @@ class _Factorization:
             raise FormLoweringError(f"Unsupported scalar UFL operation {type(node).__name__}")
         return {(): Expr(operation, tuple(self._independent(node, arg) for arg in operands))}
 
-    def _conditional(self, node):
+    def _conditional(self, node, side):
         predicate, true_branch, false_branch = node.ufl_operands
         comparison = _COMPARISONS.get(type(predicate))
         if comparison is None:
@@ -242,10 +270,10 @@ class _Factorization:
             )
         self.has_conditional = True
         condition = Expr(comparison, tuple(
-            self._independent(predicate, self.factors(operand))
+            self._independent(predicate, self.factors(operand, side))
             for operand in predicate.ufl_operands
         ))
-        left, right = self.factors(true_branch), self.factors(false_branch)
+        left, right = self.factors(true_branch, side), self.factors(false_branch, side)
         # A branch may have a zero coefficient for a slot used by its peer.
         return {
             key: Expr("conditional", (condition, left.get(key, _ZERO), right.get(key, _ZERO)))
@@ -277,7 +305,10 @@ class _Factorization:
                 polynomial.get(((0, i), (1, j)), _ZERO) for i in test_slots for j in trial_slots
             )
         inputs = tuple(self.inputs)
-        if self.exterior_facet:
+        if self.interior_facet:
+            ordered = tuple(sorted(inputs, key=_interior_input_key))
+            inputs, outputs = _reorder_inputs(inputs, outputs, ordered)
+        elif self.exterior_facet:
             inputs, outputs = _order_facet_geometry(inputs, outputs)
         return PointwiseForm(
             self.geometric_dimension, rank, inputs, test_slots, trial_slots, outputs,
@@ -303,7 +334,16 @@ class _Factorization:
                 for component in components
                 for axis in range(self.geometric_dimension)
             )
+        if self.interior_facet:
+            return tuple(replace(slot, side=side) for side in ("+", "-") for slot in slots)
         return tuple(slots)
+
+
+def _interior_input_key(field):
+    source_order = {"coefficient": 0, "constant": 1, "coordinate": 2, "normal": 3}
+    slot = field.slot
+    return (source_order[field.source], field.number, slot.side == "-",
+            slot.quantity == "gradient", slot.component, slot.axis)
 
 
 def _order_facet_geometry(inputs, outputs):
@@ -316,6 +356,10 @@ def _order_facet_geometry(inputs, outputs):
             (slot for slot in inputs if slot.source == source), key=lambda slot: slot.slot.component
         )
     )
+    return _reorder_inputs(inputs, outputs, ordered)
+
+
+def _reorder_inputs(inputs, outputs, ordered):
     if ordered == inputs:
         return inputs, outputs
     indices = {slot: index for index, slot in enumerate(ordered)}
@@ -364,17 +408,22 @@ def _reference_cell(domain):
     return cell.cellname
 
 
-def _check_fields(fields):
+def _check_fields(fields, *, allow_scalar_dg=False):
     for field in fields:
         element = field.ufl_function_space().ufl_element()
+        supported_space = element.sobolev_space == ufl.H1 or (
+            allow_scalar_dg and not field.ufl_shape and element.sobolev_space == ufl.L2
+        )
         if (
             len(field.ufl_shape) > 1
-            or element.sobolev_space != ufl.H1
+            or not supported_space
             or element.pullback != ufl.identity_pullback
             or getattr(element, "is_mixed", False)
         ):
             raise FormLoweringError(
-                f"Expected a scalar or vector H1 field with identity pullback, got {element}"
+                "Expected a scalar or vector H1 field"
+                + (" or scalar L2 field" if allow_scalar_dg else "")
+                + f" with identity pullback, got {element}"
             )
 
 
@@ -394,9 +443,15 @@ def _check_integral(integral, domain, arguments):
         pair = (domain.topological_dimension, domain.geometric_dimension)
         if any(arg.ufl_shape for arg in arguments) or (not arguments and pair != (2, 2)):
             raise FormLoweringError("Exterior facets require a scalar H1 linear or bilinear form")
+    elif kind == "interior_facet":
+        if selector != "everywhere":
+            raise FormLoweringError("Unsupported interior_facet selector; expected everywhere")
+        if any(arg.ufl_shape for arg in arguments):
+            raise FormLoweringError("interior_facet requires scalar form arguments")
     else:
         raise FormLoweringError(
-            f"Unsupported integral type {kind}; expected cell (dx) or exterior facet (ds)"
+            f"Unsupported integral type {kind}; expected cell (dx), exterior facet (ds)"
+            " or interior facet (dS)"
         )
 
     if integral.subdomain_data() is not None:
@@ -407,8 +462,11 @@ def _check_integral(integral, domain, arguments):
     ):
         raise FormLoweringError("An integrand references a foreign UFL mesh domain")
     for node in unique_pre_traversal(integrand):
-        if isinstance(node, (classes.Restricted, classes.CellAvg, classes.FacetAvg)):
+        if (isinstance(node, (classes.CellAvg, classes.FacetAvg))
+                or (kind != "interior_facet" and isinstance(node, classes.Restricted))):
             raise FormLoweringError("Restrictions, jumps and averages are not supported")
+        if kind == "interior_facet" and isinstance(node, classes.Coefficient) and node.ufl_shape:
+            raise FormLoweringError("interior_facet requires scalar coefficient fields")
         if kind == "cell" and isinstance(node, classes.FacetNormal):
             raise FormLoweringError("FacetNormal values are supported only on exterior facets")
 
@@ -426,6 +484,7 @@ def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients
     factorization = _Factorization(
         arguments, coefficients, constants, domain.geometric_dimension,
         exterior_facet=kind == "exterior_facet",
+        interior_facet=kind == "interior_facet",
         cell_integral=kind == "cell",
     )
     polynomial = {}
@@ -459,7 +518,8 @@ def lower_form(form):
 
     Input numbers refer to the original form operands across all groups. Each
     group has its own test/trial slots, with values before physical gradients
-    in component-major order. The kernels do not apply quadrature weights.
+    in component-major order. Interior facets repeat that layout for the plus
+    and minus sides. The kernels do not apply quadrature weights.
     """
     if not isinstance(form, ufl.Form):
         raise FormLoweringError("Expected a UFL Form")
@@ -476,7 +536,7 @@ def lower_form(form):
     if len(cell_keys) > 1:
         raise FormLoweringError("Cell integrals must use consistent quadrature metadata")
     coefficients, constants = tuple(form.coefficients()), tuple(form.constants())
-    _check_fields(arguments + coefficients)
+    _check_fields(arguments + coefficients, allow_scalar_dg=True)
     try:
         data = compute_form_data(
             form,
