@@ -6,6 +6,7 @@
 #include "native_types.h"
 
 #include <deal.II/fe/fe_dgq.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/numerics/data_out.h>
 
@@ -75,11 +76,16 @@ namespace py_dealii
           mesh.validate_mapping(*this->mapping);
 
         const auto &element = handler.get_fe();
-        if ((element.degree == 0 &&
+        bool simplex_dg = false;
+        if constexpr (dim == 2 && spacedim == 2)
+          simplex_dg =
+            dynamic_cast<const dealii::FE_SimplexDGP<dim, spacedim> *>(&element) != nullptr;
+
+        if ((element.degree == 0 && !simplex_dg &&
              dynamic_cast<const dealii::FE_DGQ<dim, spacedim> *>(&element) == nullptr) ||
-            (cell.is_simplex() && element.degree != 1 && element.degree != 2))
+            (cell.is_simplex() && element.degree > 2))
           throw std::invalid_argument(
-            "DataOut needs a positive field degree, scalar FE_DGQ(0), or triangle degree 1 or 2");
+            "DataOut needs a positive field degree, scalar FE_DGQ(0), or a supported triangle degree up to 2");
         // Even a constant field needs the vertices of each output cell.
         const unsigned int field_subdivisions = std::max(1u, element.degree);
         if (subdivisions == 0)

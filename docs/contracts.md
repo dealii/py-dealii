@@ -20,9 +20,11 @@ owner checks, array conventions and step-6 assembly paths.
 
 Populate a `Triangulation` with `GridGenerator` before symbolic use. Support `FunctionSpace(tria, "Lagrange", k)`, with explicit `"Q"` on quadrilaterals, and `FunctionSpace(tria, fe, dh)` with the supplied element already distributed on the supplied handler. Validate triangulation and element identity and the current DoF layout. Both paths use the same domain in `ufl.SpatialCoordinate(tria)`, `ufl.dx(domain=tria)`, `ufl.TrialFunction(V)`, `ufl.grad(u)` and `ufl.derivative(Pi, u, v)`. Assembly and solve get the default geometry from `tria.get_default_mapping()`.
 
-Scalar discontinuous tensor-product spaces use `FE_DGQ`. Construct one with
-`FunctionSpace(tria, "DG", k)`, `"DGQ"`, or `"Discontinuous Lagrange"`
-for any supported nonnegative degree, including zero. The explicit
+Scalar discontinuous spaces use `FE_DGQ` on tensor-product cells and
+`FE_SimplexDGP` on planar triangles. Construct either with
+`FunctionSpace(tria, "DG", k)` or `"Discontinuous Lagrange"` for a supported
+nonnegative degree. The triangle element supports degrees 0 through 3.
+The explicit `"DGQ"` spelling selects tensor-product cells. The explicit
 `FunctionSpace(tria, fe, dh)` path accepts the same element on a current
 distributed layout. The field uses an L² UFL element with the identity
 pullback. The mesh keeps its continuous coordinate element. Each active cell

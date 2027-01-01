@@ -21,7 +21,7 @@ _NATIVE_EXPORTS = {
     "TriangulationCell", "TriangulationFace", "DoFCell", "DoFLevelCell",
     "DynamicSparsityPattern", "SparsityPattern",
     "SparseMatrix",
-    "FE_DGQ", "FE_Nothing",
+    "FE_DGQ", "FE_SimplexDGP", "FE_Nothing",
 }
 
 _SHARED_EXPORTS = {
