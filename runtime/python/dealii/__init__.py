@@ -93,6 +93,7 @@ __all__ = [
     "QTrapezoid",
     "Quadrature",
     "QuadratureData",
+    "RefinementCase",
     "SolveReport",
     "SolverCG",
     "SolverControl",

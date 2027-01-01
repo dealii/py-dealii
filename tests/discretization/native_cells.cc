@@ -209,6 +209,42 @@ namespace
     check(owner->generation() == refined_geometry, "coarsening marks must preserve geometry generation");
   }
 
+  template <int dim>
+  void
+  check_refinement_case(const dealii::RefinementCase<dim> cut,
+                        const unsigned int child_count)
+  {
+    using Case = dealii::RefinementCase<dim>;
+    auto owner = std::make_shared<TriangulationHandle<dim, dim>>();
+    std::array<double, dim> lower{}, upper{};
+    upper.fill(1.);
+    const std::vector<unsigned int> repetitions(dim, 1);
+    owner->subdivided_hyper_rectangle(repetitions, lower, upper, false);
+    const auto &mesh = owner->native();
+    const TriangulationCellHandle<dim> active(owner, mesh.begin_active(), owner->generation());
+    const auto mark = owner->marking_generation();
+    active.set_refine_flag(cut);
+    active.set_refine_flag(cut);
+    check(owner->marking_generation() == mark + 1, "identical cuts must not advance marking twice");
+    check(active.refine_flag_set() == cut, "wrong requested refinement case");
+    check(active.refinement_case() == Case::no_refinement, "pending flag leaked into executed case");
+
+    dealii::Triangulation<dim> reference;
+    dealii::GridGenerator::hyper_cube(reference);
+    reference.begin_active()->set_refine_flag(cut);
+    check(owner->prepare_coarsening_and_refinement() ==
+            reference.prepare_coarsening_and_refinement(),
+          "preparation outcome differs from native");
+    check(active.refine_flag_set() == reference.begin_active()->refine_flag_set(),
+          "prepared case differs from native");
+    owner->execute_coarsening_and_refinement();
+    reference.execute_coarsening_and_refinement();
+    const TriangulationCellHandle<dim> parent(owner, mesh.begin(0), owner->generation());
+    check(parent.refinement_case() == reference.begin(0)->refinement_case(),
+          "executed refinement case differs from native");
+    check(parent.children().size() == child_count, "wrong child count for directional cut");
+  }
+
   void
   check_triangle_geometry()
   {
@@ -249,6 +285,11 @@ main()
 {
   try
     {
+      check_refinement_case<2>(dealii::RefinementCase<2>::cut_x, 2);
+      check_refinement_case<2>(dealii::RefinementCase<2>::cut_y, 2);
+      check_refinement_case<3>(dealii::RefinementCase<3>::cut_z, 2);
+      check_refinement_case<3>(dealii::RefinementCase<3>::cut_yz, 4);
+      check_refinement_case<3>(dealii::RefinementCase<3>::cut_xyz, 8);
       check_hyper_L();
       check_coarse_fine_neighbors();
       check_mesh_copy();

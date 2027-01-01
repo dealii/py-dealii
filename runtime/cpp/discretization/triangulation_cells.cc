@@ -421,7 +421,7 @@ namespace py_dealii
   bool
   TriangulationCellHandle<dim>::refine_flag() const
   {
-    return static_cast<bool>(active_cell()->refine_flag_set());
+    return static_cast<bool>(refine_flag_set());
   }
 
   template <int dim>
@@ -432,16 +432,34 @@ namespace py_dealii
   }
 
   template <int dim>
+  dealii::RefinementCase<dim>
+  TriangulationCellHandle<dim>::refine_flag_set() const
+  {
+    return active_cell()->refine_flag_set();
+  }
+
+  template <int dim>
+  dealii::RefinementCase<dim>
+  TriangulationCellHandle<dim>::refinement_case() const
+  {
+    return native()->refinement_case();
+  }
+
+  template <int dim>
   void
-  TriangulationCellHandle<dim>::set_refine_flag() const
+  TriangulationCellHandle<dim>::set_refine_flag(
+    const dealii::RefinementCase<dim> refinement) const
   {
     const auto &cell = active_cell();
     if (cell->coarsen_flag_set())
       throw std::invalid_argument("the cell is already flagged for coarsening");
-    if (cell->refine_flag_set() != dealii::RefinementCase<dim>::isotropic_refinement)
+    if (refinement && refinement != dealii::RefinementCase<dim>::isotropic_refinement &&
+        !cell->reference_cell().is_hyper_cube())
+      throw std::invalid_argument("directional refinement requires a hypercube cell");
+    if (cell->refine_flag_set() != refinement)
       {
         owner->note_flags_change();
-        cell->set_refine_flag();
+        cell->set_refine_flag(refinement);
       }
   }
 

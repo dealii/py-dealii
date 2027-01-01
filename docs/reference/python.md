@@ -773,6 +773,41 @@ For a function outside the target finite element space, interior values
 carry interpolation error. An L² projection would instead impose a
 variational condition on the error.
 
+## Directional cell refinement
+
+Use `d.RefinementCase` on planar quadrilaterals and
+`d.Dimensions(3).RefinementCase` on hexahedra. `cut_axis(i)` creates a cut
+along one zero-based reference-cell axis. The named cases include `cut_x`,
+`cut_y` and, in 3D, `cut_z`. Combine cuts with `|`, for example
+`cases.cut_x | cases.cut_z` in 3D. A cut follows the cell's local axes
+even on a rotated mesh. Triangles keep their isotropic refinement path.
+
+```python
+tria = d.Triangulation()
+d.GridGenerator.hyper_cube(tria)
+cell = next(iter(tria.active_cells()))
+parent_id = cell.id
+cell.set_refine_flag(axis=0)                 # also accepts d.RefinementCase.cut_x
+pending = cell.refine_flag_set()             # or cell.pending_refinement_case
+tria.prepare_coarsening_and_refinement()
+tria.execute_coarsening_and_refinement()
+parent = next(cell for cell in tria.cells() if cell.level == 0 and cell.id == parent_id)
+executed = parent.refinement_case()          # or parent.executed_refinement_case
+```
+
+A call to `cell.set_refine_flag()` requests isotropic refinement, the
+combination of all local axes. Both triangulation and DoF cells expose
+the active cell's pending flag. `cell.refine_flag` still reports whether
+a refinement flag is set, and `clear_refine_flag()` restores the
+`no_refinement` case. A cell cannot be flagged for both coarsening and
+refinement.
+
+Preparation may adjust the flags to regularize the mesh. Read the
+executed case on a current parent cell from `tria.cells()`; its
+`children()` are the direct children produced by that subdivision. On
+an active cell the executed case is `no_refinement`. Mesh changes
+invalidate earlier cell handles and require a current DoF layout.
+
 ## Solution transfer
 
 ```text wrap

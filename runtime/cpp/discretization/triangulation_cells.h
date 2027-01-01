@@ -92,7 +92,10 @@ namespace py_dealii
 
     bool refine_flag() const;
     bool coarsen_flag() const;
-    void set_refine_flag() const;
+    dealii::RefinementCase<dim> refine_flag_set() const;
+    dealii::RefinementCase<dim> refinement_case() const;
+    void set_refine_flag(dealii::RefinementCase<dim> refinement =
+                           dealii::RefinementCase<dim>::isotropic_refinement) const;
     void clear_refine_flag() const;
     void set_coarsen_flag() const;
     void clear_coarsen_flag() const;
