@@ -19,6 +19,7 @@ namespace py_dealii
   void register_face_data(nb::module_ &module);
   void register_derivative_approximation(nb::module_ &module);
   void register_multigrid_constraints(nb::module_ &module);
+  void register_projection(nb::module_ &module);
 
   void
   register_pair_2_2(nb::module_ &module)
@@ -49,6 +50,7 @@ namespace py_dealii
     register_derivative_approximation(module);
     register_kelly_estimator(module);
     register_fe_values<2>(module);
+    register_projection(module);
     register_fe_interface_values<2>(module, handler);
     register_dof_support_points(module);
     register_grid_msh(module);

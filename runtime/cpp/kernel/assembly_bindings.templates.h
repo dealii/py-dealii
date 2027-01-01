@@ -1064,6 +1064,9 @@ namespace py_dealii::detail
                  "quadrature_points_per_axis"_a, "form"_a);
       module.def("_snapshot_assembly_constraints", &snapshot_assembly_constraints,
                  "layout"_a, "mapping"_a, "constraints"_a);
+      module.def("_prepare_assembly_constraints", &prepare_assembly_constraints,
+                 "layout"_a, "mapping"_a, "bcs"_a, "constraints"_a.none(),
+                 "sampled_geometry"_a);
       module.def("assemble_system", &assemble_system, "layout"_a, "mapping"_a,
                  "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a,
                  "constraints"_a.none() = nb::none(), "sampled_geometry"_a = false);

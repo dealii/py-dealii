@@ -32,6 +32,7 @@ from .multigrid import (
 )
 from .nonlinear import SolveReport
 from .point_evaluation import PointEvaluation
+from .projection import project
 from .system_assembler import SystemAssembler
 from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
@@ -131,6 +132,7 @@ __all__ = [
     "errornorms",
     "evaluate",
     "interpolate",
+    "project",
     "solve",
     "solver_additional_data",
     "SpatialFunction",
