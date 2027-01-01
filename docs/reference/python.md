@@ -2178,6 +2178,42 @@ before rebinding and rebuild matrices, constraints, preconditioners and solver
 state on the new layout. Old forms and fields continue to refer to their
 original layouts.
 
+## Quadrature sample point clouds
+
+Export committed `QuadratureData` as
+physical points with `data.to_vtk("stress")` or `data.to_pyvista("stress")`.
+Each sample becomes a vertex in the order of the stored cells and quadrature
+points. The point arrays `active_cell_index` and `quadrature_index` identify
+the originating cell and its zero-based sample index. Each MPI rank gets
+the points for its locally owned cells.
+
+```python
+import numpy as np
+import dealii as d
+
+tria = d.Triangulation()
+d.GridGenerator.hyper_cube(tria)
+data = d.QuadratureData(tria, d.QGauss(2), shape=(2, 2))
+with data.edit() as stress:
+    stress[...] = np.array([[2.0, 0.3], [0.7, 1.0]])
+
+cloud = data.to_pyvista("stress")
+cloud.save("stress.vtp")
+stress = cloud.point_data["stress"].reshape(-1, 3, 3)[:, :2, :2]
+```
+
+The exporters use the triangulation's current default mapping unless you
+supply `mapping=`. Move the mesh and export again to capture the new physical
+coordinates. Previously exported arrays retain their values and coordinates.
+After topology or ownership changes, create a current `QuadratureData`.
+
+Scalar samples yield one component. Spatial vectors use three components,
+with zero padding in two dimensions. Spatial tensors use nine row-major
+components, with the two-dimensional tensor in the upper-left block.
+Other sample shapes retain their flattened components in row-major order.
+`to_vtk()` returns a `vtkPolyData` and imports VTK when called.
+`to_pyvista()` returns a `pyvista.PolyData` and imports PyVista when called.
+
 ## Quadrature, constraints and assembly
 
 ```text wrap
