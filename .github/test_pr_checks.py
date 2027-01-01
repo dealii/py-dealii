@@ -180,23 +180,34 @@ class TrialTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected selector"):
             command({**self.PLAN, "selectors": ["--override-ini"]})
 
-    def test_full_runtime_result_remains_authoritative_during_trial(self):
+    def test_required_runtime_results_remain_authoritative_during_trial(self):
         workflow = RUNTIME_WORKFLOW.read_text()
         expected_suffix = workflow.split("\n          )\n", 1)[1].split("\n          CONTAINER", 1)[0]
-        for full_status, trial_status in ((1, 0), (0, 1)):
-            with self.subTest(full=full_status, trial=trial_status):
+        for serial_status, mpi_status, trial_status, expected_status in (
+            (1, 0, 0, 1),
+            (0, 2, 0, 2),
+            (0, 0, 1, 0),
+        ):
+            with self.subTest(serial=serial_status, mpi=mpi_status, trial=trial_status):
                 test = dedent(f"""\
                     set -e
                     python() {{ echo TrialRan; return {trial_status}; }}
+                    timed() {{
+                      if [[ "$2" == mpi-communicators ]]; then
+                        echo MpiRan
+                        return {mpi_status}
+                      fi
+                    }}
                     AFFECTED_RUNTIME_PLAN=fixture
                     set +e
                     (
                       set -e
-                      exit {full_status}
+                      exit {serial_status}
                     )
                     """) + dedent(expected_suffix)
                 run = subprocess.run(["bash"], input=test, text=True, capture_output=True)
-                self.assertEqual(run.returncode, full_status)
+                self.assertEqual(run.returncode, expected_status)
+                self.assertIn("MpiRan", run.stdout)
                 self.assertIn("TrialRan", run.stdout)
 
     def test_metadata_and_coverage_cannot_substitute_for_required_results(self):
