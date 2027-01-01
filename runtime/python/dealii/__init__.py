@@ -29,6 +29,7 @@ from .matrix_tools import MatrixTools
 from .multigrid import MGConstrainedDoFs, MGTools
 from .nonlinear import SolveReport
 from .point_evaluation import PointEvaluation
+from .particles import Particle, ParticleAccessor, ParticleHandler, Particles
 from .system_assembler import SystemAssembler
 from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
@@ -108,6 +109,10 @@ __all__ = [
     "SparseDirectUMFPACK",
     "SystemAssembler",
     "TableHandler",
+    "Particle",
+    "ParticleAccessor",
+    "ParticleHandler",
+    "Particles",
     "Triangulation",
     "VectorFunctionSpace",
     "VectorTools",

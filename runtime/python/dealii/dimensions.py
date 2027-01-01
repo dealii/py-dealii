@@ -98,6 +98,7 @@ _PLANNED_OPERATIONS = {
 
 _NAMESPACES = {
     "GridTools": {"minimal_cell_diameter", "maximal_cell_diameter", "move"},
+    "Particles": {"Particle", "ParticleAccessor", "ParticleHandler"},
     "FETools": {"interpolate", "interpolation_difference"},
     "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise"},
     "DoFTools": {

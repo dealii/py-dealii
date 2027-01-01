@@ -6,6 +6,7 @@
 #include "discretization/mesh_motion.h"
 #include "discretization/point_values.h"
 #include "discretization/quadrature_data.h"
+#include "discretization/particles.h"
 #include "discretization/sparsity_patterns.h"
 #include "output/convergence_table.h"
 #include "discretization/point_source.h"
@@ -73,6 +74,7 @@ NB_MODULE(_native, module)
   py_dealii::register_quadrature(module);
   py_dealii::register_fe_point_evaluation(module);
   py_dealii::register_discrete_time(module);
+  py_dealii::register_particles(module);
 
   module.def("_for_dimensions", [modules = std::move(modules)](const int dim, const int spacedim) -> nb::object {
     const auto entry = modules.find({dim, spacedim});
