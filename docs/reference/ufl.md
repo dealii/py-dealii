@@ -8,8 +8,24 @@ to describe UFL elements and is installed separately.
 ## Form analysis
 
 ```text wrap
-dealii_ufl.forms.lower_form(form)
+dealii_ufl.forms.lower_form(form, *, complex_mode=False)
 ```
+
+Use `complex_mode=True` to lower scalar complex forms in the standalone
+compiler. `inner(a, b)` conjugates `b`, while `dot(a, b)` multiplies
+without conjugation. Trial arguments are linear and test arguments are
+conjugate-linear. Complex constants, gradients, `conj`, `real`, `imag`,
+and scalar modulus are supported. Complex conditional comparisons are
+outside this subset.
+
+The generated complex kernel accepts `std::complex<double>` arrays through
+`evaluate_checked`. Its `evaluate_interleaved_checked` entry point accepts
+two doubles per logical slot, real part first. Both use the same test and
+trial slot order as the real kernel. Geometry inputs require a zero imaginary
+part. Quadrature weights are supplied by the caller. The Python JIT takes
+ordinary Python complex numbers, validates the same domains in scalar and
+batched calls, and distinguishes complex artifacts by scalar type, packing,
+and ABI revision.
 
 `lower_form` returns a `dealii_ufl.forms.LoweredForm` with the common
 `domain`, `rank`, original `coefficients` and `constants`, and a tuple of
