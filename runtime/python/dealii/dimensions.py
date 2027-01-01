@@ -65,6 +65,7 @@ _SHARED_EXPORTS = {
 
 _SUBMODULE_OPERATIONS = {
     "bind_form": "binding",
+    "rebind": "binding.rebind",
     "prepare_constraints": "assembly",
     "apply_constraints": "assembly",
     "update_constraints": "assembly",
@@ -81,6 +82,7 @@ _SUBMODULE_OPERATIONS = {
 _LINEAR_OPERATIONS = {
     "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace", "Function",
     "Constant", "DirichletBC", "bind_form", "assemble", "assemble_system",
+    "rebind",
     "prepare_constraints", "apply_constraints", "update_constraints", "solve", "BlockFunctionSpace",
 }
 
