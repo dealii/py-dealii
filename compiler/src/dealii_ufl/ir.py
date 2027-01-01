@@ -30,7 +30,7 @@ class Slot:
 
 @dataclass(frozen=True)
 class Input:
-    """A scalar sample of a coefficient, constant, coordinate or facet normal."""
+    """A scalar sample of a field, constant, geometry value or particle property."""
 
     source: str
     number: int
@@ -51,6 +51,14 @@ class Expr:
 
 
 @dataclass(frozen=True)
+class ParticleProperty:
+    """The name and shape of one discrete particle property."""
+
+    name: str
+    shape: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class PointwiseForm:
     """One integrand after factoring out the test and trial arguments.
 
@@ -60,7 +68,8 @@ class PointwiseForm:
     UFL lowering sets the reference cell and topological dimension. The
     existing dim argument describes the geometric dimension. Manually
     constructed forms default to a full-dimensional cell layout. The
-    integration metadata describes the caller's dispatch for this kernel.
+    integration metadata describes the caller's dispatch for this kernel. Particle
+    input numbers index the structural names and shapes in particle_properties.
     """
 
     dim: int
@@ -71,9 +80,10 @@ class PointwiseForm:
     outputs: tuple[Expr, ...]
     reference_cell: str | None = None
     topological_dimension: int | None = None
-    integral_type: Literal["cell", "exterior_facet", "interior_facet"] = "cell"
+    integral_type: Literal["cell", "exterior_facet", "interior_facet", "particle"] = "cell"
     subdomain_id: int | Literal["everywhere"] = "everywhere"
     quadrature_degree: int | None = None
+    particle_properties: tuple[ParticleProperty, ...] = ()
 
     def __post_init__(self):
         if self.topological_dimension is None:
