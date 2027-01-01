@@ -4,6 +4,13 @@ from .dimensions import _DEFAULT_PAIR, _check_dimensions, _native_backend
 from .model.objects import DoFHandler, Function
 
 
+def _constructor_layout(dh):
+    if not isinstance(dh, DoFHandler):
+        raise TypeError("Expected a dealii DoFHandler")
+    _check_dimensions("AffineConstraints", dh, expected=_DEFAULT_PAIR)
+    return dh._handle
+
+
 def _population_layout(operation, dh, constraints):
     if not isinstance(dh, DoFHandler):
         raise TypeError("Expected a dealii DoFHandler")

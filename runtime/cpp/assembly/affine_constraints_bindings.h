@@ -10,6 +10,8 @@
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <new>
+
 namespace py_dealii::assembly
 {
   namespace nb = nanobind;
@@ -26,6 +28,89 @@ namespace py_dealii::assembly
     if (!nb::try_cast(integer, result, false) || result >= size)
       throw std::out_of_range("the DoF index is out of range");
     return result;
+  }
+
+  inline nb::tuple
+  constraint_sequence(nb::handle value, const char *description)
+  {
+    if (PyUnicode_Check(value.ptr()) || PyBytes_Check(value.ptr()) || PyDict_Check(value.ptr()))
+      throw nb::type_error(description);
+    auto result = nb::steal<nb::tuple>(PySequence_Tuple(value.ptr()));
+    if (!result.is_valid())
+      throw nb::python_error();
+    return result;
+  }
+
+  inline double
+  constraint_weight(nb::handle value, const nb::handle real_type)
+  {
+    const auto is_real = PyObject_IsInstance(value.ptr(), real_type.ptr());
+    if (is_real < 0)
+      throw nb::python_error();
+    if (is_real == 0 || PyBool_Check(value.ptr()))
+      throw nb::type_error("constraint weights and inhomogeneity must be real numbers");
+    const auto result = PyFloat_AsDouble(value.ptr());
+    if (PyErr_Occurred())
+      throw nb::python_error();
+    if (!std::isfinite(result))
+      throw std::invalid_argument("constraint weights and inhomogeneity must be finite");
+    return result;
+  }
+
+  inline CustomConstraintRow
+  parse_constraint_row(const ConstraintIndex index,
+                       const ConstraintIndex size,
+                       nb::handle entries,
+                       nb::handle weights,
+                       nb::handle inhomogeneity)
+  {
+    const nb::object real_type = nb::module_::import_("numbers").attr("Real");
+    const auto items = constraint_sequence(entries, "expected a sequence of indices or pairs");
+    CustomConstraintRow row{{}, constraint_weight(inhomogeneity, real_type)};
+    row.entries.reserve(items.size());
+    std::unordered_set<ConstraintIndex> masters;
+    const auto append = [&](const nb::handle master, const double weight) {
+      const auto target = constraint_index(master, size);
+      if (target == index)
+        throw std::invalid_argument("an affine constraint must not reference itself");
+      if (!masters.insert(target).second)
+        throw std::invalid_argument("duplicate master index in affine constraint");
+      if (weight != 0.0)
+        row.entries.emplace_back(target, weight);
+    };
+
+    if (weights.is_none())
+      {
+        for (const auto item : items)
+          {
+            const auto pair = constraint_sequence(item, "expected a (master, weight) pair");
+            if (pair.size() != 2)
+              throw std::invalid_argument("expected a (master, weight) pair");
+            append(pair[0], constraint_weight(pair[1], real_type));
+          }
+      }
+    else
+      {
+        const auto scalar = PyObject_IsInstance(weights.ptr(), real_type.ptr());
+        if (scalar < 0)
+          throw nb::python_error();
+        if (scalar)
+          {
+            const auto weight = constraint_weight(weights, real_type);
+            for (const auto item : items)
+              append(item, weight);
+          }
+        else
+          {
+            const auto coefficients =
+              constraint_sequence(weights, "expected a real weight or a sequence of weights");
+            if (items.size() != coefficients.size())
+              throw std::invalid_argument("constraint indices and weights must have equal lengths");
+            for (std::size_t i = 0; i < items.size(); ++i)
+              append(items[i], constraint_weight(coefficients[i], real_type));
+          }
+      }
+    return row;
   }
 
   template <typename Layout, int dim, int spacedim>
@@ -72,6 +157,32 @@ namespace py_dealii::assembly
       {
         bind_condensation(cls);
         cls.def(nb::init<>())
+          .def("__init__", [](State *state, const nb::object &dh) {
+            std::shared_ptr<Layout> layout;
+            if (!nb::try_cast(dh, layout, false))
+              layout = nb::cast<std::shared_ptr<Layout>>(
+                nb::module_::import_("dealii.affine_constraints")
+                  .attr("_constructor_layout")(dh));
+            if (!layout)
+              throw nb::type_error("expected a dealii DoFHandler");
+            const auto size = layout->native().n_dofs();
+            const auto generation = layout->layout_generation();
+            new (state) State();
+            state->size = size;
+            state->generation = generation;
+            state->layout = std::move(layout);
+          }, "dh"_a, "Open an empty constraint object on the current DoF layout.")
+          .def("add_constraint", [](State &state, nb::handle i, nb::handle entries,
+                                    nb::handle weights, nb::handle inhomogeneity) {
+            state.validate_current_layout();
+            if (state.closed)
+              throw std::invalid_argument("cannot populate closed constraints");
+            const auto index = constraint_index(i, state.size);
+            auto row = parse_constraint_row(index, state.size, entries, weights, inhomogeneity);
+            add_custom_constraint(state, index, std::move(row));
+          }, "i"_a, "entries"_a, nb::arg("weights").none() = nb::none(),
+             "inhomogeneity"_a = 0.0,
+             "Add one affine row from (master, weight) pairs or indices and weights.")
           .def("close", &close_constraints<Layout, dim, spacedim>)
           .def("_check_population", [](const State &state, const Layout &layout) {
             check_constraint_population(state, layout);

@@ -1240,8 +1240,29 @@ rows. Populate both kinds of constraints in either order. Prescriptions
 that meet at one DoF must agree, and hanging relations take precedence over
 direct prescriptions. deal.II resolves chains and substitutes prescribed
 masters into the offsets when you close. Closing again on the current layout
-is harmless. Closing before population or populating after close raises
+is harmless. Closing an unbound object or populating after close raises
 `ValueError`, including for the closed constraints returned by assembly.
+
+On a planar 2D space, `d.AffineConstraints(dh)` opens an empty object
+on the current DoF layout. It retains the handler and lets you add
+relations before closing, including when there are no hanging nodes.
+For example, the following row sets `u[i] + u[j] + u[k] = 2`:
+
+```python
+constraints = d.AffineConstraints(dh)
+constraints.add_constraint(i, [(j, -1.0), (k, -1.0)], inhomogeneity=2.0)
+constraints.close()
+```
+
+On fresh constraints, `add_constraint(i, [j, k], weights=-1.0, inhomogeneity=2.0)`
+broadcasts a scalar and `add_constraint(i, [j, k], [-1.0, -1.0], inhomogeneity=2.0)`
+uses one weight per index. The default inhomogeneity is zero.
+An empty pair sequence prescribes a value. You can also explicitly
+populate hanging nodes and Dirichlet values on the same open object.
+A custom row cannot share its constrained DoF with an existing row,
+including a pending Dirichlet value. Invalid indices, unequal array
+lengths, non-finite coefficients, repeated masters, self-references and
+cycles are rejected without changing the open object.
 
 On a closed layout, a row represents
 `u[i] = offset + sum(weight * u[master] for master, weight in entries)`.
