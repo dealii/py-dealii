@@ -129,3 +129,24 @@ def test_volume_partition_uses_dimension_namespace():
     assert sorted(api.GridTools.get_subdomain_association(mesh)) == [0] * 4 + [1] * 4
     api.DoFRenumbering.subdomain_wise(dh)
     assert_owned_sets(dh, expected_owners(dh), api.DoFTools.locally_owned_dofs_per_subdomain(dh))
+
+
+def test_subdomain_renumbering_invalidates_multigrid_levels():
+    mesh = d.Triangulation()
+    d.GridGenerator.hyper_cube(mesh)
+    mesh.refine_global(1)
+    d.GridTools.partition_triangulation_zorder(2, mesh, group_siblings=False)
+    space = d.FunctionSpace(mesh, "Q", 1)
+    dh = space.dof_handler
+    dh.distribute_mg_dofs()
+    level = space.levels()[0]
+    assert level.n_dofs() == dh.n_dofs(0) == 4
+
+    d.DoFRenumbering.subdomain_wise(dh)
+    with pytest.raises(ValueError, match="stale"):
+        level.n_dofs()
+    with pytest.raises(ValueError, match="distribute_mg_dofs"):
+        dh.n_dofs(0)
+
+    dh.distribute_mg_dofs()
+    assert dh.n_dofs(0) == 4
