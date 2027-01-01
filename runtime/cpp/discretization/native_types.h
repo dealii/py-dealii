@@ -121,6 +121,13 @@ namespace py_dealii
     std::uint64_t
     generation() const;
 
+    // Geometry-only changes can invalidate mappings without changing DoF layouts.
+    std::uint64_t
+    geometry_generation() const
+    {
+      return manifold_generation;
+    }
+
     void
     read_vtk(std::istream &input);
 
@@ -153,6 +160,7 @@ namespace py_dealii
 
     Native triangulation;
     std::uint64_t mesh_generation = 0;
+    std::uint64_t manifold_generation = 0;
     std::uint64_t flags_generation = 0;
     bool evaluating_boundary_predicate = false;
     std::optional<std::uint64_t> prepared_marking;

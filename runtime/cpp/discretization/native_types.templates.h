@@ -2,6 +2,7 @@
 #define PY_DEALII_NATIVE_TYPES_TEMPLATES_H
 
 #include "native_types.h"
+#include "mapping_q_cache.h"
 
 #include <deal.II/base/point.h>
 #include <deal.II/dofs/dof_renumbering.h>
@@ -103,6 +104,12 @@ namespace py_dealii
   {
     if (!mapping.is_compatible_with(native_reference_cell()))
       throw std::invalid_argument("the mapping does not match the triangulation reference cell");
+    if constexpr (dim == 2 && spacedim == 2)
+      if (const auto *cache = dynamic_cast<const CheckedMappingQCache *>(&mapping))
+        {
+          cache->checked_revision(*this);
+          return;
+        }
     if (!mapping.preserves_vertex_locations())
       throw std::invalid_argument("the mapping must preserve the triangulation vertices");
   }
