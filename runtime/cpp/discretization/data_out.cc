@@ -43,6 +43,32 @@ namespace py_dealii
     using data_out::Values;
     using Fields = std::vector<std::pair<std::string, std::variant<Values, ExpressionData>>>;
 
+    class PvdTimePrecision : public std::num_put<char>
+    {
+      iter_type
+      do_put(iter_type out, std::ios_base &stream, const char fill, const double value) const override
+      {
+        // The native PVD writer selects 12 significant digits. Preserve each
+        // time as a round-trippable double even when adjacent times are close.
+        const auto precision = stream.precision(std::numeric_limits<double>::max_digits10);
+        out = std::num_put<char>::do_put(out, stream, fill, value);
+        stream.precision(precision);
+        return out;
+      }
+    };
+
+    void
+    write_pvd_record(const std::filesystem::path &path,
+                     const std::vector<std::pair<double, std::string>> &frames)
+    {
+      std::ofstream stream;
+      stream.exceptions(std::ios::badbit | std::ios::failbit);
+      stream.imbue(std::locale(std::locale::classic(), new PvdTimePrecision));
+      stream.open(path, std::ios::binary);
+      dealii::DataOutBase::write_pvd_record(stream, frames);
+      stream.close();
+    }
+
     template <int dim, int spacedim>
     class DataOutPatches
     {
@@ -253,6 +279,7 @@ namespace py_dealii
                    },
                    nb::arg("handler"), nb::arg("mapping"), nb::arg("fields"), nb::arg("subdivisions"),
                    nb::arg("mask_invalid") = false);
+        module.def("_write_pvd_record", &write_pvd_record, nb::arg("path"), nb::arg("frames"));
       }
   }
 

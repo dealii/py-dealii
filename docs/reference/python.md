@@ -1062,6 +1062,7 @@ d.DataOut.add_data_vector(self, field, name)
 d.DataOut.build_patches(self, n_subdivisions=None, *, mapping=None, invalid="raise")
 d.DataOut.write_vtu(self, path, *, invalid="raise")
 d.DataOut.to_pyvista(self, *, invalid="raise")
+d.DataOut.time_series(self, path, *, n_subdivisions=None, mapping=None, invalid="raise")
 d.write_vtu(path, **fields)
 ```
 
@@ -1241,6 +1242,35 @@ Install PyVista separately to use this method. If PyVista cannot be imported,
 `to_pyvista()` raises `ImportError`. A new conversion requires a current DoF
 layout and raises `ValueError` on a stale layout or `RuntimeError` during an
 active field edit.
+
+### VTU time series
+
+Use `DataOut().time_series(path)` to write the fields from each accepted
+time step into a portable PVD collection. Create the parent directory before
+opening the writer. Pass the current fields with consistent names, shapes
+and point or cell associations in each call. Every physical time must be
+finite and greater than the preceding time.
+
+```python
+with d.DataOut().time_series("output/wave.pvd") as series:
+    for time in accepted_times:
+        advance_to(time)  # Update the existing displacement and velocity Functions.
+        series.append(time, U=u, V=v)
+
+frames = [{"time": frame.time, "path": frame.path} for frame in series.frames]
+```
+
+Each append writes an independent numbered VTU using the same mapping and
+sampling options as `DataOut.build_patches()`. The context publishes the
+PVD only after a successful exit with at least one completed frame. An
+exception escaping the context discards its staged files. A successful rerun
+replaces the collection and uses a new directory of frame assets.
+
+After publication, `series.frames` lists the times and relative POSIX paths
+in output order. For a download or a move to another machine, keep the PVD
+and its referenced frame directory together. In ParaView, open `wave.pvd`,
+choose **Apply**, then use the time controls to select a frame and color
+by `U` or `V`. Writing the collection works with the native runtime alone.
 
 ### Active-cell indicators
 
