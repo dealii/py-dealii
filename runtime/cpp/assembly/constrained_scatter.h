@@ -9,6 +9,7 @@
 #include <deal.II/lac/sparse_matrix.h>
 #include <deal.II/lac/vector.h>
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -38,6 +39,45 @@ namespace py_dealii::assembly
     // The sparsity pattern must outlive the matrix that references it.
     const std::shared_ptr<const dealii::SparsityPattern> sparsity;
     BoundaryTreatment boundary_treatment;
+    std::uint64_t revision = 0;
+
+    void require_compatible_matrix(const SparseOperator &source) const
+    {
+      validate();
+      source.validate();
+      if (entries.m() != source.entries.m() || entries.n() != source.entries.n())
+        throw std::invalid_argument("sparse matrix shapes must match");
+      if (layout != source.layout)
+        throw std::invalid_argument("sparse matrices must use the same DoF handler");
+      if (mg_level != source.mg_level)
+        throw std::invalid_argument("sparse matrices must use the same multigrid level layout");
+      if (sparsity == source.sparsity || *sparsity == *source.sparsity)
+        return;
+      if (entries.n_nonzero_elements() != source.entries.n_nonzero_elements())
+        throw std::invalid_argument("sparse matrix sparsity patterns must match");
+      for (const auto &entry : entries)
+        if (!source.sparsity->exists(entry.row(), entry.column()))
+          throw std::invalid_argument("sparse matrix sparsity patterns must match");
+    }
+
+    template <typename Value>
+    void replace_values(const Value &value)
+    {
+      // Check every value before writing, including when a source aliases this matrix.
+      std::vector<double> updated;
+      updated.reserve(entries.n_nonzero_elements());
+      for (const auto &entry : std::as_const(entries))
+        {
+          const double result = value(entry.row(), entry.column(), entry.value());
+          if (!std::isfinite(result))
+            throw std::overflow_error("sparse matrix algebra produced a non-finite entry");
+          updated.push_back(result);
+        }
+      auto next = updated.begin();
+      for (const auto &entry : std::as_const(entries))
+        entries.set(entry.row(), entry.column(), *next++);
+      mark_values_changed();
+    }
 
     static std::shared_ptr<const dealii::SparsityPattern>
     constrained_sparsity(const Layout &layout,
@@ -53,6 +93,8 @@ namespace py_dealii::assembly
     }
 
   public:
+    using LayoutType = Layout;
+
     dealii::SparseMatrix<double> entries;
 
     SparseOperator(const std::shared_ptr<Layout> &source_layout,
@@ -110,6 +152,56 @@ namespace py_dealii::assembly
 
     const Layout *associated_layout() const { return layout.get(); }
 
+    std::uint64_t value_revision() const
+    {
+      validate();
+      return revision;
+    }
+
+    void mark_values_changed() noexcept { ++revision; }
+
+    std::unique_ptr<SparseOperator> copy() const
+    {
+      validate();
+      auto result = std::make_unique<SparseOperator>(
+        sparsity, layout, generation, mg_level, mg_generation);
+      result->entries.copy_from(entries);
+      result->boundary_treatment = boundary_treatment;
+      return result;
+    }
+
+    void copy_from(const SparseOperator &source)
+    {
+      require_compatible_matrix(source);
+      replace_values([&](const auto row, const auto column, const double) {
+        return source.entries.el(row, column);
+      });
+      boundary_treatment = source.boundary_treatment;
+    }
+
+    void add_scaled(const double factor, const SparseOperator &source)
+    {
+      if (!std::isfinite(factor))
+        throw std::invalid_argument("sparse matrix scale must be finite");
+      require_compatible_matrix(source);
+      if (boundary_treatment != source.boundary_treatment)
+        throw std::invalid_argument("sparse matrices must use the same boundary treatment");
+      replace_values([&](const auto row, const auto column, const double current) {
+        return current + factor * source.entries.el(row, column);
+      });
+    }
+
+    std::unique_ptr<SparseOperator> scaled_copy(const double factor) const
+    {
+      if (!std::isfinite(factor))
+        throw std::invalid_argument("sparse matrix scale must be finite");
+      auto result = copy();
+      result->replace_values([factor](const auto, const auto, const double current) {
+        return factor * current;
+      });
+      return result;
+    }
+
     void validate_for_constrained_scatter(const Layout &expected) const
     {
       validate_layout(expected);
@@ -120,6 +212,7 @@ namespace py_dealii::assembly
     void mark_constrained() noexcept
     {
       boundary_treatment = BoundaryTreatment::constrained;
+      mark_values_changed();
     }
 
     void require_unconstrained_boundary_treatment() const
@@ -153,12 +246,14 @@ namespace py_dealii::assembly
       entries.copy_from(updated);
       boundary_treatment = hanging_only ? BoundaryTreatment::hanging_condensed :
                                           BoundaryTreatment::condensed;
+      mark_values_changed();
     }
 
     void commit_boundary_elimination(const dealii::SparseMatrix<double> &updated)
     {
       entries.copy_from(updated);
       boundary_treatment = BoundaryTreatment::eliminated;
+      mark_values_changed();
     }
   };
 

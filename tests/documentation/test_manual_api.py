@@ -69,7 +69,9 @@ def test_runtime_reference(tmp_path):
     degree = members(fe)["degree"]
     assert isinstance(native_degree, property) and native_degree.fset is None
     assert degree["kind"] == "property" and degree["type"] == "int" and not degree["writable"]
-    assert len(members(shown["dealii.SparseMatrix"])["add"]["signatures"]) == 2
+    sparse_matrix = members(shown["dealii.SparseMatrix"])
+    assert len(sparse_matrix["add"]["signatures"]) == 3
+    assert {"copy", "copy_from", "matrix_norm_square", "value_revision"} <= sparse_matrix.keys()
     assert shown["dealii.SphericalManifold"]["signatures"][0]["text"].endswith("= [0.0, 0.0])")
 
     dimensions = shown["dealii.Dimensions"]
