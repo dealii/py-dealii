@@ -5,6 +5,7 @@
 #include "native_types.h"
 #include "mapping_q_cache.h"
 
+#include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_nothing.h>
 #include <deal.II/fe/fe_simplex_p.h>
@@ -151,6 +152,18 @@ namespace py_dealii
         if (!nb::try_cast(degree, value) || value == 0)
           throw std::invalid_argument("FE_Q needs a positive degree representable by the native unsigned integer type");
         return std::make_unique<ScalarElement>(value);
+      }), nb::arg("degree"));
+
+    using DiscontinuousElement = dealii::FE_DGQ<dim, spacedim>;
+    nb::class_<DiscontinuousElement, Element>(module, "FE_DGQ",
+      "A scalar discontinuous tensor-product Lagrange element, including degree zero.")
+      .def(nb::new_([](const nb::typed<nb::handle, nb::int_> degree) {
+        if (PyBool_Check(degree.ptr()) || !PyIndex_Check(degree.ptr()))
+          throw nb::type_error("FE_DGQ degree must be an integer");
+        unsigned int value = 0;
+        if (!nb::try_cast(degree, value) || value == std::numeric_limits<unsigned int>::max())
+          throw std::invalid_argument("FE_DGQ degree is outside the nonnegative native range");
+        return std::make_unique<DiscontinuousElement>(value);
       }), nb::arg("degree"));
 
     nb::class_<GeometryElement, Element>(module, "FE_Nothing")

@@ -36,14 +36,20 @@ namespace py_dealii::assembly
                             const dealii::Mapping<dim, spacedim> &mapping,
                             const BoundaryConditions<spacedim> &conditions)
   {
+    const auto &element = dofs.get_fe();
     dealii::AffineConstraints<double> constraints;
-    dealii::DoFTools::make_hanging_node_constraints(dofs, constraints);
+    if (element.conforms(dealii::FiniteElementData<dim>::L2))
+      {
+        if (!conditions.empty())
+          throw std::invalid_argument("Strong boundary interpolation requires a continuous space");
+      }
+    else
+      dealii::DoFTools::make_hanging_node_constraints(dofs, constraints);
     BoundaryValueMap prescribed;
     const auto merge = [&](const BoundaryValueMap &values) {
       merge_prescribed_boundary_values(prescribed, values);
     };
 
-    const auto &element = dofs.get_fe();
     for (const auto &[index, value] : conditions)
       {
         if (const auto *trace = std::get_if<BoundaryValueMap>(&value))

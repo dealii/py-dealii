@@ -20,6 +20,15 @@ owner checks, array conventions and step-6 assembly paths.
 
 Populate a `Triangulation` with `GridGenerator` before symbolic use. Support `FunctionSpace(tria, "Lagrange", k)`, with explicit `"Q"` on quadrilaterals, and `FunctionSpace(tria, fe, dh)` with the supplied element already distributed on the supplied handler. Validate triangulation and element identity and the current DoF layout. Both paths use the same domain in `ufl.SpatialCoordinate(tria)`, `ufl.dx(domain=tria)`, `ufl.TrialFunction(V)`, `ufl.grad(u)` and `ufl.derivative(Pi, u, v)`. Assembly and solve get the default geometry from `tria.get_default_mapping()`.
 
+Scalar discontinuous tensor-product spaces use `FE_DGQ`. Construct one with
+`FunctionSpace(tria, "DG", k)`, `"DGQ"`, or `"Discontinuous Lagrange"`
+for any supported nonnegative degree, including zero. The explicit
+`FunctionSpace(tria, fe, dh)` path accepts the same element on a current
+distributed layout. The field uses an L² UFL element with the identity
+pullback. The mesh keeps its continuous coordinate element. Each active cell
+owns its own DoFs, even when support points coincide across a face. DG uses
+weak boundary data and requires no automatic hanging-node relations.
+
 The space must keep its mesh and other native dependencies alive. Calling `u.assign(u_new)` copies compatible values into the existing field. Keep its UFL identity and compiled kernel. Invalidate samples of the old values. Allow direct writes only through controlled access that records mutations and excludes assembly during a write. Distinct functions with identical values must remain distinct coefficients. Reject stale layouts and incompatible domains before entering a native loop. Release Python's interpreter lock only after validating and retaining all handles. Prevent concurrent mutation while assembly reads them.
 
 Implement a descriptor against UFL's [AbstractFiniteElement](https://docs.fenicsproject.org/ufl/main/_modules/ufl/finiteelement.html) interface. Record cell, degree, shape, Sobolev space and pullback. Test equality, hashing and form signatures. deal.II determines basis functions, support points, component numbering and local DoF order. A UFL descriptor alone establishes none of these.

@@ -40,7 +40,10 @@ class DirichletBC:
         _check_dimensions("DirichletBC", self.space)
         if not isinstance(self.space, FunctionSpace):
             raise TypeError("DirichletBC expects a deal.II function space")
-        shape = self.space.ufl_element().reference_value_shape
+        element = self.space.ufl_element()
+        if element.sobolev_space == ufl.L2:
+            raise ValueError("DirichletBC requires a continuous space. Use weak boundary terms for DG.")
+        shape = element.reference_value_shape
         if isinstance(self.value, Function):
             if self.value.function_space is not self.space:
                 raise ValueError("The boundary Function must use the exact DirichletBC space")
