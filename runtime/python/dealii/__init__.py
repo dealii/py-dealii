@@ -7,6 +7,7 @@ from .action import apply
 from .binding.rebind import rebind
 from .block_function_space import BlockFunctionSpace
 from .cell_data import CellData, GridRefinement
+from .common_measure import CommonMeasure
 from .data_out import DataOut, write_vtu
 from .derivative_approximation import DerivativeApproximation
 from .dimensions import Dimensions, _NATIVE_EXPORTS
@@ -49,6 +50,7 @@ __all__ = [
     "AssembledSystem",
     "BlockFunctionSpace",
     "CellData",
+    "CommonMeasure",
     "Constant",
     "ConvergenceTable",
     "DataOut",

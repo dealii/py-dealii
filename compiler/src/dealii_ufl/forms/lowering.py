@@ -15,6 +15,7 @@ from ufl.corealg.traversal import unique_pre_traversal
 from ufl.domain import extract_domains
 
 from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
+from ..common import CommonDomains
 from ..particles import ParticleSamples, _particle_property_space
 
 
@@ -45,6 +46,7 @@ class LoweredForm:
     coefficients: tuple[ufl.Coefficient, ...]
     constants: tuple[ufl.Constant, ...]
     rank: int
+    common_domains: CommonDomains | None = None
 
     def _cell_group(self):
         if len(self.groups) == 1 and self.groups[0].pointwise.integral_type == "cell":
@@ -515,20 +517,33 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
         if integral.subdomain_data().domain != domain:
             raise FormLoweringError("ParticleMeasure references a foreign UFL mesh domain")
         kind = "particle"
+    elif kind == "custom" and isinstance(integral.subdomain_data(), CommonDomains):
+        pair = integral.subdomain_data()
+        if domain != pair.test or selector != "everywhere":
+            raise FormLoweringError("CommonMeasure requires whole-domain integration on its test mesh")
+        if mixed or not arguments or arguments[0].ufl_function_space().ufl_domain() != pair.test:
+            raise FormLoweringError("CommonMeasure requires an unsplit test on its test mesh")
+        if len(arguments) == 2 and arguments[1].ufl_function_space().ufl_domain() != pair.source:
+            raise FormLoweringError("CommonMeasure requires the trial on its source mesh")
+        kind = "common"
     else:
         raise FormLoweringError(
             f"Unsupported integral type {kind}; expected cell (dx), exterior facet (ds)"
             " or interior facet (dS)"
         )
 
-    if kind != "particle" and integral.subdomain_data() is not None:
+    if kind not in {"particle", "common"} and integral.subdomain_data() is not None:
         raise FormLoweringError(f"Marker data on {kind} integrals are not supported")
     integrand = integral.integrand()
+    allowed_domains = (pair.source, pair.test) if kind == "common" else (domain,)
     if integral.extra_domain_integral_type_map() or any(
-        other != domain for other in extract_domains(integrand, expand_mesh_sequence=False)
+        other not in allowed_domains for other in extract_domains(integrand, expand_mesh_sequence=False)
     ):
         raise FormLoweringError("An integrand references a foreign UFL mesh domain")
     for node in unique_pre_traversal(integrand):
+        if kind == "common" and isinstance(node, (classes.Coefficient, classes.Constant)):
+            if len(node.ufl_domains()) != 1 or node.ufl_domains()[0] not in allowed_domains:
+                raise FormLoweringError("CommonMeasure data require an explicit source or test mesh")
         if (isinstance(node, (classes.CellAvg, classes.FacetAvg))
                 or (kind != "interior_facet" and isinstance(node, classes.Restricted))):
             raise FormLoweringError("Restrictions, jumps and averages are not supported")
@@ -540,7 +555,7 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
                 kind != "particle" or property_space.source is not integral.subdomain_data()
             ):
                 raise FormLoweringError("A particle property requires ParticleMeasure on its own source")
-        if kind in {"cell", "particle"} and isinstance(node, classes.FacetNormal):
+        if kind in {"cell", "particle", "common"} and isinstance(node, classes.FacetNormal):
             raise FormLoweringError("FacetNormal values are supported only on exterior facets")
 
     metadata = integral.metadata()
@@ -630,14 +645,19 @@ def lower_form(form, *, complex_mode=False):
     mixed_layout = _mixed_layout(arguments, domain)
     keys = {_check_integral(integral, domain, arguments, mixed=mixed_layout is not None)
             for integral in form.integrals()}
-    cell_keys = [key for key in keys if key[0] == "cell"]
+    common_pairs = {i.subdomain_data() for i in form.integrals()
+                    if isinstance(i.subdomain_data(), CommonDomains)}
+    if common_pairs and (len(common_pairs) != 1 or any(key[0] != "common" for key in keys)):
+        raise FormLoweringError("A common form requires one ordered domain pair and CommonMeasure only")
+    common_domains = next(iter(common_pairs), None)
+    cell_keys = [key for key in keys if key[0] in {"cell", "common"}]
     if len(cell_keys) > 1:
         raise FormLoweringError("Cell integrals must use consistent quadrature metadata")
     # UFL integral normalization drops subdomain_data. Capture the typed
     # particle source only after validating the original integrals.
     particle_sources = {
         integral.subdomain_data() for integral in form.integrals()
-        if integral.integral_type() == "custom"
+        if isinstance(integral.subdomain_data(), ParticleSamples)
     }
     if len(particle_sources) > 1:
         raise FormLoweringError("A form can reference only one ParticleMeasure source")
@@ -680,8 +700,10 @@ def lower_form(form, *, complex_mode=False):
         # one tuple. Each must still have its own runtime dispatch entry.
         for selector in integral.subdomain_id():
             kind = integral.integral_type()
+            if kind == "custom":
+                kind = "common" if common_domains is not None else "particle"
             key = (
-                "particle" if kind == "custom" else kind,
+                kind,
                 "everywhere" if selector == "otherwise" else int(selector),
                 integral.metadata().get("quadrature_degree"),
             )
@@ -697,7 +719,7 @@ def lower_form(form, *, complex_mode=False):
             )
             for key, terms in groups.items()
         ),
-        domain, coefficients, constants, len(arguments),
+        domain, coefficients, constants, len(arguments), common_domains,
     )
 
 
