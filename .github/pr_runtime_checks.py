@@ -51,6 +51,7 @@ LESSONS = {
         "reference_step6_runtime",
     ),
     "step9": ("tests/integration/test_step9_tutorial.py", "reference_step9_workstream"),
+    "step13": ("tests/integration/test_step13_tutorial.py", "reference_step13_tutorial"),
     "step7": ("tests/integration/test_step7_tutorial.py", "native_error_norms"),
     "step8": ("tests/integration/test_step8_tutorial.py", "reference_step8_runtime"),
 }
@@ -60,6 +61,7 @@ FEATURES = {
         "native_kelly",
         *LESSONS["step6"],
         *LESSONS["step8"],
+        *LESSONS["step13"],
         "reference_triangle_amr_runtime",
     ),
 }

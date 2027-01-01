@@ -33,6 +33,9 @@ add_test(NAME reference_poisson_mixed COMMAND poisson_reference mixed)
 add_executable(step10_reference step10/step10_reference.cc)
 deal_ii_setup_target(step10_reference)
 
+add_executable(step13_reference step13/step13_reference.cc)
+deal_ii_setup_target(step13_reference)
+
 add_executable(triangle_amr_reference triangle_amr/triangle_amr.cc)
 deal_ii_setup_target(triangle_amr_reference)
 add_test(NAME reference_triangle_amr COMMAND triangle_amr_reference)
@@ -81,6 +84,9 @@ if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
   add_test(NAME reference_triangle_amr_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/triangle_amr/check.py"
             $<TARGET_FILE:triangle_amr_reference>)
+  add_test(NAME reference_step13_tutorial
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step13/compare.py"
+            $<TARGET_FILE:step13_reference>)
   add_test(NAME reference_step9_workstream
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step9/compare.py"
             --oracle $<TARGET_FILE:step9_reference>)
