@@ -41,6 +41,7 @@ namespace py_dealii::assembly
     // deal.II considers an empty row set closed even before close() is called.
     bool closed = false;
     bool system_owned = false;
+    bool sampling_equations = false;
 
     static std::shared_ptr<LayoutConstraints>
     prepare(const std::shared_ptr<Layout> &layout,
@@ -85,6 +86,8 @@ namespace py_dealii::assembly
     {
       if (system_owned)
         throw std::invalid_argument("cannot modify an assembled system's constraint snapshot");
+      if (sampling_equations)
+        throw std::invalid_argument("cannot modify constraints while sampling UFL equations");
     }
 
     std::shared_ptr<LayoutConstraints> system_snapshot() const

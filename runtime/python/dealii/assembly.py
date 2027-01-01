@@ -438,11 +438,16 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     mapping = _mapping_for_forms(
         form, mapping=mapping, allow_curved=hasattr(native, "_integrate_geometry"),
     )
-    mapping_degree = _curved_mapping_degree(mapping)
     bound = _bind(form, cache_dir, compiler)
+    return _assemble_bound(bound, mapping, quadrature)
+
+
+def _assemble_bound(bound, mapping, quadrature, *, snapshots=None):
+    native = _native()
+    mapping_degree = _curved_mapping_degree(mapping)
     if mapping_degree is not None and bound.lowered.rank == 0 and not bound.lowered.coefficients:
         rules = _integration_rules((bound,), None, quadrature, mapping_degree=mapping_degree)
-        volume, exterior = _native_integral_batches((bound.prepare_groups(),), rules, None)
+        volume, exterior = _native_integral_batches((bound.prepare_groups(snapshots=snapshots),), rules, None)
         return native._integrate_geometry(bound.triangulation._handle, mapping, volume, exterior)
 
     space = _reference_space(bound)
@@ -453,14 +458,14 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
             raise NotImplementedError(
                 "assemble for this dimension pair does not support exterior integrals (ds)",
             )
-        prepared = (bound.prepare_groups(),)
+        prepared = (bound.prepare_groups(snapshots=snapshots),)
         rules = _integration_rules((bound,), space, quadrature, mapping_degree=mapping_degree)
         volume, exterior = _native_integral_batches(prepared, rules, space)
         result = native._assemble_grouped_form(
             space.dof_handler._handle, mapping, rank, volume, exterior,
         )
     else:
-        prepared = bound.prepare()
+        prepared = bound.prepare(snapshots=snapshots)
         _check_spaces(prepared, space, allow_vector=True, allow_distinct_coefficients=True)
         rule = _cell_assembly_rule((bound,), space, quadrature, mapping_degree=mapping_degree)
         kernel = _native_kernel(

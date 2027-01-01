@@ -67,7 +67,7 @@ class BoundForm:
     triangulation_generation: int
     _group_kernels: tuple[Kernel, ...] = ()
 
-    def prepare(self):
+    def prepare(self, *, snapshots=None):
         """Capture independent numeric buffers without rebuilding the kernel.
 
         The caller must prevent mesh and DoF layout mutation during native
@@ -75,25 +75,29 @@ class BoundForm:
         edits to the source Function and Constant objects.
         """
         pointwise = self.lowered.pointwise
-        return self._prepare_groups(((pointwise, self.kernel),))[0]
+        return self._prepare_groups(((pointwise, self.kernel),), snapshots)[0]
 
-    def prepare_groups(self):
+    def prepare_groups(self, *, snapshots=None):
         """Prepare each integral group from one snapshot of the form operands."""
         kernels = (self.kernel,) if self.kernel is not None else self._group_kernels
         return self._prepare_groups(
-            (group.pointwise, kernel) for group, kernel in zip(self.lowered.groups, kernels)
+            ((group.pointwise, kernel) for group, kernel in zip(self.lowered.groups, kernels)),
+            snapshots,
         )
 
-    def _prepare_groups(self, groups):
+    def _prepare_groups(self, groups, snapshots):
         if self.triangulation.generation != self.triangulation_generation:
             raise ValueError("The bound form is stale after a triangulation change")
+        def capture(operand):
+            return operand.snapshot() if snapshots is None else snapshots[id(operand)]
+
         coefficients = []
         for field in self.lowered.coefficients:
-            revision, values = field.snapshot()
+            revision, values = capture(field)
             values.setflags(write=False)
             coefficients.append(CoefficientSnapshot(field.function_space, revision, values))
 
-        constant_values = tuple(c.snapshot()[1] for c in self.lowered.constants)
+        constant_values = tuple(capture(constant)[1] for constant in self.lowered.constants)
         coefficients = tuple(coefficients)
         prepared = []
         for pointwise, kernel in groups:

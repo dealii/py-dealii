@@ -11,6 +11,7 @@
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <new>
 
 namespace py_dealii::assembly
@@ -114,6 +115,31 @@ namespace py_dealii::assembly
     return row;
   }
 
+  struct PendingConstraintForm
+  {
+    nb::object prepared;
+  };
+
+  inline std::optional<ConstraintIndex>
+  constraint_pivot(nb::handle pivot, const ConstraintIndex size)
+  {
+    if (pivot.is_none())
+      return std::nullopt;
+    if (nb::isinstance(pivot, nb::module_::import_("numpy").attr("bool_")))
+      throw nb::type_error("the DoF index must be an integer");
+    return constraint_index(pivot, size);
+  }
+
+  template <typename State>
+  void
+  check_open_equations(const State &state)
+  {
+    state.require_mutable();
+    state.validate_current_layout();
+    if (state.closed)
+      throw std::invalid_argument("cannot populate closed constraints");
+  }
+
   inline PendingLinearEquation
   parse_linear_equation(const ConstraintIndex size,
                         nb::handle weights,
@@ -145,7 +171,7 @@ namespace py_dealii::assembly
     const nb::object real_type = nb::module_::import_("numbers").attr("Real");
     PendingLinearEquation equation{
       {}, constraint_weight(value, real_type),
-      pivot.is_none() ? std::nullopt : std::optional<ConstraintIndex>(checked_index(pivot)),
+      constraint_pivot(pivot, size), nullptr,
     };
     const bool sparse = indices.is_valid();
     const auto coefficients = as_vector(weights, "expected a vector of real weights", !sparse);
@@ -181,18 +207,55 @@ namespace py_dealii::assembly
   add_linear_equation(State &state, nb::handle weights, nb::handle value,
                       nb::handle pivot, nb::handle indices = {})
   {
-    state.require_mutable();
-    state.validate_current_layout();
-    if (state.closed)
-      throw std::invalid_argument("cannot populate closed constraints");
+    check_open_equations(state);
     auto equation = parse_linear_equation(state.size, weights, value, pivot, indices);
-    // Conversion can invoke user code. Check the same layout is still open
-    // before appending the owned sparse representation.
-    state.require_mutable();
-    state.validate_current_layout();
-    if (state.closed)
-      throw std::invalid_argument("cannot populate closed constraints");
+    // Conversion can invoke user code. Recheck before storing the owned representation.
+    check_open_equations(state);
     state.pending_equations.push_back(std::move(equation));
+  }
+
+  template <typename State>
+  void
+  add_constraint_form(State &state, nb::handle form, nb::handle value, nb::handle pivot,
+                      nb::handle mapping, nb::handle quadrature)
+  {
+    check_open_equations(state);
+    const auto target = constraint_weight(value, nb::module_::import_("numbers").attr("Real"));
+    const auto index = constraint_pivot(pivot, state.size);
+    auto bound = nb::module_::import_("dealii.affine_constraints").attr("_bind_constraint_form")(
+      form, nb::cast(state.layout), mapping, quadrature);
+    check_open_equations(state);
+    state.pending_equations.push_back({{}, target, index,
+      std::make_shared<PendingConstraintForm>(PendingConstraintForm{std::move(bound)})});
+  }
+
+  template <typename State>
+  void
+  resolve_constraint_forms(State &state, std::vector<PendingLinearEquation> &equations)
+  {
+    nb::list forms;
+    for (const auto &equation : equations)
+      if (equation.form)
+        forms.append(equation.form->prepared);
+    if (forms.size() == 0)
+      return;
+
+    struct SamplingGuard
+    {
+      bool &active;
+      explicit SamplingGuard(bool &active) : active(active) { active = true; }
+      ~SamplingGuard() { active = false; }
+    } guard(state.sampling_equations);
+    const auto assembled = nb::cast<nb::tuple>(nb::module_::import_("dealii.affine_constraints")
+      .attr("_assemble_constraint_forms")(forms));
+    std::size_t next = 0;
+    for (auto &equation : equations)
+      if (equation.form)
+        {
+          auto resolved = parse_linear_equation(state.size, assembled[next++],
+                                                nb::cast(equation.target), nb::none());
+          equation.coefficients.swap(resolved.coefficients);
+        }
   }
 
   template <typename Layout, int dim, int spacedim>
@@ -273,22 +336,49 @@ namespace py_dealii::assembly
           }, "i"_a, "entries"_a, nb::arg("weights").none() = nb::none(),
              "inhomogeneity"_a = 0.0,
              "Add one affine row from (master, weight) pairs or indices and weights.")
-          .def("merge", &merge_constraints<State>, "other"_a,
+          .def("merge", [](State &state, const State &other,
+                            MergeConflictBehavior behavior, bool allow_different_local_lines) {
+            merge_constraints(state, other, behavior, allow_different_local_lines,
+                              [&](auto &pending) { resolve_constraint_forms(state, pending); });
+          }, "other"_a,
                "conflict_behavior"_a = MergeConflictBehavior::no_conflicts_allowed,
                "allow_different_local_lines"_a = false,
                "Merge rows in place without modifying the source or changing the closed state.")
           .def("add_constraint", [](State &state, nb::handle weights, nb::handle value,
-                                    nb::handle pivot) {
-            add_linear_equation(state, weights, value, pivot);
+                                    nb::handle pivot, nb::handle mapping, nb::handle quadrature) {
+            if (nb::isinstance(weights, nb::module_::import_("ufl").attr("Form")))
+              add_constraint_form(state, weights, value, pivot, mapping, quadrature);
+            else
+              {
+                if (!mapping.is_none() || !quadrature.is_none())
+                  throw nb::type_error("mapping and quadrature apply to UFL constraint forms");
+                add_linear_equation(state, weights, value, pivot);
+              }
           }, "weights"_a, nb::kw_only(), "value"_a, nb::arg("pivot").none() = nb::none(),
-             "Queue a dense linear equation for elimination at close().")
+             nb::arg("mapping").none() = nb::none(), nb::arg("quadrature").none() = nb::none(),
+             "Queue dense weights or a rank-one UFL form for elimination at close().")
           .def("add_constraint", [](State &state, nb::handle indices, nb::handle weights,
                                     nb::handle value, nb::handle pivot) {
             add_linear_equation(state, weights, value, pivot, indices);
           }, nb::kw_only(), "indices"_a, "weights"_a, "value"_a,
              nb::arg("pivot").none() = nb::none(),
              "Queue a sparse linear equation for elimination at close().")
-          .def("close", &close_constraints<Layout, dim, spacedim>)
+          .def("close", [](State &state) {
+            state.validate_current_layout();
+            if (state.closed)
+              return;
+            state.require_mutable();
+            const auto &pending = state.pending_equations;
+            if (std::none_of(pending.begin(), pending.end(),
+                             [](const auto &equation) { return equation.form != nullptr; }))
+              close_constraints(state, pending);
+            else
+              {
+                auto equations = pending;
+                resolve_constraint_forms(state, equations);
+                close_constraints(state, equations);
+              }
+          })
           .def("_check_population", [](const State &state, const Layout &layout) {
             check_constraint_population(state, layout);
           }, "layout"_a)
