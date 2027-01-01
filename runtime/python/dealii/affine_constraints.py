@@ -33,6 +33,7 @@ def _check_boundary_population(dh, constraints):
 def _add_boundary_values(constraints, boundary):
     constraints._populate_boundary(
         boundary._dof_handler._handle, boundary._layout_generation, boundary._values,
+        boundary._geometry_mapping,
     )
 
 

@@ -100,11 +100,12 @@ def errornorms(exact, u, norms, *, quadrature=None, mapping=None):
 class _BoundaryValues(Mapping):
     """Read-only values indexed by global DoF, bound to their source layout."""
 
-    def __init__(self, dh, values, mesh_generation, layout_generation):
+    def __init__(self, dh, values, mesh_generation, layout_generation, geometry_mapping=None):
         self._dof_handler = dh
         self._mesh_generation = mesh_generation
         self._layout_generation = layout_generation
         self._values = values
+        self._geometry_mapping = geometry_mapping
 
     def _validate_layout(self, dh):
         if dh is not self._dof_handler:
@@ -242,6 +243,7 @@ class VectorTools:
         if not 0 <= boundary_id < np.iinfo(np.uintc).max:
             raise ValueError("boundary_id is outside the native boundary ID range")
         spatial_callback = not isinstance(value, Expr) and _is_spatial_callback(value)
+        coordinate_data = isinstance(value, Expr) and not isinstance(value, Function)
         if spatial_callback:
             _check_dimensions("VectorTools.interpolate_boundary_values", value)
         native = _native()
@@ -271,7 +273,8 @@ class VectorTools:
             values = native._interpolate_constant_boundary_values(
                 dh._handle, boundary_id, value, mapping,
             )
-        result = _BoundaryValues(dh, values, mesh_generation, layout_generation)
+        geometry_mapping = mapping if spatial_callback or coordinate_data else None
+        result = _BoundaryValues(dh, values, mesh_generation, layout_generation, geometry_mapping)
         result._validate_layout(dh)
         if constraints is not None:
             _add_boundary_values(constraints, result)

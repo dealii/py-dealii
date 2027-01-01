@@ -6,6 +6,7 @@
 #include "assembly/field_mapping.h"
 #include "assembly/linear_constraint_equations.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -44,16 +45,19 @@ namespace py_dealii::assembly
     static std::shared_ptr<LayoutConstraints>
     prepare(const std::shared_ptr<Layout> &layout,
             const std::shared_ptr<const Mapping> &mapping,
-            const BoundaryConditions<spacedim> &conditions)
+            const BoundaryConditions<spacedim> &conditions,
+            const bool sampled_geometry = false)
     {
-      return prepare_with_mapping(layout, mapping, conditions, /*allow_curved=*/false);
+      return prepare_with_mapping(
+        layout, mapping, conditions, /*allow_curved=*/false, sampled_geometry);
     }
 
     static std::shared_ptr<LayoutConstraints>
     prepare_with_mapping(const std::shared_ptr<Layout> &layout,
                          const std::shared_ptr<const Mapping> &mapping,
                          const BoundaryConditions<spacedim> &conditions,
-                         const bool allow_curved)
+                         const bool allow_curved,
+                         const bool sampled_geometry)
     {
       if (!mapping)
         throw std::invalid_argument("a mapping is required to prepare constraints");
@@ -66,6 +70,11 @@ namespace py_dealii::assembly
       result->size = dofs.n_dofs();
       result->layout = layout;
       result->mapping = mapping;
+      if (sampled_geometry ||
+          std::any_of(conditions.begin(), conditions.end(), [](const auto &condition) {
+            return std::holds_alternative<BoundaryEvaluator<spacedim>>(condition.second);
+          }))
+        result->geometry_mapping = mapping;
       result->generation = layout->layout_generation();
       result->constraints = make_boundary_constraints(dofs, *mapping, conditions);
       result->closed = true;
