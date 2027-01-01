@@ -43,6 +43,7 @@ def _distribute_function(constraints, values):
     pair = constraints.dim, constraints.spacedim
     _check_dimensions("AffineConstraints.distribute", values, expected=pair)
     space = values.function_space
+    space._require_real_dtype("AffineConstraints.distribute")
     space.validate_layout()
     constraints._validate_for(space.dof_handler._handle)
     with values.edit() as data:

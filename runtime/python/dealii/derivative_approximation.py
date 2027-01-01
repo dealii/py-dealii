@@ -27,6 +27,7 @@ class DerivativeApproximation:
             raise TypeError("The derivative component must be an integer")
         component = index(component)
         space = solution.function_space
+        space._require_real_dtype("DerivativeApproximation.approximate_gradient")
         space.validate_layout()
         tria = space.triangulation
         if (tria.dim, tria.spacedim) != (2, 2):

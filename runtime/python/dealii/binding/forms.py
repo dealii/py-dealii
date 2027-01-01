@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from ufl import Form
 
 from dealii_ufl.forms import FormLoweringError, LoweredForm, lower_form
 from dealii_ufl.ir import PointwiseForm
@@ -130,6 +131,11 @@ def _has_interior_integrals(lowered):
 def bind_form(form, *, cache_dir, compiler="c++"):
     """Lower a UFL form, check its native objects and compile its point kernels."""
     _check_dimensions("bind_form", form)
+    if isinstance(form, Form):
+        for operand in (*form.arguments(), *form.coefficients()):
+            space = operand.ufl_function_space()
+            if isinstance(space, FunctionSpace):
+                space._require_real_dtype("bind_form")
     lowered = lower_form(form)
     domain = lowered.domain
     if not isinstance(domain, _Domain):

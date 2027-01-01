@@ -71,6 +71,7 @@ class FEPointEvaluation:
             raise TypeError("FEPointEvaluation expects a dealii Function")
         if field.function_space.dof_handler is not self._space.dof_handler:
             raise ValueError("FEPointEvaluation requires a Function on the same DoF layout")
+        field.function_space._require_real_dtype("FEPointEvaluation")
         return field.snapshot()[1].tolist()
 
     def _result_arrays(self, samples, count):

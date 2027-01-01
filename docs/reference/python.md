@@ -71,7 +71,7 @@ d.DoFHandler.active_cells(self)
 d.DoFHandler.cells(self, level=None)
 d.DoFHandler.n_dofs(self, level=None)
 d.DoFHandler.distribute_mg_dofs(self)
-d.FunctionSpace(triangulation, element, degree_or_handler)
+d.FunctionSpace(triangulation, element, degree_or_handler, *, dtype="float64")
 d.FunctionSpace.active_cells(self)
 d.FunctionSpace.levels(self)
 d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
@@ -1883,12 +1883,12 @@ d.Constant(triangulation, value)
 A `Function` is a UFL coefficient with a stable symbolic identity. Its
 `function_space` property returns the space that owns its layout.
 `u.snapshot()` returns a revision and an independent NumPy copy.
-`u.assign(values)` copies a compatible real array or a field on the same
+`u.assign(values)` copies a compatible array or a field on the same
 space. Within `with u.edit() as draft:`, modify the temporary array and
 commit by leaving the context normally. An exception discards the edit.
 A read during the edit raises `RuntimeError`.
 
-`u.swap(other)` exchanges the owned coefficient buffers of two serial
+`u.swap(other)` exchanges the owned coefficient buffers of two real-valued serial
 Functions on the same live DoF layout, without copying their entries. Each
 field keeps its space and UFL identity, and advances its own revision.
 Earlier snapshots and captured output retain their values. An active edit
@@ -1903,6 +1903,41 @@ accepted state, copy it into the solve's initial guess explicitly.
 u_old.swap(u_next)
 u_next.assign(u_old)  # Optional initial guess for the next solve.
 ```
+
+### Scalar dtype
+
+`FunctionSpace(tria, "Q", 1, dtype=complex)` creates a scalar space with
+`np.dtype("complex128")`. The default is `np.dtype("float64")`. The dtype
+is visible on the space, its symbolic UFL element, and each field created
+on it. Trial and test functions carry the dtype through their symbolic
+space. Real and complex elements have distinct UFL identities. Cell
+geometry, coordinates, mappings and quadrature retain their real dtype.
+
+A complex scalar field stores complex128 coefficients in global DoF order.
+Assignment accepts real or complex numerical inputs and stores a copy.
+Snapshots and transactional edits preserve both components. Assigning a
+complex array to a real field raises an error. Conversion to a real field
+requires choosing and assigning an explicit real array, such as the real
+part, imaginary part, or magnitude. Reuse the element and DoF handler
+when converting a field so that the two arrays share the same DoF order.
+
+```python
+V_real = d.FunctionSpace(V.triangulation, V.finite_element, V.dof_handler)
+u_real = d.Function(V_real).assign(u.snapshot()[1].real)
+```
+
+| Route | Verified now | Planned for complex128 | Unsupported for complex128 in the current runtime |
+| --- | --- | --- | --- |
+| Serial scalar | Space, trial/test and coefficient dtype metadata. Owned coefficient storage, snapshots, assignment, edits and DoF reads. | Complex evaluation of coefficients and duals, UFL conjugation in assembly, sparse storage and solves. | Native complex interpolation, transfer, matrix storage, solve and output. |
+| Vector | Real float64 path | Complex dtype, coefficient and dual representation, conjugated assembly and solver support. | Complex vector spaces, storage and output. |
+| Mixed/block | Real float64 path | Complex per-block spaces, duals, form evaluation, storage and solver support. | Complex blocks and mixed solves or output. |
+| Matrix-free | Real float64 path | Complex coefficients, duals, kernels and operator application. | Complex actions and solves. |
+| Distributed | Real-only scope as documented for each distributed operation | Complex distributed layouts, coefficients, duals, operators and solvers. | Complex distributed storage, communication and output. |
+
+Complex operators will distinguish transpose from adjoint, which also
+conjugates the entries. Extraction to a real output field is always
+explicit. Complex nonlinear differentiation and solution have a separate
+design contract.
 
 ```text wrap
 d.Function.plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",

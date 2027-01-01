@@ -8,6 +8,7 @@ from .model.objects import _native
 def gather_function_boundary_values(dh, boundaries, source, mapping):
     """Capture all selected traces from one locked read in global DoF order."""
     space = source.function_space
+    space._require_real_dtype("Discrete boundary values")
     if space.dof_handler is not dh:
         raise ValueError("The boundary Function belongs to a different DoF handler")
     space.validate_layout()

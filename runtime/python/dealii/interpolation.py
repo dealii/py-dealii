@@ -16,6 +16,7 @@ from .quadrature import Quadrature
 def _interpolation_values(space, expression, mapping):
     _check_dimensions("Function.interpolate", space, expression, mapping, expected=_DEFAULT_PAIR)
     space.validate_layout()
+    space._require_real_dtype("Function.interpolate")
     mesh = space.triangulation
     lowered = lower_expression(expression, domain=mesh.ufl_domain(), allow_scalar_dg=True)
     if lowered.pointwise.output_shape:

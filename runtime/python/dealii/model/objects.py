@@ -1,10 +1,11 @@
 """Python owners and UFL descriptions for native triangulations and fields."""
 
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import import_module
 from numbers import Integral, Real
 from threading import Lock
+from warnings import catch_warnings
 
 import numpy as np
 import ufl
@@ -14,15 +15,29 @@ from ..dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions
 
 
 _DG_FAMILIES = ("DG", "DGQ", "Discontinuous Lagrange")
+_REAL_DTYPE = np.dtype(np.float64)
+_COMPLEX_DTYPE = np.dtype(np.complex128)
+_COMPLEX_WARNING = getattr(np, "exceptions", np).ComplexWarning
 
 
-@dataclass(frozen=True)
+def _field_dtype(dtype):
+    try:
+        normalized = np.dtype(dtype)
+    except (TypeError, ValueError) as error:
+        raise TypeError("FunctionSpace dtype must be float64 or complex128") from error
+    if normalized not in (_REAL_DTYPE, _COMPLEX_DTYPE):
+        raise TypeError("FunctionSpace dtype must be float64 or complex128")
+    return normalized
+
+
+@dataclass(frozen=True, repr=False)
 class _NativeElement(ufl.AbstractFiniteElement):
     """Describe the symbolic element while deal.II owns the basis and DoF ordering."""
 
     degree: int
     _cell: ufl.Cell
     shape: tuple[int, ...] = ()
+    dtype: np.dtype = field(default=_REAL_DTYPE, repr=False)
 
     @property
     def cell(self):
@@ -40,6 +55,15 @@ class _NativeElement(ufl.AbstractFiniteElement):
     def reference_value_shape(self):
         return self.shape
 
+    @property
+    def scalar_type(self):
+        return self.dtype.name
+
+    def __repr__(self):
+        dtype = f", dtype={self.scalar_type!r}" if self.dtype != _REAL_DTYPE else ""
+        return (f"{type(self).__name__}(degree={self.degree!r}, _cell={self._cell!r}, "
+                f"shape={self.shape!r}{dtype})")
+
     def __str__(self):
         return repr(self)
 
@@ -48,27 +72,27 @@ class _NativeElement(ufl.AbstractFiniteElement):
         return not self == other
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class _LagrangeElement(_NativeElement):
     sobolev_space = ufl.H1
     pullback = ufl.identity_pullback
 
     @property
     def sub_elements(self):
-        return (_LagrangeElement(self.degree, self.cell),) * self.shape[0] if self.shape else ()
+        return (_LagrangeElement(self.degree, self.cell, dtype=self.dtype),) * self.shape[0] if self.shape else ()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class _DiscontinuousLagrangeElement(_LagrangeElement):
     """Describe scalar discontinuous Lagrange elements."""
 
     sobolev_space = ufl.L2
 
     def __hash__(self):
-        return hash((type(self), self.degree, self.cell, self.shape))
+        return hash((type(self), self.degree, self.cell, self.shape, self.dtype))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class _RaviartThomasElement(_NativeElement):
     sobolev_space = ufl.HDiv
     pullback = ufl.contravariant_piola
@@ -82,7 +106,7 @@ class _RaviartThomasElement(_NativeElement):
         return ()
 
     def __hash__(self):
-        return hash((type(self), self.degree, self.cell, self.shape))
+        return hash((type(self), self.degree, self.cell, self.shape, self.dtype))
 
 
 def _native():
@@ -489,10 +513,11 @@ class FunctionSpace(ufl.FunctionSpace):
     The explicit `"DGQ"` spelling selects tensor-product cells.
     """
 
-    def __init__(self, triangulation, element, degree_or_handler):
-        self._initialize(triangulation, element, degree_or_handler)
+    def __init__(self, triangulation, element, degree_or_handler, *, dtype="float64"):
+        self._initialize(triangulation, element, degree_or_handler, dtype=dtype)
 
-    def _initialize(self, triangulation, element, degree_or_handler, *, vector=False):
+    def _initialize(self, triangulation, element, degree_or_handler, *, vector=False, dtype=np.float64):
+        dtype = _field_dtype(dtype)
         _check_dimensions("FunctionSpace", triangulation, element, degree_or_handler)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
@@ -543,11 +568,22 @@ class FunctionSpace(ufl.FunctionSpace):
         self._layout_generation = handler.layout_generation
         self._n_dofs = handler.n_dofs()
         shape = (element.n_components,) if vector or element.n_components > 1 else ()
+        if dtype == _COMPLEX_DTYPE and shape:
+            raise NotImplementedError("Complex FunctionSpace currently requires a scalar finite element")
         if isinstance(element, getattr(native, "FE_RaviartThomas", ())):
             symbolic_type = _RaviartThomasElement
         else:
             symbolic_type = _DiscontinuousLagrangeElement if discontinuous else _LagrangeElement
-        super().__init__(domain, symbolic_type(element.degree, cell, shape))
+        super().__init__(domain, symbolic_type(element.degree, cell, shape, dtype))
+
+    @property
+    def dtype(self):
+        """NumPy dtype of coefficients on this space."""
+        return self.ufl_element().dtype
+
+    def _require_real_dtype(self, operation):
+        if self.dtype != _REAL_DTYPE:
+            raise NotImplementedError(f"{operation} currently supports only float64 fields, received {self.dtype.name}")
 
     @property
     def triangulation(self):
@@ -654,14 +690,14 @@ def VectorFunctionSpace(triangulation, family, degree, *, components=None):
 class Function(ufl.Coefficient):
     """A discrete field with stable symbolic identity across value updates.
 
-    Coefficient storage is a Python-owned contiguous double array. Native
-    consumers can sample a copy with `snapshot()`, together with its revision.
+    Coefficient storage is a Python-owned contiguous array with the space's
+    dtype. Consumers can sample a copy with `snapshot()` and its revision.
     """
 
     def __init__(self, space):
         _check_dimensions("Function", space)
         super().__init__(space)
-        self._values = np.zeros(space.n_dofs)
+        self._values = np.zeros(space.n_dofs, dtype=space.dtype)
         self._generation = 0
         self._lock = Lock()
         self._editing = False
@@ -669,6 +705,11 @@ class Function(ufl.Coefficient):
     @property
     def function_space(self):
         return self.ufl_function_space()
+
+    @property
+    def dtype(self):
+        """Inherit the scalar dtype from the function space."""
+        return self.function_space.dtype
 
     def plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",
              window_size=(600, 440), component=None, mode=None, scale=None, mapping=None):
@@ -679,6 +720,7 @@ class Function(ufl.Coefficient):
         """
         from .._plotting import plot_function
 
+        self.function_space._require_real_dtype("Function.plot")
         return plot_function(self, show_edges=show_edges, cmap=cmap, clim=clim,
                              title=title, window_size=window_size,
                              component=component, mode=mode, scale=scale, mapping=mapping)
@@ -724,6 +766,7 @@ class Function(ufl.Coefficient):
         """Check that the field is readable and return its revision without copying."""
         with self._lock:
             self.function_space.validate_layout()
+            self.function_space._require_real_dtype("Native field sampling")
             if self._editing:
                 raise RuntimeError("The coefficient is being edited")
             return self._generation
@@ -746,7 +789,7 @@ class Function(ufl.Coefficient):
         return self.assign(_interpolation_values(self.function_space, expression, mapping))
 
     def assign(self, source):
-        """Copy values from a field in the same space or from a real array."""
+        """Copy values from a field in the same space or an array of compatible values."""
         if isinstance(source, Function):
             owner = self.function_space.triangulation
             _check_dimensions("Function.assign", source, expected=(owner.dim, owner.spacedim))
@@ -754,7 +797,7 @@ class Function(ufl.Coefficient):
                 raise ValueError("The source and destination spaces differ")
             _, source = source.snapshot()
         with self.edit() as values:
-            data = _real_array(source)
+            data = _coefficient_array(source, self.dtype)
             if data.shape != values.shape:
                 raise ValueError(f"Expected coefficient values of shape {values.shape}")
             values[:] = data
@@ -799,17 +842,24 @@ class Function(ufl.Coefficient):
             values = self._values.copy()
             self._editing = True
         try:
-            yield values
+            if self.dtype == _REAL_DTYPE:
+                # NumPy otherwise warns and discards an array's imaginary part.
+                with catch_warnings(action="error", category=_COMPLEX_WARNING):
+                    yield values
+            else:
+                yield values
             with self._lock:
                 self.function_space.validate_layout()
                 if values.shape != self._values.shape:
                     raise ValueError(f"Expected coefficient values of shape {self._values.shape}")
-                updated = _real_array(values)
+                updated = _coefficient_array(values, self.dtype)
                 generation = self._generation + 1
                 if finalize is not None and not finalize(updated):
                     return
                 self._values = updated
                 self._generation = generation
+        except _COMPLEX_WARNING as error:
+            raise ValueError("Expected real numerical values") from error
         finally:
             with self._lock:
                 self._editing = False
@@ -820,6 +870,15 @@ def _real_array(value):
     if array.dtype.kind not in "biuf":
         raise ValueError("Expected real numerical values")
     return np.array(array, dtype=np.float64, order="C", copy=True)
+
+
+def _coefficient_array(value, dtype):
+    if dtype == _REAL_DTYPE:
+        return _real_array(value)
+    array = np.asarray(value)
+    if array.dtype.kind not in "biufc":
+        raise ValueError("Expected real or complex numerical values")
+    return np.array(array, dtype=dtype, order="C", copy=True)
 
 
 class Constant(ufl.Constant):

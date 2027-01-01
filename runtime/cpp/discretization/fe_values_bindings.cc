@@ -426,8 +426,10 @@ namespace py_dealii
         if (!bound)
           throw std::invalid_argument("field evaluation requires a DoFCell");
 
-        const LocalValues coefficients =
-          nb::cast<LocalValues>(nb::cast(bound).attr("get_dof_values")(u));
+        const auto local_values = nb::cast(bound).attr("get_dof_values")(u);
+        LocalValues coefficients;
+        if (!nb::try_cast(local_values, coefficients, false))
+          throw nb::type_error("FEValues currently supports only float64 fields");
         check_access(flag);
         if (bound != cell || coefficients.shape(0) != element->n_dofs_per_cell())
           throw std::invalid_argument("the field coefficients do not match the bound cell");

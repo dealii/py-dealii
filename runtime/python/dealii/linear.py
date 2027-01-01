@@ -687,6 +687,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
     if not isinstance(u, Function):
         raise TypeError("Expected a deal.II Function as the solution")
     _check_dimensions("solve", equation, u, J, mapping, constraints)
+    u.function_space._require_real_dtype("solve")
     is_residual = (
         isinstance(equation, Equation) and isinstance(equation.lhs, ufl.Form)
         and isinstance(equation.rhs, (int, float)) and equation.rhs == 0

@@ -41,6 +41,7 @@ class GridTools:
         if not isinstance(tria, Triangulation) or not isinstance(du, Function):
             raise TypeError("GridTools.move expects a triangulation and a displacement Function")
         function_space = du.function_space
+        function_space._require_real_dtype("GridTools.move")
         if function_space.triangulation is not tria:
             raise ValueError("the displacement belongs to a different triangulation")
         native = _motion_backend(tria)
