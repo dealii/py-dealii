@@ -26,6 +26,7 @@ from .local_assembly import LocalAssembler
 from .matrix_tools import MatrixTools
 from .multigrid import MGConstrainedDoFs, MGTools
 from .nonlinear import SolveReport
+from .parameter_handler import ParameterHandler, Patterns
 from .system_assembler import SystemAssembler
 from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
@@ -81,6 +82,8 @@ __all__ = [
     "MatrixTools",
     "MGConstrainedDoFs",
     "MGTools",
+    "ParameterHandler",
+    "Patterns",
     "PreconditionBlockSSOR",
     "PreconditionJacobi",
     "QGauss",

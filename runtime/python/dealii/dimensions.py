@@ -27,6 +27,8 @@ _NATIVE_EXPORTS = {
 }
 
 _SHARED_EXPORTS = {
+    "ParameterHandler": "parameter_handler",
+    "Patterns": "parameter_handler",
     "ComponentMask": "kelly_estimator",
     "DiscreteTime": "_native",
     "IndexSet": "index_set",
