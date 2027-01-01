@@ -135,9 +135,9 @@ class Triangulation:
 
     def copy(self):
         """Return a new triangulation with this grid's native geometry and hierarchy."""
-        from ..dimensions import Dimensions
+        from ..dimensions import _in_dimensions
 
-        result = Dimensions(self.dim, self.spacedim).Triangulation()
+        result = _in_dimensions(Triangulation, (self.dim, self.spacedim))()
         result.copy_triangulation(self)
         return result
 

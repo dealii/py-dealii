@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import dealii as d
+from dealii.dimensions import _in_dimensions
 
 pytest.importorskip("dealii._native")
 
@@ -36,7 +37,8 @@ def test_copy_preserves_labels_and_owns_independent_layouts():
 
     copy = api.Triangulation()
     copy.copy_triangulation(source)
-    compact = source.copy()
+    compact = _in_dimensions(source.copy, (3, 3))()
+    assert (compact.dim, compact.spacedim) == (2, 2)
     assert copy.generation == compact.generation == 1
     assert source.generation == generation
     assert layout(copy) == layout(compact) == layout(source)
