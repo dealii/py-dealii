@@ -131,6 +131,9 @@ class _SORDataType:
     def __get__(self, instance, owner):
         return _native()._MGSORAdditionalData
 
+    def __set__(self, instance, value):
+        raise AttributeError("The native SOR data type is read-only")
+
 
 class MGCoarseGridHouseholder:
     """Snapshot the coarsest sparse matrix and factor the dense copy."""
