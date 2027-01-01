@@ -1294,6 +1294,36 @@ including a pending Dirichlet value. Invalid indices, unequal array
 lengths, non-finite coefficients, repeated masters, self-references and
 cycles are rejected without changing the open object.
 
+To impose one scalar equation of the form bᵀu = t, supply either a dense
+NumPy vector in global DoF order or sparse global indices and coefficients.
+Use one of these forms on a fresh object for the same equation:
+
+```python
+dense = d.AffineConstraints(dh)
+dense.add_constraint(weights, value=target)
+dense.close()
+
+sparse = d.AffineConstraints(dh)
+sparse.add_constraint(indices=ids, weights=coefficients, value=target)
+sparse.close()
+```
+
+The inputs must be one-dimensional and finite. Sparse indices must be
+unique and in range. The object owns the supplied coefficients and records
+only nonzero entries. The optional `pivot=` selects a free global DoF to
+eliminate. Equations are queued until `close()`, so hanging relations,
+prescribed values and explicit affine rows can be added in either order.
+
+With ordinary constraints written as u = Cy + g, the queued equations are
+reduced to (Cᵀb)ᵀy = t − bᵀg. Closure reserves requested pivots first, then
+chooses the largest available reduced coefficient for each automatic pivot,
+breaking ties by the lowest global DoF index. Redundant equations,
+inconsistent targets and unavailable or unsafe pivots raise `ValueError`
+and leave the object open. The rank and pivot tests scale with the
+coefficients and targets. The final rows participate in normal distribution,
+condensation and sparsity expansion. A globally supported equation can
+couple distant DoFs and make the reduced matrix substantially denser.
+
 Before assembly, you can combine constraints on the same planar DoF
 layout. The source remains available for reuse. An open receiver stays
 open for further population, and a closed receiver stays closed.
@@ -1311,7 +1341,9 @@ values, `left_object_wins` takes the receiver's row and
 `right_object_wins` takes the source's row. Set
 `allow_different_local_lines=True` to allow a union of the native locally
 stored index sets. Both operands must still belong to the same current
-DoF layout. A conflict or cycle leaves the receiver unchanged.
+DoF layout. An open receiver copies the source's pending equations and
+eliminates them at closure. A closed receiver eliminates incoming equations
+as part of the merge. A failed merge leaves the receiver unchanged.
 
 `AssembledSystem` stores its own constraint snapshot for reconstructing
 the solution. Merge into your caller-owned constraints before assembly.

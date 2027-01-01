@@ -114,6 +114,87 @@ namespace py_dealii::assembly
     return row;
   }
 
+  inline PendingLinearEquation
+  parse_linear_equation(const ConstraintIndex size,
+                        nb::handle weights,
+                        nb::handle value,
+                        nb::handle pivot,
+                        nb::handle indices = {})
+  {
+    const auto numpy = nb::module_::import_("numpy");
+    const nb::object array_type = numpy.attr("ndarray");
+    const auto as_vector = [&](nb::handle input, const char *description, const bool require_array) {
+      const auto is_array = PyObject_IsInstance(input.ptr(), array_type.ptr());
+      if (is_array < 0)
+        throw nb::python_error();
+      if (require_array && !is_array)
+        throw nb::type_error("dense linear constraint weights must be a NumPy vector");
+      if (is_array && nb::cast<unsigned int>(input.attr("ndim")) != 1)
+        throw std::invalid_argument("linear constraint inputs must be one-dimensional");
+      return constraint_sequence(input, description);
+    };
+    const nb::object bool_type = numpy.attr("bool_");
+    const auto checked_index = [&](nb::handle input) {
+      const auto boolean = PyObject_IsInstance(input.ptr(), bool_type.ptr());
+      if (boolean < 0)
+        throw nb::python_error();
+      if (boolean)
+        throw nb::type_error("the DoF index must be an integer");
+      return constraint_index(input, size);
+    };
+    const nb::object real_type = nb::module_::import_("numbers").attr("Real");
+    PendingLinearEquation equation{
+      {}, constraint_weight(value, real_type),
+      pivot.is_none() ? std::nullopt : std::optional<ConstraintIndex>(checked_index(pivot)),
+    };
+    const bool sparse = indices.is_valid();
+    const auto coefficients = as_vector(weights, "expected a vector of real weights", !sparse);
+    if (sparse)
+      {
+        const auto locations = as_vector(indices, "expected a vector of DoF indices", false);
+        if (locations.size() != coefficients.size())
+          throw std::invalid_argument("linear constraint indices and weights must have equal lengths");
+        std::unordered_set<ConstraintIndex> seen;
+        for (std::size_t i = 0; i < locations.size(); ++i)
+          {
+            const auto index = checked_index(locations[i]);
+            if (!seen.insert(index).second)
+              throw std::invalid_argument("duplicate DoF index in linear constraint equation");
+            if (const auto weight = constraint_weight(coefficients[i], real_type); weight != 0.)
+              equation.coefficients.emplace_back(index, weight);
+          }
+        std::sort(equation.coefficients.begin(), equation.coefficients.end());
+      }
+    else
+      {
+        if (coefficients.size() != size)
+          throw std::invalid_argument("dense linear constraint weights must match the DoF layout size");
+        for (ConstraintIndex i = 0; i < size; ++i)
+          if (const auto weight = constraint_weight(coefficients[i], real_type); weight != 0.)
+            equation.coefficients.emplace_back(i, weight);
+      }
+    return equation;
+  }
+
+  template <typename State>
+  void
+  add_linear_equation(State &state, nb::handle weights, nb::handle value,
+                      nb::handle pivot, nb::handle indices = {})
+  {
+    state.require_mutable();
+    state.validate_current_layout();
+    if (state.closed)
+      throw std::invalid_argument("cannot populate closed constraints");
+    auto equation = parse_linear_equation(state.size, weights, value, pivot, indices);
+    // Conversion can invoke user code. Check the same layout is still open
+    // before appending the owned sparse representation.
+    state.require_mutable();
+    state.validate_current_layout();
+    if (state.closed)
+      throw std::invalid_argument("cannot populate closed constraints");
+    state.pending_equations.push_back(std::move(equation));
+  }
+
   template <typename Layout, int dim, int spacedim>
   void
   register_affine_constraints(
@@ -193,6 +274,17 @@ namespace py_dealii::assembly
                "conflict_behavior"_a = MergeConflictBehavior::no_conflicts_allowed,
                "allow_different_local_lines"_a = false,
                "Merge rows in place without modifying the source or changing the closed state.")
+          .def("add_constraint", [](State &state, nb::handle weights, nb::handle value,
+                                    nb::handle pivot) {
+            add_linear_equation(state, weights, value, pivot);
+          }, "weights"_a, nb::kw_only(), "value"_a, nb::arg("pivot").none() = nb::none(),
+             "Queue a dense linear equation for elimination at close().")
+          .def("add_constraint", [](State &state, nb::handle indices, nb::handle weights,
+                                    nb::handle value, nb::handle pivot) {
+            add_linear_equation(state, weights, value, pivot, indices);
+          }, nb::kw_only(), "indices"_a, "weights"_a, "value"_a,
+             nb::arg("pivot").none() = nb::none(),
+             "Queue a sparse linear equation for elimination at close().")
           .def("close", &close_constraints<Layout, dim, spacedim>)
           .def("_check_population", [](const State &state, const Layout &layout) {
             check_constraint_population(state, layout);
