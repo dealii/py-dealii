@@ -83,6 +83,7 @@ CASES = {
     "runtime": {
         "native_quadrature": ("test_native_quadrature",),
         "native_discrete_time": ("_native", "test_reference_discrete_time"),
+        "native_timer_output": ("_native", "test_reference_timer_output"),
         "native_manifold": ("_native", "test_reference_manifold"),
         "native_grid_in": ("_native", "test_ucd_reference"),
         "native_gmsh_streams": ("_native", "test_msh_reference"),

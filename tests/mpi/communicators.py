@@ -34,7 +34,15 @@ def main():
         print(f"MPI rank {rank}/{world.size}: communicator checks passed", flush=True)
         assert not MPI.Is_finalized()
         if sys.argv[1] == "dealii-first":
+            from io import StringIO
+
+            stream = StringIO()
+            abandoned = d.TimerOutput(comm=world, stream=stream)
+            abandoned.enter_subsection("abandoned")
             MPI.Finalize()
+            expect_error(RuntimeError, "initialized and active", abandoned.summary)
+            del abandoned
+            assert stream.getvalue() == ""
             expect_error(RuntimeError, "initialized and active", d.Dimensions, 2, comm=MPI.COMM_SELF)
     except BaseException:
         print(f"MPI rank {rank}: communicator checks failed", file=sys.stderr, flush=True)
@@ -59,6 +67,9 @@ def exercise(d, MPI, world):
 
     assert _native._mpi_enabled, "the required lane needs an MPI-enabled deal.II"
     assert world.size == int(os.environ["PY_DEALII_MPI_TEST_RANKS"])
+    from timer_output import exercise_timer
+
+    exercise_timer(d, world)
     assert "MPI" not in dir(d)
     assert d.Triangulation().comm is None
     assert d.Dimensions(2).Triangulation is d.Triangulation

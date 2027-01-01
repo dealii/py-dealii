@@ -2822,6 +2822,54 @@ Read `start`, `end`, `previous`, `current`, `next`, `previous_dt`, `step`,
 zero and advancing raises an error. `restart()` restores the initial step
 and resets the current and previous times and the step count.
 
+## Timing named sections
+
+`d.TimerOutput()` wraps the deal.II timer. Use `section(name)` to time a
+block and close the section on exceptional exit. For code with separate
+entry and exit points use `enter_subsection(name)` and
+`leave_subsection(name)`. Sections can be nested and repeated. An active
+name cannot be entered again.
+
+```python
+import dealii as d
+
+timer = d.TimerOutput()
+with timer.section("create mesh"):
+    grid = d.Triangulation()
+    d.GridGenerator.hyper_cube(grid)
+for _ in range(2):
+    with timer.section("refine mesh"):
+        grid.refine_global(1)
+measurements = timer.summary()
+assert measurements["refine mesh"]["calls"] == 2
+```
+
+`summary()` returns a mapping from section name to `calls`, `cpu_time`
+and `wall_time`. Times are in seconds. Use `local_summary()` for a
+rank-local snapshot without printing. Both require completed sections.
+`reset()` clears completed local measurements.
+
+The default display is `TimerOutput.OutputType.wall_times`. Select
+`cpu_times`, `cpu_and_wall_times` (separate tables) or
+`cpu_and_wall_times_grouped` to include CPU time. The
+`TimerOutput.OutputFrequency` choices are `summary` (default),
+`every_call`, `every_call_and_summary` and `never`. Pass a text
+`stream` to redirect output, and use `disable_output()` and
+`enable_output()` to control it without changing collection. A summary
+report is printed only by an explicit `summary()` call.
+
+Pass an initialized mpi4py intracommunicator as `comm` or construct the
+timer from a `Dimensions` context with a communicator. Pass `comm=None`
+to select serial reporting explicitly. Keep the communicator valid
+through the final summary. Every rank in the communicator must call
+`summary()` in the same order, including ranks with no sections.
+Section entry, exit and reset are local. Reports combine all section names,
+sum calls and CPU time, and take the maximum accumulated wall time per
+section. Only rank zero of the supplied communicator prints. Per-call
+reports describe that rank's local measurement. Timer destruction
+discards pending measurements without issuing a report or running a
+collective.
+
 ## Solves and reports
 
 ```text wrap

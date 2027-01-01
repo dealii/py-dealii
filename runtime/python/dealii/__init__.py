@@ -38,6 +38,7 @@ from .quadrature_extrema import cell_max, cell_min, quadrature_max, quadrature_m
 from .quadrature_data import QuadratureData
 from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, QTrapezoid, Quadrature
 from .solution_transfer import SolutionTransfer, adapt
+from .timer_output import TimerOutput
 from .spatial_function import SpatialFunction, vectorized
 from .linear import (
     PreconditionBlockSSOR, PreconditionJacobi, SolverCG, SolverControl, SolverGMRES, SparseDirectUMFPACK,
@@ -56,6 +57,7 @@ __all__ = [
     "Dimensions",
     "DirichletBC",
     "DiscreteTime",
+    "TimerOutput",
     "DoFHandler",
     "DoFRenumbering",
     "DoFTools",
