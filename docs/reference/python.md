@@ -1264,6 +1264,29 @@ including a pending Dirichlet value. Invalid indices, unequal array
 lengths, non-finite coefficients, repeated masters, self-references and
 cycles are rejected without changing the open object.
 
+Before assembly, you can combine constraints on the same planar DoF
+layout. The source remains available for reuse. An open receiver stays
+open for further population, and a closed receiver stays closed.
+
+```python
+constraints = d.AffineConstraints(dh)
+d.DoFTools.make_hanging_node_constraints(dh, constraints)
+constraints.merge(extra)
+constraints.close()
+```
+
+By default, `d.MergeConflictBehavior.no_conflicts_allowed` rejects a DoF
+constrained by both operands. If both constrain DoF `i` to different
+values, `left_object_wins` takes the receiver's row and
+`right_object_wins` takes the source's row. Set
+`allow_different_local_lines=True` to allow a union of the native locally
+stored index sets. Both operands must still belong to the same current
+DoF layout. A conflict or cycle leaves the receiver unchanged.
+
+`AssembledSystem` stores its own constraint snapshot for reconstructing
+the solution. Merge into your caller-owned constraints before assembly.
+The system's snapshot can be inspected and applied to fields.
+
 On a closed layout, a row represents
 `u[i] = offset + sum(weight * u[master] for master, weight in entries)`.
 `entries(i)` returns `None` for a free DoF, `()` for a prescribed value with no

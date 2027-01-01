@@ -50,6 +50,7 @@ namespace py_dealii::assembly
                         const ConstraintIndex index,
                         CustomConstraintRow row)
   {
+    state.require_mutable();
     state.validate_current_layout();
     if (state.closed)
       throw std::invalid_argument("cannot populate closed constraints");
@@ -67,6 +68,7 @@ namespace py_dealii::assembly
   {
     if (state.closed)
       throw std::invalid_argument("cannot populate closed constraints");
+    state.require_mutable();
     if (state.layout)
       {
         state.validate_current_layout();
@@ -135,6 +137,7 @@ namespace py_dealii::assembly
     state.validate_current_layout();
     if (state.closed)
       return;
+    state.require_mutable();
 
     dealii::AffineConstraints<double> closed;
     closed.copy_from(state.constraints);

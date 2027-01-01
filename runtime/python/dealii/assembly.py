@@ -92,6 +92,11 @@ class AssembledSystem:
     constraints: object
     _space: FunctionSpace | None = field(init=False, default=None, repr=False, compare=False)
 
+    def __post_init__(self):
+        snapshot = getattr(self.constraints, "_system_snapshot", None)
+        if snapshot is not None:
+            object.__setattr__(self, "constraints", snapshot())
+
     @classmethod
     def _from_space(cls, matrix, rhs, constraints, space):
         system = cls(matrix, rhs, constraints)

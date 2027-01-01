@@ -1,6 +1,7 @@
 #ifndef PY_DEALII_AFFINE_CONSTRAINTS_BINDINGS_H
 #define PY_DEALII_AFFINE_CONSTRAINTS_BINDINGS_H
 
+#include "assembly/affine_constraints_merge.h"
 #include "assembly/affine_constraints_population.h"
 #include "assembly/condensation_bindings.h"
 
@@ -151,10 +152,15 @@ namespace py_dealii::assembly
           .attr("_distribute_function")(nb::cast(&state, nb::rv_policy::reference), values);
       }, "values"_a)
       .def("homogeneous", &State::homogeneous)
-      .def("_validate_for", &State::validate_for, "layout"_a);
+      .def("_validate_for", &State::validate_for, "layout"_a)
+      .def("_system_snapshot", &State::system_snapshot);
 
     if constexpr (dim == 2 && spacedim == 2)
       {
+        nb::enum_<MergeConflictBehavior>(module, "MergeConflictBehavior")
+          .value("no_conflicts_allowed", MergeConflictBehavior::no_conflicts_allowed)
+          .value("left_object_wins", MergeConflictBehavior::left_object_wins)
+          .value("right_object_wins", MergeConflictBehavior::right_object_wins);
         bind_condensation(cls);
         cls.def(nb::init<>())
           .def("__init__", [](State *state, const nb::object &dh) {
@@ -183,6 +189,10 @@ namespace py_dealii::assembly
           }, "i"_a, "entries"_a, nb::arg("weights").none() = nb::none(),
              "inhomogeneity"_a = 0.0,
              "Add one affine row from (master, weight) pairs or indices and weights.")
+          .def("merge", &merge_constraints<State>, "other"_a,
+               "conflict_behavior"_a = MergeConflictBehavior::no_conflicts_allowed,
+               "allow_different_local_lines"_a = false,
+               "Merge rows in place without modifying the source or changing the closed state.")
           .def("close", &close_constraints<Layout, dim, spacedim>)
           .def("_check_population", [](const State &state, const Layout &layout) {
             check_constraint_population(state, layout);
