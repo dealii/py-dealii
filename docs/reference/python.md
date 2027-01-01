@@ -1956,6 +1956,29 @@ The global and local paths sample the same physical Hessians at cell
 quadrature points. Supplying the same rule gives the same cell contributions
 in both paths.
 
+Scalar Q and DGQ coefficients can have their own current DoF handlers on
+the same triangulation as the form arguments. Cell and exterior assembly
+use a common physical cell and quadrature for each group. Each coefficient
+is read in its own local basis and global numbering. The test and trial
+arguments still share a DoF handler. Boundary conditions, constraints and
+outputs use that argument layout.
+
+```python
+saturation_space = d.FunctionSpace(V.triangulation, "DG", 0)
+saturation = d.Function(saturation_space)
+u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+a = (1.0 + saturation) * ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx
+weighted_operator = d.assemble(a)
+```
+
+A reused bound form samples the latest coefficients assigned to its fields.
+After redistributing or renumbering a handler, create a current space and
+field and rebuild the form that uses it. Mesh changes also require current
+spaces and forms. A matching lowered expression and kernel layout can
+reuse the compiled pointwise artifact across different numberings and
+coefficient values. MatrixFree actions require a common handler for all
+field inputs.
+
 `QGauss(n)` requests a Gauss-type reference-cell rule. Quadrilaterals
 use `n` points per axis and triangles use the native simplex rule of order
 `n`. The automatic rule uses a polynomial degree bound on affine cells.

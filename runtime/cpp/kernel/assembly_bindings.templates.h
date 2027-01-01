@@ -138,6 +138,7 @@ namespace py_dealii::detail
       using Evaluate = int (*)(const double *, double *);
       using Count = unsigned int (*)();
       using Batch = int (*)(int, const unsigned char *, const double *, double *);
+      using CoefficientLayout = std::pair<std::shared_ptr<const DofLayout>, std::uint64_t>;
 
       Batch batch() const { return symbol<Batch>("dealii_ufl_batch_v1"); }
 
@@ -147,10 +148,11 @@ namespace py_dealii::detail
                  const std::vector<unsigned int> &trial,
                  const InputList &inputs,
                  std::vector<double> constants,
-                 std::vector<std::vector<double>> coefficients)
+                 std::vector<std::vector<double>> coefficients,
+                 std::vector<CoefficientLayout> coefficient_layouts)
         : KernelForm(path, {rank, basis_slots(test), basis_slots(trial)},
                      component_inputs(inputs), std::move(constants),
-                     std::move(coefficients), false)
+                     std::move(coefficients), std::move(coefficient_layouts), false)
       {}
 
       static std::shared_ptr<KernelForm>
@@ -160,12 +162,13 @@ namespace py_dealii::detail
                       const std::vector<ReportedSlot> &trial,
                       const std::vector<ComponentInput> &inputs,
                       std::vector<double> constants,
-                      std::vector<std::vector<double>> coefficients)
+                      std::vector<std::vector<double>> coefficients,
+                      std::vector<CoefficientLayout> coefficient_layouts)
       {
         return std::shared_ptr<KernelForm>(
           new KernelForm(path, {rank, basis_slots(test), basis_slots(trial)},
                          inputs, std::move(constants), std::move(coefficients),
-                         true));
+                         std::move(coefficient_layouts), true));
       }
 
       enum class Source { constant, coordinate, normal, cell_diameter, value, gradient, hessian };
@@ -183,6 +186,7 @@ namespace py_dealii::detail
       std::vector<Input>               inputs;
       std::vector<double>              constants;
       std::vector<std::vector<double>> coefficients;
+      std::vector<CoefficientLayout>   coefficient_layouts;
       dealii::UpdateFlags              flags = dealii::update_default;
       Evaluate                         point;
       const bool                       component_aware;
@@ -195,10 +199,12 @@ namespace py_dealii::detail
                  const std::vector<ComponentInput> &descriptors,
                  std::vector<double> constants,
                  std::vector<std::vector<double>> coefficients,
+                 std::vector<CoefficientLayout> coefficient_layouts,
                  const bool component_aware)
         : layout(std::move(layout))
         , constants(std::move(constants))
         , coefficients(std::move(coefficients))
+        , coefficient_layouts(std::move(coefficient_layouts))
         , component_aware(component_aware)
         , library(dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL))
       {
@@ -206,6 +212,9 @@ namespace py_dealii::detail
           throw std::runtime_error(std::string("could not load pointwise kernel: ") +
                                    dlerror());
         assembly::detail::validate<spacedim>(this->layout);
+        if (!this->coefficient_layouts.empty() &&
+            this->coefficient_layouts.size() != this->coefficients.size())
+          throw std::invalid_argument("coefficient layout metadata must match the coefficient vectors");
         point = symbol<Evaluate>("dealii_ufl_pointwise_v1");
         const auto input_count = symbol<Count>("dealii_ufl_input_count_v1")();
         const auto output_count = symbol<Count>("dealii_ufl_output_count_v1")();
@@ -778,14 +787,17 @@ namespace py_dealii::detail
         .def_prop_ro("spacedim", [](const KernelForm &) { return spacedim; })
         .def(nb::init<const std::string &, unsigned int,
                       const std::vector<unsigned int> &, const std::vector<unsigned int> &,
-                      InputList, std::vector<double>, std::vector<std::vector<double>>>(),
+                      InputList, std::vector<double>, std::vector<std::vector<double>>,
+                      std::vector<typename KernelForm::CoefficientLayout>>(),
              "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
              "constants"_a = std::vector<double>{},
-             "coefficients"_a = std::vector<std::vector<double>>{})
+             "coefficients"_a = std::vector<std::vector<double>>{},
+             "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{})
         .def_static("from_components", &KernelForm::from_components,
                     "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
                     "constants"_a = std::vector<double>{},
-                    "coefficients"_a = std::vector<std::vector<double>>{});
+                    "coefficients"_a = std::vector<std::vector<double>>{},
+                    "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{});
       auto matrix_type = nb::class_<SparseOperator>(module, "SparseMatrix");
       if constexpr (dim == 2 && spacedim == 2)
         matrix_type.def(nb::new_([](const CompressedPattern &pattern) {

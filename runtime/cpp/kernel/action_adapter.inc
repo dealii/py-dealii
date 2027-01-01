@@ -144,6 +144,8 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
                   const unsigned int direction_index,
                   const std::vector<double> &source)
 {
+  if (!form.coefficient_layouts.empty())
+    throw std::invalid_argument("MatrixFree coefficients must use the operator's DoF handler");
   const auto &mesh = *layout.triangulation();
   const auto cell = mesh.native_reference_cell();
   const auto components = layout.native().get_fe().n_components();
