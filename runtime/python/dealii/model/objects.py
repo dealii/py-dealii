@@ -378,7 +378,7 @@ class FunctionSpace(ufl.FunctionSpace):
         if handler.finite_element is not element:
             raise ValueError("The DoF handler was not distributed with the supplied finite element")
         discontinuous = (
-            isinstance(element, native.FE_DGQ)
+            isinstance(element, getattr(native, "FE_DGQ", ()))
             or isinstance(element, getattr(native, "FE_SimplexDGP", ()))
         )
         if (element.degree < 1 and not discontinuous
