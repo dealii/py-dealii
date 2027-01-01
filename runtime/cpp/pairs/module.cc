@@ -1,6 +1,7 @@
 #include "assembly/evaluation_error.h"
 #include "discretization/data_out.h"
 #include "discretization/fe_interpolation.h"
+#include "discretization/fe_point_evaluation.h"
 #include "discretization/index_set.h"
 #include "discretization/mesh_motion.h"
 #include "discretization/point_values.h"
@@ -63,6 +64,7 @@ NB_MODULE(_native, module)
 
   py_dealii::register_sparsity_patterns(module);
   py_dealii::register_quadrature(module);
+  py_dealii::register_fe_point_evaluation(module);
 
   module.def("_for_dimensions", [modules = std::move(modules)](const int dim, const int spacedim) -> nb::object {
     const auto entry = modules.find({dim, spacedim});

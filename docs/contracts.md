@@ -87,6 +87,23 @@ Shared points on continuous fields still return a single value by default.
 `Function.at` is separate from analytic `SpatialFunction` evaluation and
 from `FEValues` sampling on a cell's quadrature points.
 
+### Sample a discrete solution on a known reference cell
+
+Construct `FEPointEvaluation(V, flags, mapping=mapping)` on a planar
+quadrilateral scalar or homogeneous vector Q space. Call
+`reinit(cell, reference_points)` with an active DoF cell from the same
+layout and points of shape `(n, dim)` in the reference square. Points
+on an interface use the trace from the supplied cell. Empty batches
+produce empty arrays with the usual axes.
+
+With the values and gradients flags, `evaluate(u)` captures a snapshot
+of the current Function. `evaluate_local(coefficients)` accepts values
+in the cell's local DoF order. Values are ordered by point and then by
+component for vector fields, and gradients add a final physical
+coordinate axis. Previously returned arrays are independent snapshots.
+Reinitialize after a pure geometry change and construct a new evaluator
+if the DoF layout changes.
+
 ## 2. UFL to a pointwise representation
 
 1. Read the actual UFL domain, arguments, coefficients, constants and integral metadata. Check rank 0, 1 or 2, test argument 0 and trial argument 1 where present. Reject unsupported integrals, mixed domains, complex data and unsupported elements with a diagnostic identifying the offending form or terminal.

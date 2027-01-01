@@ -27,6 +27,7 @@ nanobind_add_module(_native
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
   cpp/discretization/dof_support_points.cc
+  cpp/discretization/fe_point_evaluation.cc
   cpp/discretization/fe_values_bindings.cc
   cpp/discretization/grid_msh.cc
   cpp/discretization/grid_out.cc
