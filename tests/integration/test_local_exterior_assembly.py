@@ -225,8 +225,6 @@ def test_live_markers_coefficients_and_layout_guards(tmp_path, monkeypatch):
         local.face(next(iter(another_layout.active_cells())), face_no)
     with pytest.raises(ValueError, match="different triangulation"):
         local.face(next(iter(colored_square().active_cells())), face_no)
-    with pytest.raises(ValueError, match="interior_facet"):
-        d.LocalAssembler(ufl.jump(v) * ufl.dS, cache_dir=tmp_path)
 
     c.assign(-1.)
     with pytest.raises(KernelDomainError, match=f"Cell {cell.id}, face {face_no}.*point 0"):

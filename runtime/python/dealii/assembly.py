@@ -395,7 +395,7 @@ def _mapping_quadrature_order(pointwise, coefficients, element_degree, affine, m
 
 
 def _integration_rules(forms, space, quadrature, *, mapping_degree=None):
-    """Choose one volume rule for the pair and resolve exterior rules per group."""
+    """Choose a common volume rule and resolve facet rules per group."""
     triangulation = forms[0].triangulation
     if quadrature is not None:
         native_rule = _native_assembly_rule(forms, triangulation, quadrature)
@@ -453,9 +453,9 @@ def assemble(form, *, backend="dealii", mapping=None, quadrature=None,
     The default backend is deal.II serial algebra. Rank-one results remain
     NumPy arrays, and rank-zero functionals require no matrix allocation.
 
-    Serial 2D scalar forms can include ds and ds(id). Named rules resolve per
-    integration entity. Explicit points must match the integration dimension.
-    Automatic exterior rules are chosen per group,
+    Serial 2D scalar forms can include dS, ds and ds(id). Named rules resolve
+    per integration entity. Explicit points must match the integration dimension.
+    Automatic facet rules are chosen per group,
     using metadata, polynomial bounds or the highest element degree plus two.
 
     On planar quadrilaterals, curved MappingQ supports geometry-only
@@ -489,7 +489,7 @@ def _assemble_bound(bound, mapping, quadrature, *, snapshots=None):
     if _has_facet_integrals(bound):
         if not hasattr(native, "_assemble_grouped_form"):
             raise NotImplementedError(
-                "assemble for this dimension pair does not support exterior integrals (ds)",
+                "assemble for this dimension pair does not support facet integrals (ds or dS)",
             )
         prepared = (bound.prepare_groups(snapshots=snapshots),)
         rules = _integration_rules((bound,), space, quadrature, mapping_degree=mapping_degree)
@@ -514,6 +514,7 @@ def assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping
                     quadrature=None, cache_dir=None, compiler="c++"):
     """Jointly assemble a sparse operator and lifted NumPy RHS on one geometry.
 
+    A bilinear dS term selects flux sparsity for the current DoF layout.
     With constraints, pass the complete closed set on the current DoF layout.
     It replaces automatic hanging and Dirichlet constraints, even if empty.
     The returned system owns a snapshot of the rows it uses to reconstruct fields.
@@ -545,7 +546,7 @@ def assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping
     if any(_has_facet_integrals(form) for form in forms):
         if not hasattr(native, "_assemble_grouped_system"):
             raise NotImplementedError(
-                "assemble_system for this dimension pair does not support exterior integrals (ds)",
+                "assemble_system for this dimension pair does not support facet integrals (ds or dS)",
             )
         groups = tuple(form.prepare_groups() for form in forms)
         rules = _integration_rules(forms, space, quadrature, mapping_degree=mapping_degree)

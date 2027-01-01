@@ -479,7 +479,7 @@ namespace py_dealii::detail
                    const std::shared_ptr<SystemConstraints> &constraints,
                    Evaluate &&evaluate,
                    const bool has_interior_integrals = false,
-                 InteriorIntegrals *interior = nullptr)
+                   InteriorIntegrals *interior = nullptr)
     {
       const auto &dofs = layout->native();
       auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints,
@@ -602,7 +602,7 @@ namespace py_dealii::detail
                        const Mapping &mapping,
                        typename GroupedIntegrals::VolumeRules volume,
                        typename GroupedIntegrals::ExteriorRules exterior,
-                          typename InteriorIntegrals::Rules interior)
+                       typename InteriorIntegrals::Rules interior)
     {
       mesh.validate_mapping_compatibility(mapping);
       const dealii::FE_Nothing<dim, spacedim> element(mesh.native_reference_cell());

@@ -5,9 +5,13 @@
 #include "discretization/interior_faces.h"
 #include "discretization/quadrature_rule.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
+#include <optional>
 #include <tuple>
+#include <type_traits>
 
 namespace py_dealii::assembly
 {
@@ -38,8 +42,7 @@ namespace py_dealii::assembly
         throw std::invalid_argument("interior facet assembly requires a scalar finite element");
       for (auto &[rule, groups] : rules)
         {
-          Batch batch{std::move(rule), {}, {}, dealii::update_quadrature_points |
-                                               dealii::update_JxW_values};
+          Batch batch{std::move(rule)};
           for (auto &[target, marker, kernel] : groups)
             {
               if (marker || !kernel || !kernel->interior || target >= this->ranks.size() ||
@@ -71,14 +74,15 @@ namespace py_dealii::assembly
         {
           if (!batch.values || entity != batch.entity)
             {
-              batch.values = std::make_unique<Values>(mapping, element,
-                                                       resolve_quadrature(entity, batch.rule),
+              batch.quadrature = resolve_quadrature(entity, batch.rule);
+              batch.values = std::make_unique<Values>(mapping, element, *batch.quadrature,
                                                        batch.flags);
               batch.entity = entity;
             }
           auto &values = *batch.values;
           reinit_interface(values, face);
           const auto permutation = align_interface_points(values, face);
+          validate_geometry(values, permutation, batch.flags);
           if (first)
             {
               if (dofs)
@@ -92,7 +96,7 @@ namespace py_dealii::assembly
               first = false;
             }
           for (const auto &entry : batch.entries)
-            accumulate(values, permutation, face, resolve_quadrature(entity, batch.rule),
+            accumulate(values, permutation, face, *batch.quadrature,
                        *entry.kernel, totals[entry.target]);
         }
       return totals;
@@ -109,8 +113,9 @@ namespace py_dealii::assembly
     {
       QuadratureRule rule;
       std::vector<Entry> entries;
+      std::optional<dealii::Quadrature<dim - 1>> quadrature;
       std::unique_ptr<Values> values;
-      dealii::UpdateFlags flags;
+      dealii::UpdateFlags flags = dealii::update_quadrature_points | dealii::update_JxW_values;
       dealii::ReferenceCell<dim - 1> entity = dealii::ReferenceCells::Invalid<dim - 1>;
     };
 
@@ -119,6 +124,25 @@ namespace py_dealii::assembly
       std::vector<double> values;
       std::vector<dealii::Tensor<1, dim>> gradients;
     };
+
+    static void
+    validate_geometry(const Values &values, const std::vector<unsigned int> &permutation,
+                      const dealii::UpdateFlags flags)
+    {
+      const auto &plus = values.get_fe_face_values(0);
+      const auto &minus = values.get_fe_face_values(1);
+      constexpr double tolerance = 1e-10;
+      for (const auto q : plus.quadrature_point_indices())
+        {
+          const double a = plus.JxW(q), b = minus.JxW(permutation[q]);
+          if (!std::isfinite(a) || !std::isfinite(b) ||
+              std::abs(a - b) > tolerance * std::max(std::abs(a), std::abs(b)))
+            throw std::invalid_argument("the interface sides have inconsistent quadrature weights");
+          if ((flags & dealii::update_normal_vectors) &&
+              !((plus.normal_vector(q) + minus.normal_vector(permutation[q])).norm() <= tolerance))
+            throw std::invalid_argument("the interface sides have inconsistent normal orientations");
+        }
+    }
 
     template <class Mesh>
     auto
