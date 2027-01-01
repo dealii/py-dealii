@@ -579,6 +579,8 @@ def _boundary_values(space, bcs, mapping):
             discrete_conditions.setdefault(value, []).append((len(conditions), boundary))
         elif bc._expression is None and _is_spatial_callback(value):
             callback_conditions.append((len(conditions), boundary, value))
+        elif isinstance(value, CoordinateBoundaryValue):
+            value = value.snapshot()
         elif bc._selection and space.finite_element.n_components > 1:
             value = _native()._interpolate_vector_boundary_values(
                 space.dof_handler._handle, boundary, value, mapping, bc._selection,

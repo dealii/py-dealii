@@ -301,7 +301,7 @@ class VectorTools:
         elif isinstance(value, Function):
             values, = gather_function_boundary_values(dh, (boundary_id,), value, mapping)
         elif isinstance(value, Expr):
-            value = CoordinateBoundaryValue(value, dh.triangulation.ufl_domain())
+            value = CoordinateBoundaryValue(value, dh.triangulation.ufl_domain()).snapshot()
             values = native._interpolate_coordinate_boundary_values(
                 dh._handle, boundary_id, value, mapping,
             )

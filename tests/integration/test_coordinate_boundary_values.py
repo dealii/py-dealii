@@ -5,6 +5,8 @@ import pytest
 import ufl
 
 import dealii as d
+from dealii import assembly
+from dealii._boundary_expression import CoordinateBoundaryValue
 
 pytest.importorskip("dealii._native")
 
@@ -141,6 +143,91 @@ def test_coordinate_evaluation_timing_selection_and_corners():
         s.prepare_constraints(V, [s.DirichletBC(V, x, 12)])
 
 
+@pytest.mark.parametrize("velocity", [False, True])
+def test_time_dependent_pulse_matches_callable_on_whole_boundary(monkeypatch, velocity):
+    s = d.Dimensions(2)
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [4, 4], (-1., -1.), (1., 1.))
+    space = d.FunctionSpace(tria, "Q", 1)
+    dh = space.dof_handler
+    points = d.DoFTools.map_dofs_to_support_points(dh)
+    boundary_dofs = set(np.flatnonzero(np.max(np.abs(points), axis=1) == 1.))
+    time = d.DiscreteTime(0., 1., .125)
+    t = d.Constant(tria, 0.)
+    x, y = ufl.SpatialCoordinate(tria)
+    pulse_region = ufl.And(ufl.lt(x, 0.), ufl.And(ufl.lt(y, 1. / 3), ufl.gt(y, -1. / 3)))
+    active = ufl.And(ufl.le(t, .5), pulse_region)
+    angular_frequency = 4. * np.pi
+    phase = angular_frequency * t
+    signal = angular_frequency * ufl.cos(phase) if velocity else ufl.sin(phase)
+    trace = ufl.conditional(active, signal, 0.)
+    bc = d.DirichletBC(space, trace, "on_boundary")
+    constant_bc = d.DirichletBC(space, t, "on_boundary")
+
+    def callable_trace(point):
+        x, y = point
+        if time.get_next_time() <= .5 and x < 0. and -1. / 3 < y < 1. / 3:
+            phase = angular_frequency * time.get_next_time()
+            return angular_frequency * np.cos(phase) if velocity else np.sin(phase)
+        return 0.
+
+    def forbid_compile(*args, **kwargs):
+        pytest.fail("Boundary expressions must be evaluated without compiling a form")
+
+    monkeypatch.setattr(assembly, "bind_form", forbid_compile)
+    first_map = first_values = first_constraints = None
+    for physical_time in (.125, .25, .375, .5, .625):
+        assert time.get_next_time() == physical_time
+        t.assign(time.get_next_time())
+        actual = d.VectorTools.interpolate_boundary_values(dh, 0, trace)
+        expected = d.VectorTools.interpolate_boundary_values(dh, 0, callable_trace)
+        assert set(actual) == set(expected) == boundary_dofs
+        np.testing.assert_allclose(list(actual.values()), list(expected.values()), rtol=0., atol=1e-13)
+        constraints = s.prepare_constraints(space, [bc])
+        assert {i for i in range(space.n_dofs) if constraints.is_constrained(i)} == boundary_dofs
+        np.testing.assert_allclose(
+            [constraints.inhomogeneity(i) for i in actual], list(expected.values()), rtol=0., atol=1e-13,
+        )
+        constant = d.VectorTools.interpolate_boundary_values(dh, 0, t)
+        assert dict(constant) == dict.fromkeys(boundary_dofs, physical_time)
+        constant_constraints = s.prepare_constraints(space, [constant_bc])
+        assert all(constant_constraints.inhomogeneity(i) == physical_time for i in boundary_dofs)
+        if first_map is None:
+            first_map, first_values = actual, dict(actual)
+            first_constraints = constraints
+        assert dict(first_map) == first_values
+        np.testing.assert_allclose(
+            [first_constraints.inhomogeneity(i) for i in first_map],
+            list(first_values.values()), rtol=0., atol=1e-13,
+        )
+        time.advance_time()
+
+    t.assign(.5 if velocity else .125)
+    evaluate = CoordinateBoundaryValue(trace, tria.ufl_domain()).snapshot()
+    assert evaluate((-1., 0.)) != 0.
+    for endpoint in ((0., 0.), (-1., -1. / 3), (-1., 1. / 3)):
+        assert evaluate(endpoint) == 0.
+
+
+def test_vector_trace_snapshots_shared_constant_once(monkeypatch):
+    mesh = d.Triangulation()
+    d.GridGenerator.hyper_cube(mesh)
+    space = d.VectorFunctionSpace(mesh, "Q", 1)
+    value = d.Constant(mesh, 2.)
+    trace = ufl.as_vector((value, -value))
+    snapshot = d.Constant.snapshot
+    reads = []
+
+    def tracked_snapshot(constant):
+        reads.append(constant)
+        return snapshot(constant)
+
+    monkeypatch.setattr(d.Constant, "snapshot", tracked_snapshot)
+    result = d.VectorTools.interpolate_boundary_values(space.dof_handler, 0, trace)
+    assert set(result.values()) == {-2., 2.}
+    assert reads == [value]
+
+
 def test_coordinate_expression_validation_and_stale_handlers():
     s = d.Dimensions(2)
     V = square_space(s, 1)
@@ -155,10 +242,12 @@ def test_coordinate_expression_validation_and_stale_handlers():
         (x[0] + y[0], "space's triangulation"),
         (ufl.TrialFunction(V), "form arguments"),
         (s.Function(V) + x[0], "terminal Function"),
-        (s.Constant(tria, 2.), "terminal Constant"),
+        (ufl.Constant(tria.ufl_domain()), "terminal Constant"),
+        (s.Constant(other.triangulation, 2.), "space's triangulation"),
+        (s.Constant(tria, [2., 3.])[0], "constant must be scalar"),
         (ufl.CellDiameter(tria), "terminal CellDiameter"),
         (ufl.as_ufl(float("inf")), "finite real literals"),
-        (ufl.sin(x[0]), "operation Sin"),
+        (ufl.tan(x[0]), "operation Tan"),
     ]:
         with pytest.raises(ValueError, match=message):
             s.DirichletBC(V, expr, "on_boundary")
