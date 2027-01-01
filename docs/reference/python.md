@@ -302,7 +302,7 @@ already exists and is empty.
 The native copy preserves vertices, the refinement hierarchy, boundary and
 material IDs, manifold IDs and cloned manifold objects, and cell flags.
 Native cell user flags and indices follow deal.II's copy rules. Native
-user-pointer values retain their pointee ownership. Signal subscriptions
+user-pointer values still refer to the same user-owned objects. Signal subscriptions
 stay with the triangulation on which they were registered.
 
 The destination receives its own generation and UFL domain. Distribute
