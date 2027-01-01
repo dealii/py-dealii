@@ -76,7 +76,6 @@ switch the cell type. `FunctionSpace(tria, "Lagrange", k)` chooses the
 appropriate scalar element.
 
 ```python
-import numpy as np
 import ufl
 import dealii as d
 
@@ -97,14 +96,6 @@ for generate in generators:
     uh = d.Function(V)
     rule = d.QGauss(4)
     report = d.solve(a == L, uh, bcs=[bc], quadrature=rule)
-    assert report.converged
-    assert uh.snapshot()[1].max() > 0
-
-    # Compare the same unconstrained operator on the same DoF layout.
-    implicit = d.assemble(a, quadrature=rule)
-    explicit = d.assemble(a, mapping=tria.get_default_mapping(), quadrature=rule)
-    direction = np.linspace(-1, 1, V.n_dofs)
-    np.testing.assert_allclose(implicit.vmult(direction), explicit.vmult(direction), atol=2e-13)
 ```
 
 With `colorize=True`, left, right, bottom and top have IDs 0, 1, 2 and 3.

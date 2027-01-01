@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from textwrap import indent
 
 import pytest
 
@@ -56,7 +57,37 @@ def test_migration_guide(tmp_path, with_preview):
     else:
         migration = migration.split("## Preview the computed field", 1)[0]
     examples = [block.split("```", 1)[0] for block in migration.split("```python\n")[1:]]
-    code = "\n".join([*examples, "assert report.converged"])
+    verification = """
+import dealii as d
+import numpy as np
+from unittest.mock import patch
+
+solve = d.solve
+checked_cells = []
+
+def verify_solve(equation, uh, **kwargs):
+    report = solve(equation, uh, **kwargs)
+    assert report.converged
+    assert uh.snapshot()[1].max() > 0
+
+    space = uh.function_space
+    tria = space.triangulation
+    rule = kwargs["quadrature"]
+    implicit = d.assemble(equation.lhs, quadrature=rule)
+    explicit = d.assemble(equation.lhs, mapping=tria.get_default_mapping(), quadrature=rule)
+    direction = np.linspace(-1, 1, space.n_dofs)
+    np.testing.assert_allclose(implicit.vmult(direction), explicit.vmult(direction), atol=2e-13)
+    checked_cells.append(str(tria.ufl_domain().ufl_cell()))
+    return report
+"""
+    code = "\n".join([
+        verification,
+        'with patch.object(d, "solve", verify_solve):',
+        indent(examples[0], "    "),
+        'assert checked_cells == ["triangle", "quadrilateral"]',
+        *examples[1:],
+        "assert report.converged",
+    ])
     run = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     if with_preview:
