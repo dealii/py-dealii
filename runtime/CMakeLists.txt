@@ -32,6 +32,7 @@ nanobind_add_module(_native
   cpp/discretization/grid_out.cc
   cpp/discretization/mesh_motion.cc
   cpp/discretization/point_values.cc
+  cpp/discretization/quadrature_data.cc
   cpp/discretization/quadrature_bindings.cc
   cpp/discretization/quadrature_rule.cc
   cpp/discretization/solution_transfer.cc
