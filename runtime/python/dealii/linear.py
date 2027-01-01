@@ -674,16 +674,16 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
 
     For a residual equation R == 0, pass a UFL tangent J or let UFL
     differentiate R with respect to u. solver= or linear_solver= selects the
-    inner linear algorithm. nonlinear_solver="newton" selects the outer
-    method and is the default for residual equations. Extra keywords control
-    newton_solve.
+    inner linear algorithm. nonlinear_solver="newton" selects the default
+    outer method. A NewtonSolver object supplies reusable configuration.
+    Extra Newton keywords control the outer iteration. Use linear_options
+    for inner tolerances and iteration limits.
     A numerical nonlinear failure keeps the last accepted iterate and
     raises NewtonSolveError carrying that state and its report.
 
     For GMRES with preconditioner="block_ssor", supply block_size for
     algebraic blocks or use a verified discontinuous cell layout.
     """
-    solver = _select_linear_solver(solver, linear_solver, solver_options, allow_objects=True)
     if not isinstance(u, Function):
         raise TypeError("Expected a deal.II Function as the solution")
     _check_dimensions("solve", equation, u, J, mapping, constraints)
@@ -691,8 +691,10 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
         isinstance(equation, Equation) and isinstance(equation.lhs, ufl.Form)
         and isinstance(equation.rhs, (int, float)) and equation.rhs == 0
     )
-    if nonlinear_solver is not _UNSET and not is_residual:
-        raise TypeError("nonlinear_solver= requires a UFL residual equation R == 0")
+    if not is_residual:
+        if nonlinear_solver is not _UNSET:
+            raise TypeError("nonlinear_solver= requires a UFL residual equation R == 0")
+        solver = _select_linear_solver(solver, linear_solver, solver_options, allow_objects=True)
 
     if not isinstance(equation, (Equation, AssembledSystem)):
         if not isinstance(equation, _native().SparseMatrix):
@@ -745,7 +747,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
 
             return solve_nonlinear(
                 a, u, bcs, J=J, mapping=mapping, quadrature=quadrature,
-                solver=solver, nonlinear_solver=nonlinear_solver,
+                solver=solver, linear_solver=linear_solver, nonlinear_solver=nonlinear_solver,
                 cache_dir=cache_dir, compiler=compiler, **solver_options,
             )
         if J is not None:

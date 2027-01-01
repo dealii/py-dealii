@@ -58,6 +58,7 @@ _SHARED_EXPORTS = {
     "LinearSolver": "linear_protocol",
     "LinearSolverResult": "linear_protocol",
     "SolveReport": "nonlinear",
+    "NewtonSolver": "nonlinear.variational",
     "solver_additional_data": "linear",
     "NewtonSolveError": "nonlinear",
     "InadmissibleStateError": "nonlinear",
