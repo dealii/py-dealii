@@ -602,7 +602,8 @@ def lower_form(form):
 
 
 def lower_expression(
-    expression: classes.Expr, *, domain: ufl.Mesh | None = None, facet: bool = False
+    expression: classes.Expr, *, domain: ufl.Mesh | None = None, facet: bool = False,
+    allow_scalar_dg: bool = False,
 ) -> LoweredExpression:
     """Lower a scalar, vector or square matrix UFL expression at physical points.
 
@@ -611,6 +612,8 @@ def lower_expression(
     slots refer to the original UFL objects in their respective count order.
     Square matrix outputs are flattened in row-major order.
     Set facet=True to accept supplied physical outward unit normal components.
+    Set allow_scalar_dg=True when the caller provides explicit cell-local
+    samples for scalar L2 coefficients with identity pullback.
     """
     if not isinstance(expression, classes.Expr) or isinstance(expression, classes.BaseForm):
         raise FormLoweringError("Expected a UFL expression without integrals or measures")
@@ -641,7 +644,7 @@ def lower_expression(
 
     coefficients = tuple(extract_coefficients(expression))
     constants = tuple(extract_constants(expression))
-    _check_fields(coefficients)
+    _check_fields(coefficients, allow_scalar_dg=allow_scalar_dg)
     factorization = _Factorization(
         (), coefficients, constants, domain.geometric_dimension, exterior_facet=facet,
     )

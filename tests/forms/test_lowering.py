@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import ufl
 
-from dealii_ufl.forms import FormLoweringError, lower_form
+from dealii_ufl.forms import FormLoweringError, lower_expression, lower_form
 from dealii_ufl.ir import Input, Slot
 
 
@@ -49,6 +49,18 @@ def make_space(dim=2, shape=(), degree=2, *, discontinuous=False):
         "Lagrange", cell, degree, shape=shape, discontinuous=discontinuous
     )
     return mesh, ufl.FunctionSpace(mesh, element)
+
+
+def test_pointwise_scalar_dg_lowering_requires_explicit_cell_local_sampling():
+    _, space = make_space(degree=0, discontinuous=True)
+    field = ufl.Coefficient(space)
+    expression = 1. / (1. + field**2)
+    with pytest.raises(FormLoweringError, match="H1 field"):
+        lower_expression(expression)
+    lowered = lower_expression(expression, allow_scalar_dg=True)
+    slot, = lowered.pointwise.inputs
+    assert slot.source == "coefficient"
+    np.testing.assert_allclose(evaluate(lowered.pointwise, {slot: 0.6}), [1. / 1.36])
 
 
 def test_laplacian_and_rank_zero():

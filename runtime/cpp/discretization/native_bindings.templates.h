@@ -143,6 +143,16 @@ namespace py_dealii
       })
       .def("n_dofs_per_cell", [](const Element &fe) {
         return fe.n_dofs_per_cell();
+      })
+      .def("_unit_support_points", [](const Element &fe) {
+        if (fe.n_components() != 1 || !fe.has_support_points() || fe.n_dofs_per_cell() == 0)
+          throw std::invalid_argument("UFL interpolation requires a scalar nodal finite element");
+        const auto &points = fe.get_unit_support_points();
+        std::vector<std::array<double, dim>> result(points.size());
+        for (std::size_t i = 0; i < points.size(); ++i)
+          for (unsigned int axis = 0; axis < dim; ++axis)
+            result[i][axis] = points[i][axis];
+        return result;
       });
 
     nb::class_<ScalarElement, Element>(module, "FE_Q")

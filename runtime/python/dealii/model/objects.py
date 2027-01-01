@@ -578,6 +578,12 @@ class Function(ufl.Coefficient):
                 raise RuntimeError("The coefficient is being edited")
             return self._values[indices]
 
+    def interpolate(self, expression, *, mapping=None):
+        """Interpolate a scalar UFL expression at this field's nodal points in place."""
+        from ..interpolation import _interpolation_values
+
+        return self.assign(_interpolation_values(self.function_space, expression, mapping))
+
     def assign(self, source):
         """Copy values from a field in the same space or from a real array."""
         if isinstance(source, Function):

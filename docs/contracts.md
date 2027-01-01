@@ -45,6 +45,16 @@ views, traversals, cells and bound evaluator data. Volume `FEValues` can use
 level cells for geometry and basis quantities, including inactive parents.
 Active field sampling requires an active `DoFCell`.
 
+### Nodal expression interpolation
+
+A planar scalar destination obtains its interpolation points in native
+local DoF order. At each point, source coefficients use the active cell
+with the same mesh cell identity, even when the source and destination
+have different DoF handlers. The source operands are snapshotted before
+traversal. All finite samples and hanging-node relations are
+resolved before publishing the replacement destination vector. Independent
+shared DoFs require consistent cell traces within floating-point roundoff.
+
 ### Boundary DoF snapshots
 
 `DoFTools.extract_boundary_dofs(dh)` returns a native-backed `IndexSet`
