@@ -204,6 +204,11 @@ def test_other_installed_dimension_contexts(dim, spacedim):
     expected = nodes.sum(axis=1)
     field.assign(expected)
     np.testing.assert_allclose(field.at(nodes), expected, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(field.at(nodes[:1], traces="average"), expected[:1],
+                               rtol=0, atol=1e-12)
+    all_values = field.at(nodes[0], traces="all")
+    assert len(all_values) >= 1
+    np.testing.assert_allclose(all_values, expected[0], rtol=0, atol=1e-12)
 
 
 def test_simplex_uses_its_default_mapping():
@@ -220,9 +225,94 @@ def test_simplex_uses_its_default_mapping():
                                rtol=0, atol=1e-12)
 
 
-def test_discontinuous_access_has_a_clear_error_when_dg_is_available():
-    if not hasattr(d, "FE_DGQ"):
-        pytest.skip("FE_DGQ is provided by the independent DG-space change")
-    field = d.Function(d.FunctionSpace(square(), "DG", 1))
-    with pytest.raises(ValueError, match="continuous H1"):
-        field.at((0., 0.))
+def dg_field(tria, cell_value):
+    space = d.FunctionSpace(tria, "DG", 1)
+    field = d.Function(space)
+    with field.edit() as values:
+        for cell in space.active_cells():
+            values[cell.dof_indices] = cell_value(cell)
+    return field
+
+
+def test_discontinuous_interface_requires_explicit_trace():
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [2, 1], (0., 0.), (2., 1.))
+    u = dg_field(tria, lambda cell: 2. if cell.center[0] < 1. else 6.)
+    left, right = sorted(u.function_space.active_cells(), key=lambda cell: cell.center[0])
+    face = (1., .4)
+    with pytest.raises(ValueError, match='ambiguous.*cell=.*traces="all".*traces="average"'):
+        u.at(face)
+    assert u.at(face, cell=left) == pytest.approx(2.)
+    assert u.at(face, cell=right) == pytest.approx(6.)
+    assert u.at(face, traces="average") == pytest.approx(4.)
+    ordered = sorted((left, right), key=lambda cell: cell.active_cell_index)
+    reference = []
+    for cell in ordered:
+        # Use a face quadrature point on each cell and compare its native FE trace.
+        side = next(i for i, f in enumerate(cell.faces()) if f.center[0] == 1.)
+        fe = d.FEFaceValues(u.function_space, d.QGauss(1))
+        fe.reinit(cell, side)
+        reference.append(fe.get_function_values(u)[0])
+    np.testing.assert_allclose(d.VectorTools.point_value(u, (1., .5), traces="all"), reference)
+
+    points = [face, (.4, .4), (2., .4), (1. + 1e-7, .4), face]
+    traces = u.at(points, traces="all")
+    assert [len(row) for row in traces] == [2, 1, 1, 1, 2]
+    np.testing.assert_allclose(u.at(points, traces="average"), [4, 2, 6, 6, 4])
+    assert u.at(points[2]) == pytest.approx(6.)
+    assert u.at(points[3]) == pytest.approx(6.)
+    assert u.at(np.empty((0, 2)), traces="all") == []
+    with pytest.raises(ValueError, match="outside the selected"):
+        u.at(points[2], cell=left)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        u.at(face, cell=left, traces="all")
+    for mode in ("unknown", 0, np.array(["all"])):
+        with pytest.raises(ValueError, match="traces must"):
+            u.at(face, traces=mode)
+    with pytest.raises(TypeError, match="cell must"):
+        u.at(face, cell=object())
+    foreign = next(iter(square().active_cells()))
+    with pytest.raises(ValueError, match="different triangulation"):
+        u.at(face, cell=foreign)
+    other_layout = dg_field(tria, lambda cell: 0.)
+    foreign_cell = next(iter(other_layout.function_space.active_cells()))
+    with pytest.raises(ValueError, match="different DoF layout"):
+        u.at(face, cell=foreign_cell)
+    geometry_left = left.triangulation_cell()
+    assert u.at(face, cell=geometry_left, mapping=d.MappingQ(1)) == pytest.approx(2.)
+
+    values_before = traces[0].copy()
+    tria.refine_global(1)
+    np.testing.assert_array_equal(traces[0], values_before)
+    fresh = dg_field(tria, lambda cell: 0.)
+    with pytest.raises(ValueError, match="stale|changed"):
+        fresh.at(face, cell=geometry_left)
+    parent = next(cell for cell in tria.cells() if cell.level == 0)
+    with pytest.raises(ValueError, match="active"):
+        fresh.at(face, cell=parent)
+
+
+def test_all_traces_at_vertices_and_hanging_interfaces_preserve_equal_values():
+    tria = d.Triangulation()
+    d.GridGenerator.hyper_cube(tria)
+    tria.refine_global(1)
+    u = dg_field(tria, lambda cell: 3.)
+    vertex = (.5, .5)
+    assert u.at(vertex, traces="all") == pytest.approx([3.] * 4)
+    with pytest.raises(ValueError, match="ambiguous"):
+        u.at(vertex)
+
+    first = min(tria.active_cells(), key=lambda cell: sum(cell.center))
+    first.set_refine_flag()
+    tria.execute_coarsening_and_refinement()
+    u = dg_field(tria, lambda cell: float(cell.active_cell_index))
+    point = (.5, .25)
+    expected = []
+    for cell in u.function_space.active_cells():
+        lower = np.min(cell.vertices, axis=0)
+        upper = np.max(cell.vertices, axis=0)
+        if np.all(lower <= point) and np.all(point <= upper):
+            expected.append(cell.active_cell_index)
+    assert len(expected) == 3
+    np.testing.assert_allclose(u.at(point, traces="all"), sorted(expected))
+    assert u.at(point, traces="average") == pytest.approx(np.mean(expected))

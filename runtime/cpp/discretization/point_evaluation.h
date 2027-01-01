@@ -52,6 +52,63 @@ namespace py_dealii::point_evaluation
   }
 
   template <int dim, int spacedim>
+  auto
+  locate_all(const dealii::Mapping<dim, spacedim> &mapping,
+             const dealii::DoFHandler<dim, spacedim> &dofs,
+             const dealii::Point<spacedim> &physical_point)
+  {
+    auto first = locate(mapping, dofs, physical_point);
+    using Location = decltype(first);
+    if (first.first.state() != dealii::IteratorState::valid || !first.first->is_locally_owned())
+      return std::vector<Location>{};
+
+    auto candidates = dealii::GridTools::find_all_active_cells_around_point(
+      mapping, dofs, physical_point, location_tolerance, first);
+    for (auto &[cell, reference_point] : candidates)
+      reference_point = cell->reference_cell().closest_point(reference_point);
+    const auto outside = [&](const auto &candidate) {
+      const auto &[cell, reference_point] = candidate;
+      return !cell->is_locally_owned() ||
+             !contains_mapped_point(mapping, cell, reference_point, physical_point);
+    };
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(), outside),
+                     candidates.end());
+    const auto active_index = [](const auto &candidate) {
+      return candidate.first->active_cell_index();
+    };
+    std::sort(candidates.begin(), candidates.end(), [&](const auto &left, const auto &right) {
+      return active_index(left) < active_index(right);
+    });
+    const auto duplicates =
+      std::unique(candidates.begin(), candidates.end(), [&](const auto &left, const auto &right) {
+        return active_index(left) == active_index(right);
+      });
+    candidates.erase(duplicates, candidates.end());
+    return candidates;
+  }
+
+  template <int dim, int spacedim>
+  bool
+  locate_on_cell(const dealii::Mapping<dim, spacedim> &mapping,
+                 const typename dealii::DoFHandler<dim, spacedim>::active_cell_iterator &cell,
+                 const dealii::Point<spacedim> &physical_point,
+                 dealii::Point<dim> &reference_point)
+  {
+    try
+      {
+        reference_point = mapping.transform_real_to_unit_cell(cell, physical_point);
+      }
+    catch (const typename dealii::Mapping<dim, spacedim>::ExcTransformationFailed &)
+      {
+        return false;
+      }
+    if (!cell->reference_cell().contains_point(reference_point, location_tolerance))
+      return false;
+    reference_point = cell->reference_cell().closest_point(reference_point);
+    return contains_mapped_point(mapping, cell, reference_point, physical_point);
+  }
+
+  template <int dim, int spacedim>
   void
   evaluate(const dealii::Mapping<dim, spacedim> &mapping,
            const typename dealii::DoFHandler<dim, spacedim>::active_cell_iterator &cell,
