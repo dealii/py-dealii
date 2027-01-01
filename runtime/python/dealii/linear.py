@@ -12,7 +12,7 @@ import ufl
 from ufl.equation import Equation
 
 from .assembly import AssembledSystem, assemble_system
-from .dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions
+from .dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions, _native_backend
 from .model import Function
 from .model.objects import _native
 from .nonlinear import SolveReport
@@ -128,13 +128,59 @@ class PreconditionJacobi:
         return {"preconditioner": "jacobi", "omega": omega}
 
 
+_DATA_TYPES = {
+    "cg": "_CGAdditionalData",
+    "gmres": "_GMRESAdditionalData",
+    "umfpack": "_UMFPACKAdditionalData",
+}
+
+
+class _NativeSolverType:
+    def __init__(self, name):
+        self.name = name
+
+    def __get__(self, instance, owner):
+        return getattr(_native_backend(_DEFAULT_PAIR), self.name)
+
+    def __set__(self, instance, value):
+        raise AttributeError("The native solver data type is read-only")
+
+
+def _solver_data_type(solver):
+    return getattr(_native_backend(_DEFAULT_PAIR), _DATA_TYPES[solver])
+
+
+def solver_additional_data(solver):
+    """Return a fresh typed copy of a named linear solver's native defaults."""
+    solver = _select_linear_solver(solver, _UNSET, {})
+    return _solver_data_type(solver)()
+
+
+def _owned_solver_data(solver, data):
+    if data is None:
+        return solver_additional_data(solver)
+    if not isinstance(data, _solver_data_type(solver)):
+        raise TypeError("additional_data must have the selected solver's AdditionalData type")
+    return data._copy()
+
+
 class SolverGMRES:
     """Solve raw serial matrix systems using an absolute SolverControl target."""
 
-    def __init__(self, control):
+    AdditionalData: type = _NativeSolverType("_GMRESAdditionalData")
+    OrthogonalizationStrategy: type = _NativeSolverType("_GMRESOrthogonalizationStrategy")
+
+    def __init__(self, control, *, additional_data=None):
         if not isinstance(control, SolverControl):
             raise TypeError("SolverGMRES requires a SolverControl")
         self._control = control
+        self._additional_data = _owned_solver_data("gmres", additional_data)
+        self._uses_native_defaults = additional_data is None
+
+    @property
+    def additional_data(self):
+        """Own mutable native settings for subsequent solves."""
+        return self._additional_data
 
     def solve(self, matrix, solution, rhs, preconditioner=None):
         """Solve from zero with identity or an initialized PreconditionJacobi."""
@@ -146,8 +192,68 @@ class SolverGMRES:
             raise TypeError("Expected an initialized PreconditionJacobi or None")
         if not isinstance(matrix, _native().SparseMatrix):
             raise TypeError("SolverGMRES expects a raw SparseMatrix")
+        data = self._additional_data
+        if self._uses_native_defaults and preconditioner is not None and not data._residual_was_set:
+            data = data._copy()
+            data.use_default_residual = False
+        options["additional_data"] = data
         return solve(matrix, solution, rhs, solver="gmres", rtol=0.0, atol=self._control.tolerance,
                      max_iterations=self._control.max_iterations, **options)
+
+
+class SolverCG:
+    """Solve raw symmetric positive definite systems with an absolute SolverControl target."""
+
+    AdditionalData: type = _NativeSolverType("_CGAdditionalData")
+
+    def __init__(self, control, *, additional_data=None):
+        if not isinstance(control, SolverControl):
+            raise TypeError("SolverCG requires a SolverControl")
+        self._control = control
+        self.additional_data = _owned_solver_data("cg", additional_data)
+
+    def solve(self, matrix, solution, rhs, *, preconditioner="ssor", omega=_UNSET):
+        """Solve from zero with identity or SSOR preconditioning."""
+        if not isinstance(matrix, _native().SparseMatrix):
+            raise TypeError("SolverCG expects a raw SparseMatrix")
+        options = {} if omega is _UNSET else {"omega": omega}
+        return solve(matrix, solution, rhs, solver="cg", rtol=0.0, atol=self._control.tolerance,
+                     max_iterations=self._control.max_iterations, preconditioner=preconditioner,
+                     additional_data=self.additional_data, **options)
+
+
+class SparseDirectUMFPACK:
+    """Solve a raw serial matrix with the optional native UMFPACK factorization."""
+
+    AdditionalData: type = _NativeSolverType("_UMFPACKAdditionalData")
+
+    def __init__(self, *, additional_data=None):
+        self.additional_data = _owned_solver_data("umfpack", additional_data)
+
+    def solve(self, matrix, solution, rhs):
+        """Solve with a fresh factorization and commit the result on success."""
+        if not isinstance(matrix, _native().SparseMatrix):
+            raise TypeError("SparseDirectUMFPACK expects a raw SparseMatrix")
+        return solve(matrix, solution, rhs, solver="umfpack", additional_data=self.additional_data)
+
+
+def _solver_data_options(solver, options):
+    data = options.pop("additional_data", _UNSET)
+    basis = options.pop("max_basis_size", _UNSET)
+    if basis is not _UNSET and (solver != "gmres" or data is not _UNSET):
+        raise TypeError("max_basis_size requires solver='gmres' without additional_data")
+    if data is not _UNSET:
+        if not isinstance(data, _solver_data_type(solver)):
+            raise TypeError("additional_data must have the selected solver's AdditionalData type")
+        snapshot = data._copy()
+        if solver == "gmres" and not 1 <= snapshot.max_basis_size <= 2**31 - 3:
+            raise ValueError("GMRES max_basis_size must be positive and fit the native Krylov workspace")
+        return {"additional_data": snapshot}
+    if basis is not _UNSET:
+        if isinstance(basis, bool) or not isinstance(basis, Integral) or not 1 <= basis <= 2**31 - 3:
+            raise ValueError("GMRES max_basis_size must be positive and fit the native Krylov workspace")
+        return {"max_basis_size": int(basis)}
+    return {}
 
 
 def _linear_options(solver, initial_guess, options):
@@ -156,14 +262,16 @@ def _linear_options(solver, initial_guess, options):
             raise ValueError("initial_guess must be 'current' when specified")
         if solver != "cg":
             raise TypeError("initial_guess requires solver='cg' on a linear system")
+    options = dict(options)
+    native_data = _solver_data_options(solver, options)
     if solver == "cg":
-        return _cg_options(**options)
+        return _cg_options(**options) | native_data
     if solver == "gmres":
-        return _gmres_options(**options) if options else {}
+        return (_gmres_options(**options) if options else {}) | native_data
     if options:
         raise TypeError("Linear solver controls require solver='cg' or 'gmres'. "
                         "Newton controls require a UFL equation R == 0")
-    return {}
+    return native_data
 
 
 def _solve_sparse(matrix, u, rhs, solver, solver_options):
@@ -331,6 +439,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
 
 
 def _linear_solution(status, values, diagnostics, message):
+    diagnostics = dict(diagnostics)
+    additional_data = diagnostics.pop("_additional_data", None)
     converged = status == "solved"
     residual = diagnostics["algebraic_residual_norm"]
     report = SolveReport(
@@ -345,6 +455,7 @@ def _linear_solution(status, values, diagnostics, message):
         inadmissible_trials=0,
         **diagnostics,
     )
+    object.__setattr__(report, "_additional_data", additional_data)
     if not converged:
         raise LinearSolveError(message, report)
     return report, values

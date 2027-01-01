@@ -47,6 +47,50 @@ namespace
   };
 
   void
+  check_gmres_additional_data()
+  {
+    DynamicSparsityPattern dynamic_pattern(4);
+    for (unsigned int i = 0; i < 4; ++i)
+      for (unsigned int j = 0; j < 4; ++j)
+        dynamic_pattern.add(i, j);
+    SparsityPattern pattern;
+    pattern.copy_from(dynamic_pattern);
+    SparseMatrix<double> matrix(pattern);
+    const double values[4][4] = {{8, 1, 0, 1}, {-2, 5, 1, 0}, {1, 0, 6, -1}, {0, 2, 1, 7}};
+    for (unsigned int i = 0; i < 4; ++i)
+      for (unsigned int j = 0; j < 4; ++j)
+        matrix.set(i, j, values[i][j]);
+    Vector<double> rhs(4), actual(4), expected(4);
+    rhs[0] = 29;
+    rhs[1] = -3;
+    rhs[2] = -13;
+    rhs[3] = 28;
+    AffineConstraints<double> constraints;
+    constraints.close();
+
+    const auto strategy = LinearAlgebra::OrthogonalizationStrategy::modified_gram_schmidt;
+    GMRESData data(2, true, true, true, true, strategy);
+    SolverControl control(100, 1e-12, false, false);
+    SolverGMRES<Vector<double>> native(control, data);
+    native.solve(matrix, expected, rhs, PreconditionIdentity());
+
+    const SerialSolveOptions options{"gmres", std::nullopt,
+                                     GMRESOptions{"identity", std::nullopt, 0.0, 1e-12, 100},
+                                     SolverData(data)};
+    const auto report = solve_serial(matrix, rhs, constraints, options, actual);
+    const auto &used = std::get<GMRESData>(*report.additional_data);
+    require(report.termination == LinearTermination::solved &&
+              report.iterations == control.last_step() && report.iterations > 4 &&
+              used.max_basis_size == 2 && used.right_preconditioning &&
+              used.force_re_orthogonalization && used.batched_mode &&
+              used.orthogonalization_strategy == strategy,
+            "Restarted GMRES must honor all native settings and reproduce native iterations");
+    actual -= expected;
+    require(actual.linfty_norm() < 1e-14,
+            "Restarted GMRES must reproduce the native solution");
+  }
+
+  void
   check_gmres_tolerance()
   {
     DynamicSparsityPattern dynamic_pattern(2);
@@ -487,6 +531,7 @@ main()
   try
     {
       check_gmres_tolerance();
+      check_gmres_additional_data();
       check_small_spd();
       for (const auto degree : {1, 2})
         for (const bool adaptive : {false, true})

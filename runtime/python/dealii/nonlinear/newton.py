@@ -1,6 +1,6 @@
 """Residual backtracking for real global vectors, independent of assembly."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Integral, Real
 from typing import Callable
 
@@ -32,6 +32,12 @@ class SolveReport:
     free_residual_norm: float | None = None
     residual_tolerance: float | None = None
     initial_algebraic_residual_norm: float | None = None
+    _additional_data: object = field(init=False, default=None, repr=False, compare=False)
+
+    @property
+    def additional_data(self):
+        """Return a fresh copy of the effective native settings for a linear solve."""
+        return None if self._additional_data is None else self._additional_data._copy()
 
     def __post_init__(self):
         object.__setattr__(self, "residual_history", tuple(float(v) for v in self.residual_history))

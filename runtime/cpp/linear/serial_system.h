@@ -1,6 +1,8 @@
 #ifndef PY_DEALII_SERIAL_SYSTEM_H
 #define PY_DEALII_SERIAL_SYSTEM_H
 
+#include "linear/solver_data.h"
+
 #include <deal.II/base/config.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/precondition.h>
@@ -56,6 +58,8 @@ namespace py_dealii::linear
     std::string_view            backend;
     std::optional<CGOptions>    cg = std::nullopt;
     std::optional<GMRESOptions> gmres = std::nullopt;
+    std::optional<SolverData> additional_data = std::nullopt;
+    std::optional<unsigned int> max_basis_size = std::nullopt;
   };
 
   struct LinearSolveReport
@@ -67,6 +71,7 @@ namespace py_dealii::linear
     std::optional<double> free_residual_norm;
     std::optional<double> residual_tolerance;
     std::optional<double> initial_algebraic_residual_norm;
+    std::optional<SolverData> additional_data;
   };
 
   class LinearSolveError : public std::runtime_error
@@ -189,6 +194,42 @@ namespace py_dealii::linear
     };
   } // namespace detail
 
+  inline SolverData
+  effective_solver_data(const SerialSolveOptions &options)
+  {
+    const bool cg = options.backend == "cg";
+    const bool gmres = options.backend == "gmres";
+    if (options.additional_data)
+      {
+        const auto &data = *options.additional_data;
+        if ((cg && !std::holds_alternative<CGData>(data)) ||
+            (gmres && !std::holds_alternative<GMRESData>(data)) ||
+            (!cg && !gmres && !std::holds_alternative<UMFPACKData>(data)))
+          throw std::invalid_argument("additional_data does not match the selected linear solver");
+      }
+    if (options.max_basis_size && (!gmres || options.additional_data))
+      throw std::invalid_argument("max_basis_size requires GMRES without explicit additional_data");
+    if (cg)
+      return options.additional_data ? std::get<CGData>(*options.additional_data) : CGData{};
+    if (!gmres)
+      return UMFPACKData{};
+
+    GMRESData data;
+    if (options.additional_data)
+      data = std::get<GMRESData>(*options.additional_data);
+    else
+      {
+        if (options.gmres && options.gmres->preconditioner == "jacobi")
+          data.use_default_residual = false;
+        if (options.max_basis_size)
+          data.max_basis_size = *options.max_basis_size;
+      }
+    if (data.max_basis_size == 0 ||
+        data.max_basis_size > static_cast<unsigned int>(std::numeric_limits<int>::max()) - 2)
+      throw std::invalid_argument("GMRES max_basis_size must be positive and fit the native Krylov workspace");
+    return data;
+  }
+
   inline std::vector<double>
   jacobi_diagonal(const dealii::SparseMatrix<double> &matrix, const double omega)
   {
@@ -238,6 +279,7 @@ namespace py_dealii::linear
       throw std::invalid_argument("The current Function must have matching, finite values");
 
     LinearSolveReport report;
+    report.additional_data = effective_solver_data(options);
     const auto cg_options = options.cg.value_or(CGOptions{});
     const auto gmres_options = options.gmres.value_or(GMRESOptions{});
     std::optional<dealii::SolverControl> control;
@@ -313,7 +355,8 @@ namespace py_dealii::linear
           {
             using Matrix = dealii::SparseMatrix<double>;
             const detail::CheckedCGMatrix checked{matrix, candidate};
-            dealii::SolverCG<dealii::Vector<double>> solver(*control);
+            dealii::SolverCG<dealii::Vector<double>> solver(
+              *control, std::get<CGData>(*report.additional_data));
             if (cg_options.preconditioner == "ssor")
               {
                 dealii::PreconditionSSOR<Matrix> preconditioner;
@@ -326,6 +369,7 @@ namespace py_dealii::linear
         else if (gmres)
           {
             using Solver = dealii::SolverGMRES<dealii::Vector<double>>;
+            Solver solver(*control, std::get<GMRESData>(*report.additional_data));
             if (gmres_options.preconditioner == "jacobi")
               {
                 const double omega = gmres_options.omega.value_or(1.0);
@@ -333,25 +377,17 @@ namespace py_dealii::linear
                   detail::jacobi_entry(matrix, i, omega);
                 dealii::PreconditionJacobi<dealii::SparseMatrix<double>> preconditioner;
                 preconditioner.initialize(matrix, omega);
-                // Left preconditioning normally monitors the preconditioned
-                // norm. Explicitly monitor the true residual for an absolute target.
-                Solver::AdditionalData data;
-                data.use_default_residual = false;
-                Solver solver(*control, data);
                 solver.solve(matrix, candidate, rhs, preconditioner);
               }
             else
-              {
-                Solver solver(*control);
-                solver.solve(matrix, candidate, rhs, dealii::PreconditionIdentity());
-              }
+              solver.solve(matrix, candidate, rhs, dealii::PreconditionIdentity());
           }
         else
           {
 #ifdef DEAL_II_WITH_UMFPACK
             dealii::SparseDirectUMFPACK inverse;
             report.termination = LinearTermination::factorization_failed;
-            inverse.initialize(matrix);
+            inverse.initialize(matrix, std::get<UMFPACKData>(*report.additional_data));
             report.termination = LinearTermination::solve_failed;
             candidate = rhs;
             inverse.solve(candidate);

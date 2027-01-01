@@ -626,9 +626,13 @@ namespace py_dealii::detail
                    const std::optional<double> omega,
                    const std::optional<double> rtol,
                    const std::optional<double> atol,
-                   const unsigned int max_iterations)
+                   const unsigned int max_iterations,
+                   const std::optional<linear::SolverData> &additional_data,
+                   const std::optional<unsigned int> max_basis_size)
     {
       linear::SerialSolveOptions options{backend};
+      options.additional_data = additional_data;
+      options.max_basis_size = max_basis_size;
       if (backend == "cg")
         options.cg = linear::CGOptions{
           preconditioner ? std::string_view(*preconditioner) : "ssor",
@@ -651,6 +655,7 @@ namespace py_dealii::detail
       diagnostics["free_residual_norm"] = nb::cast(report.free_residual_norm);
       diagnostics["residual_tolerance"] = nb::cast(report.residual_tolerance);
       diagnostics["initial_algebraic_residual_norm"] = nb::cast(report.initial_algebraic_residual_norm);
+      diagnostics["_additional_data"] = nb::cast(std::move(report.additional_data));
       return std::make_tuple(termination_name(report.termination), std::move(values),
                              std::move(diagnostics), std::move(message));
     }
@@ -665,9 +670,12 @@ namespace py_dealii::detail
                            const std::optional<double> rtol,
                            const std::optional<double> atol,
                            const unsigned int max_iterations,
-                           const std::optional<std::vector<double>> &initial_field)
+                           const std::optional<std::vector<double>> &initial_field,
+                           const std::optional<linear::SolverData> &additional_data,
+                           const std::optional<unsigned int> max_basis_size)
     {
-      const auto options = serial_options(backend, preconditioner, omega, rtol, atol, max_iterations);
+      const auto options = serial_options(backend, preconditioner, omega, rtol, atol,
+                                          max_iterations, additional_data, max_basis_size);
       return solve_result(run_serial(matrix, rhs, constraints, options, initial_field));
     }
 
@@ -680,7 +688,9 @@ namespace py_dealii::detail
                         const std::optional<double> omega,
                         const std::optional<double> rtol,
                         const std::optional<double> atol,
-                        const unsigned int max_iterations)
+                        const unsigned int max_iterations,
+                        const std::optional<linear::SolverData> &additional_data,
+                        const std::optional<unsigned int> max_basis_size)
     {
       matrix.validate_layout(layout);
       const auto size = layout.native().n_dofs();
@@ -698,7 +708,8 @@ namespace py_dealii::detail
 
       Constraints empty;
       empty.close();
-      const auto options = serial_options(backend, preconditioner, omega, rtol, atol, max_iterations);
+      const auto options = serial_options(backend, preconditioner, omega, rtol, atol,
+                                          max_iterations, additional_data, max_basis_size);
       return solve_result(run_numeric_solve(entries, rhs, empty, options));
     }
 
@@ -786,11 +797,13 @@ namespace py_dealii::detail
                  "constraints"_a, "backend"_a, "preconditioner"_a.none() = nb::none(),
                  "omega"_a.none() = nb::none(), "rtol"_a.none() = nb::none(),
                  "atol"_a.none() = nb::none(), "max_iterations"_a = 1000,
-                 "initial_field"_a.none() = nb::none());
+                 "initial_field"_a.none() = nb::none(),
+                 "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none());
       module.def("_solve_sparse_report", &solve_sparse_report, "matrix"_a, "rhs"_a,
                  "layout"_a, "backend"_a, "preconditioner"_a.none() = nb::none(),
                  "omega"_a.none() = nb::none(), "rtol"_a.none() = nb::none(),
-                 "atol"_a.none() = nb::none(), "max_iterations"_a = 1000);
+                 "atol"_a.none() = nb::none(), "max_iterations"_a = 1000,
+                 "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none());
       module.def("_jacobi_diagonal", [](const SparseOperator &matrix, double omega) {
         matrix.validate();
         return linear::jacobi_diagonal(matrix.entries, omega);
