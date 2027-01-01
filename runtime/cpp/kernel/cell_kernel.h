@@ -42,6 +42,7 @@ namespace py_dealii::assembly
       : form(form)
       , input(form.inputs.size())
       , fields(form.coefficients.size())
+      , sample_rows(form.quadrature_coefficients.size())
     {
       if (!dofs && (form.layout.rank != 0 || !fields.empty()))
         throw std::invalid_argument("geometry-only assembly requires a rank-zero form without fields");
@@ -85,6 +86,9 @@ namespace py_dealii::assembly
           const auto &[source, index, component, axis, second_axis] = form.inputs[i];
           if (source == Source::constant)
             input[i] = form.constants[index];
+          else if (source == Source::quadrature_sample &&
+                   index >= form.quadrature_coefficients.size())
+            throw std::invalid_argument("quadrature coefficient samples are required");
           else if (source == Source::value || source == Source::gradient ||
                    source == Source::hessian)
             {
@@ -225,6 +229,32 @@ namespace py_dealii::assembly
         if (form.inputs[i].source == Source::cell_diameter)
           input[i] = values.get_cell()->diameter();
 
+      if (!sample_rows.empty())
+        {
+          if (face)
+            throw std::invalid_argument("quadrature coefficients require cell integration");
+          const auto &points = values.get_quadrature().get_points();
+          const auto cell = values.get_cell();
+          const auto cell_index = cell->active_cell_index();
+          for (std::size_t i = 0; i < sample_rows.size(); ++i)
+            {
+              const auto &samples = form.quadrature_coefficients[i];
+              if (cell->reference_cell() != samples.reference_cell ||
+                  points.size() != samples.points.size())
+                throw std::invalid_argument("quadrature coefficient rule does not match the assembly rule");
+              for (std::size_t q = 0; q < points.size(); ++q)
+                for (unsigned int axis = 0; axis < dim; ++axis)
+                  if (points[q][axis] != samples.points[q][axis])
+                    throw std::invalid_argument(
+                      "quadrature coefficient points or order do not match the assembly rule");
+              const auto row = std::lower_bound(samples.cells.begin(), samples.cells.end(), cell_index);
+              if (row == samples.cells.end() || *row != cell_index)
+                throw std::invalid_argument("quadrature coefficient has no samples for the assembly cell");
+              sample_rows[i] = samples.values.data() +
+                (row - samples.cells.begin()) * points.size() * samples.components;
+            }
+        }
+
       for (auto &field : fields)
         {
           if (field.flags == dealii::update_default)
@@ -279,6 +309,10 @@ namespace py_dealii::assembly
               case Source::hessian:
                 input[i] = (*fields[index].component[component].hessians)[q][axis][second_axis];
                 break;
+              case Source::quadrature_sample:
+                input[i] = sample_rows[index][
+                  q * form.quadrature_coefficients[index].components + component];
+                break;
               case Source::constant:
               case Source::cell_diameter:
                 break;
@@ -293,6 +327,7 @@ namespace py_dealii::assembly
     const KernelForm         &form;
     std::vector<double>       input;
     std::vector<Field>        fields;
+    std::vector<const double *> sample_rows;
     assembly::CellTensor     tensor;
   };
 

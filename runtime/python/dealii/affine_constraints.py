@@ -54,11 +54,14 @@ def _bind_constraint_form(form, owner, mapping, quadrature):
         _bind, _check_curved_field_space, _curved_mapping_degree, _integration_rules,
         _mapping_for_forms,
     )
+    from .quadrature_function import QuadratureFunction
 
     arguments = form.arguments()
     if (len(arguments) != 1 or arguments[0].number() != 0 or
             any(integral.integrand().ufl_shape for integral in form.integrals())):
         raise ValueError("An affine UFL equation requires a scalar form with one test argument")
+    if any(isinstance(field, QuadratureFunction) for field in form.coefficients()):
+        raise NotImplementedError("Deferred affine UFL equations do not support QuadratureFunction operands")
     space = arguments[0].ufl_function_space()
     if not isinstance(space, FunctionSpace) or space.dof_handler._handle is not owner:
         raise ValueError("The UFL test argument must use the constraint DoF handler")

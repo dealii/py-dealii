@@ -230,7 +230,22 @@ namespace py_dealii::detail
         return form;
       }
 
-      enum class Source { constant, coordinate, normal, cell_diameter, value, gradient, hessian };
+      enum class Source {
+        constant, coordinate, normal, cell_diameter, value, gradient, hessian, quadrature_sample
+      };
+
+      struct QuadratureSamples
+      {
+        dealii::ReferenceCell<dim> reference_cell;
+        std::size_t components;
+        std::vector<std::array<double, dim>> points;
+        std::vector<dealii::types::global_cell_index> cells;
+        std::vector<double> values;
+      };
+
+      using QuadratureBuffer = std::tuple<
+        std::string, std::size_t, std::vector<std::array<double, dim>>,
+        std::vector<dealii::types::global_cell_index>, std::vector<double>>;
 
       struct Input
       {
@@ -246,11 +261,46 @@ namespace py_dealii::detail
       std::vector<double>              constants;
       std::vector<std::vector<double>> coefficients;
       std::vector<CoefficientLayout>   coefficient_layouts;
+      std::vector<QuadratureSamples>   quadrature_coefficients;
       dealii::UpdateFlags              flags = dealii::update_default;
       Evaluate                         point;
       const bool                       component_aware;
       bool                             interior = false;
       std::vector<unsigned int>        test_sides, trial_sides, input_sides;
+
+      void set_quadrature_coefficients(std::vector<QuadratureBuffer> buffers)
+      {
+        std::vector<QuadratureSamples> samples;
+        samples.reserve(buffers.size());
+        for (auto &[cell, components, points, cells, values] : buffers)
+          {
+            auto reference_cell = dealii::ReferenceCells::get_hypercube<dim>();
+            if constexpr (dim == 2)
+              {
+                if (cell == "triangle")
+                  reference_cell = dealii::ReferenceCells::Triangle;
+                else if (cell != "quadrilateral")
+                  throw std::invalid_argument("unsupported quadrature coefficient reference cell");
+              }
+            if constexpr (dim == 3)
+              if (cell != "hexahedron")
+                throw std::invalid_argument("unsupported quadrature coefficient reference cell");
+            if (components == 0 || points.empty() ||
+                values.size() % components != 0 ||
+                values.size() / components % points.size() != 0 ||
+                values.size() / components / points.size() != cells.size() ||
+                !std::is_sorted(cells.begin(), cells.end()) ||
+                std::adjacent_find(cells.begin(), cells.end()) != cells.end())
+              throw std::invalid_argument("invalid quadrature coefficient sample layout");
+            samples.push_back({reference_cell, components, std::move(points),
+                               std::move(cells), std::move(values)});
+          }
+        for (const auto &input : inputs)
+          if (input.source == Source::quadrature_sample &&
+              (input.index >= samples.size() || input.component >= samples[input.index].components))
+            throw std::invalid_argument("invalid quadrature coefficient input");
+        quadrature_coefficients = std::move(samples);
+      }
 
     private:
       const std::unique_ptr<void, LibraryClose> library;
@@ -308,6 +358,7 @@ namespace py_dealii::detail
                   break;
                 case Source::constant:
                 case Source::cell_diameter:
+                case Source::quadrature_sample:
                   break;
               }
           }
@@ -325,6 +376,8 @@ namespace py_dealii::detail
           return {Source::cell_diameter, index, component};
         if (source == "constant" && index < constants.size() && component == 0)
           return {Source::constant, index, component};
+        if (source == "quadrature_sample")
+          return {Source::quadrature_sample, index, component};
         if (index < coefficients.size())
           {
             if (source == "value")
@@ -963,6 +1016,7 @@ namespace py_dealii::detail
       nb::class_<KernelForm>(module, "KernelForm")
         .def_prop_ro("dim", [](const KernelForm &) { return dim; })
         .def_prop_ro("spacedim", [](const KernelForm &) { return spacedim; })
+        .def("_set_quadrature_coefficients", &KernelForm::set_quadrature_coefficients)
         .def(nb::init<const std::string &, unsigned int,
                       const std::vector<unsigned int> &, const std::vector<unsigned int> &,
                       InputList, std::vector<double>, std::vector<std::vector<double>>,

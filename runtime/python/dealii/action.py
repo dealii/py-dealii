@@ -65,6 +65,8 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     if method == "fe_values":
         return assemble_residual(bound, constraints, quadrature=quadrature, mapping=mapping)
     prepared = bound.prepare()
+    if prepared.quadrature_coefficients:
+        raise NotImplementedError("Quadrature coefficients in apply require method='fe_values'")
     _check_spaces(prepared, space, allow_vector=True)
     rule = _common_cell_quadrature((bound,), space, quadrature)
     direction_index = next(i for i, c in enumerate(bound.lowered.coefficients)

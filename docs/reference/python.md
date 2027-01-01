@@ -2700,6 +2700,42 @@ cell, evaluate the callable on `fe.quadrature_points`, multiply by
 `fe.JxW`, contract with `fe.shape_values.T` and add the resulting
 cell vector in `cell.dof_indices` order.
 
+## Sampled coefficients in cell forms
+
+`QuadratureFunction(mesh, rule, shape=(3, 3))` creates a tensor-valued UFL
+coefficient with storage on the ordered reference rule. Use `shape=()` for a
+scalar or `shape=(n,)` for a vector. The `data` property exposes its
+`QuadratureData`. Use `QuadratureFunction.from_data(data)` to share an existing
+dataset, or pass `copy=True` to make an independent copy. Edits through either
+shared reference are committed to the same storage. A bound form captures those
+values afresh at each assembly.
+
+```python
+import dealii as d
+import ufl
+
+api = d.Dimensions(3, 3)
+mesh = api.Triangulation()
+api.GridGenerator.hyper_cube(mesh)
+V = api.VectorFunctionSpace(mesh, "Q", 1)
+rule = api.QGauss(2)
+sigma_old = api.QuadratureFunction(mesh, rule, shape=(3, 3))
+with sigma_old.edit() as values:
+    values[..., 0, 0] = 2.0
+v = ufl.TestFunction(V)
+body_force = api.Constant(mesh, (0.0, 0.0, -1.0))
+load = (ufl.dot(body_force, v) - ufl.inner(sigma_old, ufl.sym(ufl.grad(v)))) * ufl.dx
+rhs = api.assemble(load, quadrature=rule)
+```
+
+Serial cell assembly reads the samples in reference-point order and uses the
+current mapping's physical integration weights. With no explicit integration
+rule or cell quadrature metadata, assembly uses the stored rule. Other rules
+must have the same reference cell and ordered points. The values remain attached
+to their stored cells and quadrature points during mesh motion. Topology changes
+invalidate the dataset. Unsupported uses include coefficient derivatives,
+facet integrals, matrix-free actions and deferred affine UFL equations.
+
 ## Local UFL assembly
 
 ```text wrap

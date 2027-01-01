@@ -144,6 +144,8 @@ apply_matrix_free(const DofLayout &layout, const Mapping &mapping,
                   const unsigned int direction_index,
                   const std::vector<double> &source)
 {
+  if (!form.quadrature_coefficients.empty())
+    throw std::invalid_argument("Quadrature coefficients in apply require method='fe_values'");
   if (!form.coefficient_layouts.empty())
     throw std::invalid_argument("MatrixFree coefficients must use the operator's DoF handler");
   const auto &mesh = *layout.triangulation();
