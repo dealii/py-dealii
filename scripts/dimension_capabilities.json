@@ -50,6 +50,7 @@
     {"operations": ["GridTools.move", "Triangulation.edit_vertices", "Triangulation.geometry_generation"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["QuadratureData"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["GridGenerator.hyper_cube", "GridGenerator.subdivided_hyper_rectangle"], "tested": ["interval", "quad", "volume"], "unsupported": ["triangle"]},
+    {"operations": ["GridGenerator.create_triangulation_with_removed_cells"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["GridGenerator.hyper_ball", "GridGenerator.hyper_shell"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["GridGenerator.subdivided_hyper_rectangle_with_simplices", "FE_SimplexP", "FE_SimplexP.n_dofs_per_cell", "FE_SimplexDGP", "FE_SimplexDGP.n_dofs_per_cell"], "tested": ["triangle"]},
     {"operations": ["GridGenerator.subdivided_hyper_rectangle_with_simplices"], "unsupported": ["quad"]},

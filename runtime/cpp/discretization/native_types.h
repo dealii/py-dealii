@@ -11,6 +11,7 @@
 #include <iosfwd>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,11 @@ namespace py_dealii
 
     void
     hyper_sphere(const std::array<double, spacedim> &center, double radius);
+
+    void
+    create_triangulation_with_removed_cells(
+      const TriangulationHandle &source,
+      const std::set<typename Native::active_cell_iterator> &removed);
 
     dealii::ReferenceCell<dim>
     native_reference_cell() const;
@@ -256,6 +262,11 @@ namespace py_dealii
   template <>
   void TriangulationHandle<2, 2>::hyper_shell(const std::array<double, 2> &,
                                            double, double, unsigned int, bool);
+
+  template <>
+  void TriangulationHandle<2, 2>::create_triangulation_with_removed_cells(
+    const TriangulationHandle<2, 2> &,
+    const std::set<dealii::Triangulation<2>::active_cell_iterator> &);
 
   template <>
   bool TriangulationHandle<2, 2>::has_affine_cells() const;

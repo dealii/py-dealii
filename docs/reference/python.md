@@ -285,6 +285,29 @@ uses its own hanging-node relations and may have inhomogeneous boundary
 data. Reinitialize after a mesh change or redistribution. `clear()` drops
 the current selection and handler.
 
+### Meshes with cells removed
+
+`d.GridGenerator.create_triangulation_with_removed_cells(source, cells, destination)`
+fills a distinct, empty planar triangulation with the retained cells of
+a quadrilateral source. All active source cells must be on the same
+refinement level. Pass active handles from that source in any iterable.
+The destination has one level, even when the source has undergone global
+refinement.
+
+```python
+source = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(source, (4, 4), (-1., -1.), (1., 1.))
+mesh = d.Triangulation()
+removed = (cell for cell in source.active_cells()
+           if any(sum(x * x for x in vertex) < 0.1 for vertex in cell.vertices))
+d.GridGenerator.create_triangulation_with_removed_cells(source, removed, mesh)
+```
+
+The native operation preserves retained cell material IDs and reconstructs
+the boundary with default ID zero. It uses flat geometry for the destination.
+The source and its handles remain valid. Populate the destination before
+creating its UFL domain or distributing its DoFs.
+
 ### Boundary IDs
 
 In the `(2, 2)` runtime, assign `face.boundary_id` or call

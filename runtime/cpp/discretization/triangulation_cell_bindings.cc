@@ -58,6 +58,27 @@ namespace py_dealii
       }, boundary_id(id));
     }
 
+    void
+    create_with_removed_cells(Mesh &destination, const std::shared_ptr<Mesh> &source,
+                              const std::vector<nb::object> &cells)
+    {
+      std::set<NativeTriangulation::active_cell_iterator> removed;
+      for (const auto &object : cells)
+        {
+          if (!nb::isinstance<TriangulationCell>(object))
+            throw nb::type_error("cells_to_remove must contain triangulation cell handles");
+          const auto &cell = nb::cast<const TriangulationCell &>(object);
+          if (cell.triangulation() != source)
+            throw std::invalid_argument("a selected cell belongs to a different triangulation");
+          const auto &native = cell.native();
+          if (!native->is_active())
+            throw std::invalid_argument("cells_to_remove must contain active cells");
+          if (!removed.emplace(native).second)
+            throw std::invalid_argument("cells_to_remove contains a duplicate cell");
+        }
+      destination.create_triangulation_with_removed_cells(*source, removed);
+    }
+
     template <int dim>
     class CellCursor
     {
@@ -208,6 +229,8 @@ namespace py_dealii
       });
     if constexpr (dim == 2)
       triangulation.def("_active_face_segments", &active_face_segments)
+        .def("create_triangulation_with_removed_cells", &create_with_removed_cells,
+             nb::arg("source"), nb::arg("cells_to_remove"))
         .def("_mapped_active_face_segments", &mapped_active_face_segments, nb::arg("mapping"))
         .def("mark_boundary", &mark_boundary, nb::arg("predicate"), nb::kw_only(),
              nb::arg("boundary_id"));

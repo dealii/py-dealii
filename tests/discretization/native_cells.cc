@@ -4,6 +4,7 @@
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
+#include <deal.II/grid/grid_generator.h>
 
 #include <cmath>
 #include <iostream>
@@ -163,6 +164,51 @@ namespace
     check(boundary_ids == std::set<dealii::types::boundary_id>{0, 1, 2, 3},
           "triangle boundary colors do not match the grid generator");
   }
+  void
+  check_removed_cells()
+  {
+    Mesh source;
+    source.subdivided_hyper_rectangle({4, 4}, {-1., -1.}, {1., 1.}, true);
+    std::set<NativeTriangulation::active_cell_iterator> removed;
+    for (const auto &cell : source.native().active_cell_iterators())
+      for (const auto v : cell->vertex_indices())
+        if (cell->vertex(v).norm_square() < 0.1)
+          {
+            removed.insert(cell);
+            break;
+          }
+
+    Mesh destination;
+    destination.create_triangulation_with_removed_cells(source, removed);
+    dealii::Triangulation<2> reference;
+    dealii::GridGenerator::create_triangulation_with_removed_cells(source.native(), removed, reference);
+    const auto &actual = destination.native();
+    check(actual.n_active_cells() == 12 && actual.n_levels() == 1, "incorrect subtractive mesh size");
+    check(actual.get_boundary_ids() == reference.get_boundary_ids(), "subtractive boundary IDs differ");
+    auto expected = reference.begin_active();
+    double area = 0.;
+    double perimeter = 0.;
+    for (const auto &cell : actual.active_cell_iterators())
+      {
+        check(expected != reference.end(), "subtractive mesh contains extra cells");
+        check(cell->material_id() == expected->material_id(), "subtractive material ID differs");
+        for (const auto v : cell->vertex_indices())
+          check(cell->vertex(v) == expected->vertex(v), "subtractive connectivity differs");
+        area += cell->measure();
+        for (const auto f : cell->face_indices())
+          if (cell->at_boundary(f))
+            {
+              check(expected->at_boundary(f) &&
+                    cell->face(f)->boundary_id() == expected->face(f)->boundary_id(),
+                    "subtractive boundary face differs");
+              perimeter += cell->face(f)->measure();
+            }
+        ++expected;
+      }
+    check(expected == reference.end(), "subtractive mesh omitted cells");
+    check(std::abs(area - 3.) < 1e-14 && std::abs(perimeter - 12.) < 1e-14,
+          "incorrect subtractive area or boundary length");
+  }
 } // namespace
 
 int
@@ -173,6 +219,7 @@ main()
       check_coarse_fine_neighbors();
       check_triangle_geometry();
       check_dof_layouts();
+      check_removed_cells();
       return 0;
     }
   catch (const std::exception &error)
