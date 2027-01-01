@@ -1,7 +1,8 @@
 #ifndef PY_DEALII_CONSTRAINED_SCATTER_H
 #define PY_DEALII_CONSTRAINED_SCATTER_H
 
-#include <deal.II/dofs/dof_tools.h>
+#include "assembly/operator_sparsity.h"
+
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <deal.II/lac/full_matrix.h>
@@ -37,11 +38,12 @@ namespace py_dealii::assembly
 
     static std::shared_ptr<const dealii::SparsityPattern>
     constrained_sparsity(const Layout &layout,
-                         const dealii::AffineConstraints<double> &constraints)
+                         const dealii::AffineConstraints<double> &constraints,
+                         const bool has_interior_integrals)
     {
       const auto &dofs = layout.native();
       dealii::DynamicSparsityPattern pattern(dofs.n_dofs(), dofs.n_dofs());
-      dealii::DoFTools::make_sparsity_pattern(dofs, pattern, constraints, false);
+      fill_operator_sparsity(dofs, pattern, constraints, false, has_interior_integrals);
       auto result = std::make_shared<dealii::SparsityPattern>();
       result->copy_from(pattern);
       return result;
@@ -52,10 +54,11 @@ namespace py_dealii::assembly
 
     SparseOperator(const std::shared_ptr<Layout> &source_layout,
                    const dealii::AffineConstraints<double> &constraints,
-                   const BoundaryTreatment treatment = BoundaryTreatment::constrained)
+                   const BoundaryTreatment treatment = BoundaryTreatment::constrained,
+                   const bool has_interior_integrals = false)
       : layout(source_layout)
       , generation(source_layout->layout_generation())
-      , sparsity(constrained_sparsity(*layout, constraints))
+      , sparsity(constrained_sparsity(*layout, constraints, has_interior_integrals))
       , boundary_treatment(treatment)
       , entries(*sparsity)
     {}

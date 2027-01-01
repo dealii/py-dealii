@@ -1,9 +1,9 @@
 #include "sparsity_patterns.h"
 
+#include "assembly/operator_sparsity.h"
 #include "assembly/system_constraints.h"
 #include "native_types.h"
 
-#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <deal.II/lac/sparse_matrix.h>
 #include <deal.II/lac/sparsity_pattern.h>
@@ -222,6 +222,7 @@ namespace py_dealii
         nb::make_tuple(pattern.n_rows(), pattern.n_cols()), coordinates, ax);
     }
 
+    template <bool has_interior_integrals>
     std::unique_ptr<CompressedPattern>
     make_sparsity_pattern(const std::shared_ptr<DofLayout> &layout,
                           DynamicPattern *output,
@@ -240,11 +241,10 @@ namespace py_dealii
         constraints->validate_for(*layout);
 
       DynamicPattern candidate(size, size);
-      if (constraints != nullptr)
-        dealii::DoFTools::make_sparsity_pattern(
-          dofs, *candidate.entries, constraints->constraints, keep_constrained_dofs);
-      else
-        dealii::DoFTools::make_sparsity_pattern(dofs, *candidate.entries);
+      const dealii::AffineConstraints<double> empty;
+      assembly::fill_operator_sparsity(
+        dofs, *candidate.entries, constraints ? constraints->constraints : empty,
+        keep_constrained_dofs, has_interior_integrals);
       candidate.layout = layout;
       candidate.generation = layout->layout_generation();
       if (output != nullptr)
@@ -288,7 +288,11 @@ namespace py_dealii
     compressed.def("plot", &plot_pattern, nb::arg("ax").none() = nb::none(),
                    "Draw the stored sparsity and return its Matplotlib axes.");
 
-    module.def("_make_sparsity_pattern", &make_sparsity_pattern,
+    module.def("_make_sparsity_pattern", &make_sparsity_pattern<false>,
+               nb::arg("layout"), nb::arg("output").none(),
+               nb::arg("constraints").none() = nb::none(),
+               nb::arg("keep_constrained_dofs").noconvert() = true);
+    module.def("_make_flux_sparsity_pattern", &make_sparsity_pattern<true>,
                nb::arg("layout"), nb::arg("output").none(),
                nb::arg("constraints").none() = nb::none(),
                nb::arg("keep_constrained_dofs").noconvert() = true);

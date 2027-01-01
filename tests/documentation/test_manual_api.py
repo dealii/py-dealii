@@ -90,7 +90,9 @@ def test_runtime_reference(tmp_path):
             assert record["signatures"][0]["text"] == f"dealii.Dimensions.{name}{inspect.signature(value)}"
     default = next(context for context in artifact["contexts"] if (context["dim"], context["spacedim"]) == (2, 2))
     embedded = next(context for context in artifact["contexts"] if (context["dim"], context["spacedim"]) == (2, 3))
-    assert {"FE_Q", "GridGenerator.hyper_cube"} <= set(default["available"])
+    assert {"FE_Q", "GridGenerator.hyper_cube", "DoFTools.make_flux_sparsity_pattern"} <= set(
+        default["available"],
+    )
     assert {"FE_Q", "assemble"} <= set(embedded["available"])
     assert "SystemAssembler" not in embedded["available"]
 
@@ -157,6 +159,8 @@ def test_dimension_capabilities_match_generator_invocation_and_member_scopes():
     assert operations["TriangulationCell.faces"][volume] == "Unsupported"
     assert operations["Triangulation · local coarsening"][triangle] == "Unsupported"
     assert operations["SystemAssembler.add"][volume] == "Tested"
+    assert operations["DoFTools.make_flux_sparsity_pattern"][quad] == "Tested"
+    assert operations["DoFTools.make_flux_sparsity_pattern"][surface] == "Unsupported"
     assert operations["LocalAssembler.cell"][volume] == "Unsupported"
     assert operations["LocalAssembler.face"][triangle] == "Untested"
     assert operations["solve · linear system or equation"][surface] == "Tested"

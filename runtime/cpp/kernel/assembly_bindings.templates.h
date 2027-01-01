@@ -297,7 +297,8 @@ namespace py_dealii::detail
     static FormResult
     assemble_raw(const std::shared_ptr<DofLayout> &layout,
                  const unsigned int rank,
-                 Evaluate &&evaluate)
+                 Evaluate &&evaluate,
+                 const bool has_interior_integrals = false)
     {
       const auto &dofs = layout->native();
       double integral = 0.0;
@@ -307,7 +308,8 @@ namespace py_dealii::detail
         {
           Constraints empty;
           empty.close();
-          matrix = std::make_shared<SparseOperator>(layout, empty, BoundaryTreatment::raw);
+          matrix = std::make_shared<SparseOperator>(layout, empty, BoundaryTreatment::raw,
+                                                    has_interior_integrals);
         }
 
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
@@ -340,10 +342,13 @@ namespace py_dealii::detail
     static auto
     assemble_joint(const std::shared_ptr<DofLayout> &layout,
                    const std::shared_ptr<SystemConstraints> &constraints,
-                   Evaluate &&evaluate)
+                   Evaluate &&evaluate,
+                   const bool has_interior_integrals = false)
     {
       const auto &dofs = layout->native();
-      auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints);
+      auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints,
+                                                     BoundaryTreatment::constrained,
+                                                     has_interior_integrals);
       Vector rhs(dofs.n_dofs());
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())

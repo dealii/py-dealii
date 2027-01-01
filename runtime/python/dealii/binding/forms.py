@@ -119,11 +119,15 @@ def _check_space(space, triangulation, domain):
     space.validate_layout()
 
 
+def _has_interior_integrals(lowered):
+    return any(group.pointwise.integral_type == "interior_facet" for group in lowered.groups)
+
+
 def bind_form(form, *, cache_dir, compiler="c++"):
     """Lower a UFL form, check its native objects and compile its point kernels."""
     _check_dimensions("bind_form", form)
     lowered = lower_form(form)
-    if any(group.pointwise.integral_type == "interior_facet" for group in lowered.groups):
+    if _has_interior_integrals(lowered):
         raise FormLoweringError(
             "interior_facet (dS) kernels are available in the compiler; "
             "native assembly does not yet support their two-sided layout"
