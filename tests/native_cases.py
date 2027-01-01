@@ -49,6 +49,7 @@ CASES = {
         "assembly_scalar_cell": ("scalar_cell_test",),
         "assembly_scalar_system": ("scalar_system_test",),
         "assembly_vector_cell": ("vector_cell_test",),
+        "assembly_hp_family_prototype": ("hp_family_prototype_test",),
     },
     "action": {
         "action_scalar": ("scalar_action_test",),
