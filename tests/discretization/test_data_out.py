@@ -774,3 +774,88 @@ def test_surface_q1_pyvista_matches_vtu(tmp_path, tilted_surface_field, pyvista)
     for array in ("points", "offset", "celltypes", "cell_connectivity"):
         np.testing.assert_array_equal(getattr(memory, array), getattr(saved, array))
     np.testing.assert_array_equal(memory.point_data["solution"], saved.point_data["solution"])
+
+
+def curved_disk_field():
+    mesh = d.Triangulation()
+    d.GridGenerator.hyper_ball(mesh)
+    space = d.FunctionSpace(mesh, "Q", 1)
+    support = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    return d.Function(space).assign(1 + support[:, 0] - 2 * support[:, 1])
+
+
+@pytest.mark.parametrize("degree,subdivisions", [(2, None), (3, None), (2, 4)])
+def test_curved_disk_patches_match_native_samples(tmp_path, degree, subdivisions):
+    field = curved_disk_field()
+    before = field.snapshot()
+    space = field.function_space
+    mapping = d.MappingQ(degree)
+    output = d.DataOut(solution=field)
+    output.build_patches(subdivisions, mapping=mapping)
+    path = tmp_path / "curved.vtu"
+    output.write_vtu(path)
+    points, cells, values = read_vtu(path)
+    samples = degree if subdivisions is None else subdivisions
+    nodes = samples + 1
+    np.testing.assert_array_equal(cells["types"], VTK_LAGRANGE_QUADRILATERAL)
+    connectivity = cells["connectivity"].reshape(-1, nodes**2)
+    rule = d.QIterated(d.QTrapezoid(), samples)
+    mapped = d.FEValues(space, rule, mapping=mapping)
+    linear = d.FEValues(space, rule)
+    largest_shift = 0.
+    for cell, indices in zip(space.active_cells(), connectivity, strict=True):
+        mapped.reinit(cell)
+        linear.reinit(cell)
+        expected = mapped.quadrature_points
+        shifts = np.linalg.norm(expected - linear.quadrature_points, axis=1)
+        largest_shift = max(largest_shift, shifts.max())
+        actual = points[indices, :2]
+        order = np.linalg.norm(actual[:, None, :] - expected[None, :, :], axis=2).argmin(axis=1)
+        np.testing.assert_array_equal(np.sort(order), np.arange(nodes**2))
+        np.testing.assert_allclose(actual, expected[order], atol=ATOL, rtol=0)
+        np.testing.assert_allclose(values["solution"][indices],
+                                   mapped.get_function_values(field)[order], atol=ATOL, rtol=0)
+    assert largest_shift > .1
+    np.testing.assert_array_equal(field.snapshot()[1], before[1])
+    assert field.snapshot()[0] == before[0]
+
+
+def test_curved_disk_pyvista_and_explicit_linear_sampling(tmp_path, pyvista):
+    field = curved_disk_field()
+    output = d.DataOut(solution=field)
+    mapping = d.MappingQ(3)
+    output.build_patches(mapping=mapping)
+    grid = output.to_pyvista()
+    path = tmp_path / "curved.vtu"
+    output.write_vtu(path)
+    saved = pyvista.read(path)
+    np.testing.assert_array_equal(saved.celltypes, grid.celltypes)
+    np.testing.assert_array_equal(saved.cell_connectivity, grid.cell_connectivity)
+    np.testing.assert_array_equal(saved.points, grid.points)
+    np.testing.assert_array_equal(saved["solution"], grid["solution"])
+
+    output.build_patches(1, mapping=mapping)
+    chord = output.to_pyvista()
+    linear = d.DataOut(solution=field).to_pyvista()
+    np.testing.assert_array_equal(chord.celltypes, VTK_QUAD)
+    np.testing.assert_array_equal(chord.points, linear.points)
+    assert grid.n_points == 4 * chord.n_points
+
+    with pytest.raises((TypeError, ValueError), match="dimensions|[Mm]apping"):
+        output.build_patches(mapping=d.Dimensions(3).MappingQ(2))
+    field.function_space.triangulation.refine_global(1)
+    with pytest.raises((RuntimeError, ValueError), match="stale|changed|redistribute"):
+        output.to_pyvista()
+    np.testing.assert_array_equal(grid.points, saved.points)
+
+
+def test_curved_disk_field_plots_inline(pyvista):
+    from PIL import Image
+
+    field = curved_disk_field()
+    options = dict(show_edges=True, window_size=(320, 240))
+    image = field.plot(mapping=d.MappingQ(2), **options)
+    with Image.open(io.BytesIO(image._repr_png_())) as inline:
+        assert inline.format == "PNG"
+        assert inline.size == (320, 240)
+        assert np.any(np.asarray(inline) != np.asarray(field.plot(**options)))

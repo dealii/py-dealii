@@ -443,13 +443,17 @@ class Function(ufl.Coefficient):
         return self.ufl_function_space()
 
     def plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",
-             window_size=(600, 440), component=None, mode=None, scale=None):
-        """Return a Pillow image of a scalar, vector magnitude, component, warp, or glyphs."""
+             window_size=(600, 440), component=None, mode=None, scale=None, mapping=None):
+        """Return a Pillow image of a scalar, vector magnitude, component, warp, or glyphs.
+
+        Use `mapping=d.MappingQ(3)` to sample both the field and the curved
+        geometry. Without a mapping, the preview uses the mesh's linear geometry.
+        """
         from .._plotting import plot_function
 
         return plot_function(self, show_edges=show_edges, cmap=cmap, clim=clim,
                              title=title, window_size=window_size,
-                             component=component, mode=mode, scale=scale)
+                             component=component, mode=mode, scale=scale, mapping=mapping)
 
     def snapshot(self):
         """Return the revision and an independent copy of the current values."""

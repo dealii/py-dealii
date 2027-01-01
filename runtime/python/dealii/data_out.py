@@ -99,7 +99,12 @@ class DataOut:
                 yield name, operand
 
     def build_patches(self, n_subdivisions=None, *, mapping=None, invalid="raise"):
-        """Capture current values and geometry under the requested invalid-sample policy."""
+        """Capture current values and geometry under the requested invalid-sample policy.
+
+        A curved MappingQ uses the greater of its degree and the field degree
+        by default. An explicit subdivision count can change that sampling
+        order, with the field degree as its lower bound.
+        """
         patches = self._build_patches(n_subdivisions, mapping, invalid)
         self._built = (invalid, patches, n_subdivisions, mapping)
 
@@ -117,7 +122,7 @@ class DataOut:
                         raise ValueError(f"DataOut validity mask {mask!r} conflicts with a registered field")
         handler = self._handler
         if n_subdivisions is None:
-            n_subdivisions = handler.finite_element.degree
+            n_subdivisions = 0  # Native code chooses the field and geometry sampling order.
         elif isinstance(n_subdivisions, bool) or not isinstance(n_subdivisions, Integral):
             raise TypeError("DataOut n_subdivisions must be an integer")
         elif n_subdivisions < 1:
