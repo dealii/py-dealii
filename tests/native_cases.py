@@ -108,6 +108,7 @@ CASES = {
         "native_point_source": ("_native", "test_reference_point_source"),
         "native_sparsity": ("_native", "test_reference_sparsity"),
         "native_simplex_dgp": ("_native", "test_reference_simplex_dgp"),
+        "native_multigrid_components": ("test_native_multigrid_components",),
         "native_matrix_tools": ("_native", "test_reference_matrix_tools"),
         "native_assembly": ("_native", "test_point_rank0", "test_point_rank1", "test_point_rank2",
                             "test_point_moment", "test_reference_cells"),

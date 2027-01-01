@@ -40,6 +40,8 @@ nanobind_add_module(_native
   cpp/discretization/quadrature_rule.cc
   cpp/discretization/solution_transfer.cc
   cpp/discretization/fe_interpolation.cc
+  cpp/multigrid/bindings.cc
+  cpp/multigrid/components.cc
   cpp/output/convergence_table.cc
   cpp/pairs/module.cc
   cpp/discretization/cell_data.cc
@@ -324,6 +326,12 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_simplex_dgp_check.py"
             "$<TARGET_FILE:test_reference_simplex_dgp>"
   )
+  add_executable(test_native_multigrid_components
+    ../tests/linear/native_multigrid_components.cc cpp/multigrid/components.cc)
+  target_include_directories(test_native_multigrid_components PRIVATE cpp)
+  target_link_libraries(test_native_multigrid_components PRIVATE dealii::dealii)
+  add_test(NAME native_multigrid_components COMMAND test_native_multigrid_components)
+
   add_executable(test_reference_matrix_tools ../tests/discretization/reference_matrix_tools.cc)
   target_link_libraries(test_reference_matrix_tools PRIVATE dealii::dealii)
   add_test(

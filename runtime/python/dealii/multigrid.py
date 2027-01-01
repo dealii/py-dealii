@@ -1,11 +1,14 @@
-"""Geometric multigrid constraints and sparsity for planar level layouts."""
+"""Serial geometric multigrid constraints, coarse solves and relaxation."""
 
+from collections.abc import Mapping, Sequence
 from numbers import Integral
+
+import numpy as np
 
 from .dimensions import _check_dimensions
 from .dof_tools import _boundary_ids
 from .index_set import IndexSet
-from .model.objects import DoFHandler, _native
+from .model.objects import DoFHandler, _native, _real_array
 
 
 def _check_handler(dh, operation):
@@ -91,3 +94,147 @@ class MGTools:
         _native()._make_mg_sparsity_pattern(
             dh._handle, mg_constraints._handle, pattern, int(level)
         )
+
+
+def _integer(value, name, minimum):
+    if (isinstance(value, bool) or not isinstance(value, Integral)
+            or not minimum <= value < 2**31):
+        raise ValueError(f"{name} must be an integer in [{minimum}, {2**31 - 1}]")
+    return int(value)
+
+
+def _coefficients(value):
+    vector = _real_array(value)
+    if vector.ndim != 1:
+        raise ValueError("expected a one-dimensional coefficient vector")
+    return vector.tolist()
+
+
+def _level_matrices(matrices):
+    if isinstance(matrices, Mapping):
+        indexed = sorted((_integer(level, "level", 0), matrix)
+                         for level, matrix in matrices.items())
+        if not indexed:
+            raise ValueError("at least one level matrix is required")
+        first = indexed[0][0]
+        if any(level != first + offset for offset, (level, _) in enumerate(indexed)):
+            raise ValueError("level matrix indices must be contiguous")
+        return first, [matrix for _, matrix in indexed]
+    if isinstance(matrices, Sequence) and not isinstance(matrices, (str, bytes)):
+        if len(matrices) == 0:
+            raise ValueError("at least one level matrix is required")
+        return 0, list(matrices)
+    raise TypeError("expected a sequence or a mapping of level matrices")
+
+
+class _SORDataType:
+    def __get__(self, instance, owner):
+        return _native()._MGSORAdditionalData
+
+
+class MGCoarseGridHouseholder:
+    """Snapshot the coarsest sparse matrix and factor the dense copy."""
+
+    def __init__(self, matrix=None):
+        self._handle = _native()._MGCoarseGridHouseholder()
+        if matrix is not None:
+            self.initialize(matrix)
+
+    def initialize(self, matrix):
+        """Replace the factorization using a snapshot of the current entries."""
+        self._handle.initialize(matrix)
+
+    def solve(self, rhs, *, level=0):
+        """Return the coarse solution in an independent NumPy array."""
+        return np.asarray(self._handle.solve(_integer(level, "level", 0), _coefficients(rhs)))
+
+
+class MGSmootherRelaxation:
+    """Apply deal.II's SOR relaxation to a contiguous range of live sparse matrices.
+
+    Pass a sequence for levels starting at zero or a mapping keyed by level.
+    Initialization retains the matrix owners and copies the native SOR settings.
+    Later matrix edits are visible, and matrices with stale DoF layouts are
+    rejected. Reinitialize to change the levels or SOR parameters.
+    """
+
+    AdditionalData: type = _SORDataType()
+
+    def __init__(self, matrices=None, *, smoother="sor", steps=1, symmetric=False,
+                 transpose=False, additional_data=None):
+        if not isinstance(smoother, str) or smoother != "sor":
+            raise ValueError('smoother must be "sor"')
+        if not isinstance(symmetric, bool) or not isinstance(transpose, bool):
+            raise TypeError("symmetric and transpose must be Boolean")
+        self._handle = _native()._MGSmootherRelaxation(
+            _integer(steps, "steps", 1), symmetric, transpose,
+        )
+        if matrices is not None:
+            self.initialize(matrices, additional_data=additional_data)
+        elif additional_data is not None:
+            raise ValueError("additional_data requires level matrices")
+
+    def initialize(self, matrices, *, additional_data=None):
+        """Set the level range and snapshot the optional native SOR parameters."""
+        first, owners = _level_matrices(matrices)
+        if additional_data is None:
+            additional_data = self.AdditionalData()
+        if not isinstance(additional_data, self.AdditionalData):
+            raise TypeError("additional_data must be MGSmootherRelaxation.AdditionalData")
+        self._handle.initialize(first, owners, additional_data)
+
+    @property
+    def min_level(self):
+        """Return the lowest initialized level."""
+        return self._handle.min_level
+
+    @property
+    def max_level(self):
+        """Return the highest initialized level."""
+        return self._handle.max_level
+
+    @property
+    def steps(self):
+        """Number of relaxation steps per application."""
+        return self._handle.steps
+
+    @steps.setter
+    def steps(self, value):
+        self._handle.steps = _integer(value, "steps", 1)
+
+    @property
+    def symmetric(self):
+        """Whether to use deal.II's alternating transpose schedule."""
+        return self._handle.symmetric
+
+    @symmetric.setter
+    def symmetric(self, value):
+        if not isinstance(value, bool):
+            raise TypeError("symmetric must be Boolean")
+        self._handle.symmetric = value
+
+    @property
+    def transpose(self):
+        """Whether to start with a transpose sweep when the schedule permits."""
+        return self._handle.transpose
+
+    @transpose.setter
+    def transpose(self, value):
+        if not isinstance(value, bool):
+            raise TypeError("transpose must be Boolean")
+        self._handle.transpose = value
+
+    @property
+    def additional_data(self):
+        """Return a fresh copy of the effective native SOR settings."""
+        return self._handle.additional_data
+
+    def apply(self, level, rhs):
+        """Start from zero and return the smoothed coefficients."""
+        return np.asarray(self._handle.apply(_integer(level, "level", 0), _coefficients(rhs)))
+
+    def smooth(self, level, solution, rhs):
+        """Smooth a copy of the supplied iterate and return the new coefficients."""
+        return np.asarray(self._handle.smooth(
+            _integer(level, "level", 0), _coefficients(solution), _coefficients(rhs),
+        ))

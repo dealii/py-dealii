@@ -24,6 +24,7 @@ namespace nb = nanobind;
 namespace py_dealii
 {
   void register_quadrature(nb::module_ &);
+  void register_multigrid_components(nb::module_ &);
   void register_discrete_time(nb::module_ &);
 
 #define PY_DEALII_PAIR(dim, spacedim) void register_pair_##dim##_##spacedim(nb::module_ &);
@@ -67,6 +68,7 @@ NB_MODULE(_native, module)
 #include "native_pairs.inc"
 #undef PY_DEALII_PAIR
 
+  py_dealii::register_multigrid_components(module);
   py_dealii::register_sparsity_patterns(module);
   py_dealii::register_quadrature(module);
   py_dealii::register_fe_point_evaluation(module);
