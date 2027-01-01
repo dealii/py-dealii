@@ -42,6 +42,8 @@ namespace py_dealii
     entries = std::move(candidate);
     layout = source.layout;
     generation = source.generation;
+    mg_level = source.mg_level;
+    mg_generation = source.mg_generation;
   }
 
   void
@@ -59,7 +61,7 @@ namespace py_dealii
   SparsitySnapshot
   CompressedPattern::snapshot() const
   {
-    return {entries, layout, generation};
+    return {entries, layout, generation, mg_level, mg_generation};
   }
 
   namespace
@@ -237,6 +239,8 @@ namespace py_dealii
           (output->entries->n_rows() != size || output->entries->n_cols() != size))
         throw std::invalid_argument("dynamic sparsity pattern shape must match the DoF count");
 
+      if (output != nullptr && output->mg_level)
+        throw std::invalid_argument("the dynamic sparsity pattern uses multigrid level numbering");
       if (constraints != nullptr)
         constraints->validate_for(*layout);
 

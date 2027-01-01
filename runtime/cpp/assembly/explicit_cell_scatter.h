@@ -162,6 +162,8 @@ namespace py_dealii::assembly
             const nb::object &global_rhs)
     {
       state.validate();
+      if (state.mg_level)
+        throw std::invalid_argument("multigrid constraints cannot be used with active DoF numbering");
       target.validate_for_constrained_scatter(*state.layout);
       if (target.entries.m() != state.size || target.entries.n() != state.size)
         throw std::invalid_argument("matrix shape must match the DoF count");

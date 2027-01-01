@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -35,6 +36,8 @@ namespace py_dealii::assembly
     std::shared_ptr<const Mapping> mapping;
     std::shared_ptr<const Mapping> geometry_mapping;
     std::uint64_t generation = 0;
+    std::optional<unsigned int> mg_level;
+    std::uint64_t mg_generation = 0;
     BoundaryValueMap prescribed;
     CustomConstraintRows custom_rows;
     std::vector<PendingLinearEquation> pending_equations;
@@ -104,6 +107,8 @@ namespace py_dealii::assembly
       layout->native();
       if (layout->layout_generation() != generation)
         throw std::invalid_argument("constraints refer to a stale DoF layout");
+      if (mg_level && layout->mg_generation() != mg_generation)
+        throw std::invalid_argument("constraints refer to a stale multigrid level");
     }
 
     void validate() const
@@ -118,6 +123,15 @@ namespace py_dealii::assembly
       validate();
       if (&owner != layout.get())
         throw std::invalid_argument("constraints belong to another DoF handler");
+      if (mg_level)
+        throw std::invalid_argument("multigrid constraints cannot be used with active DoF numbering");
+    }
+
+    void validate_for_level(const Layout &owner, const unsigned int level) const
+    {
+      validate();
+      if (&owner != layout.get() || mg_level != level)
+        throw std::invalid_argument("constraints belong to a different multigrid level layout");
     }
 
     std::shared_ptr<LayoutConstraints> homogeneous() const
@@ -129,6 +143,8 @@ namespace py_dealii::assembly
       result->mapping = mapping;
       result->geometry_mapping = geometry_mapping;
       result->generation = generation;
+      result->mg_level = mg_level;
+      result->mg_generation = mg_generation;
       result->constraints.copy_from(constraints);
       for (const auto &line : constraints.get_lines())
         result->constraints.set_inhomogeneity(line.index, 0.0);

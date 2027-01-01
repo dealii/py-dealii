@@ -66,6 +66,14 @@ views, traversals, cells and bound evaluator data. Volume `FEValues` can use
 level cells for geometry and basis quantities, including inactive parents.
 Active field sampling requires an active `DoFCell`.
 
+Multigrid constraints and sparsity retain the originating handler, level and
+level-numbering generation. An `IndexSet` snapshot from a multigrid level
+requires `validate_for(dh, level=level)` when used with that handler.
+A level correction snapshot contains homogeneous boundary and refinement-edge
+rows. Active inhomogeneous and hanging-node constraints use active numbering.
+The interface predicate follows deal.II's directed edge-row to interior-column
+test, excluding both endpoints on selected Dirichlet boundaries.
+
 ### Nodal expression interpolation
 
 A planar scalar destination obtains its interpolation points in native

@@ -6,6 +6,7 @@
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
 
 #include <filesystem>
+#include <optional>
 
 namespace dealii
 {
@@ -34,6 +35,8 @@ namespace py_dealii
     std::unique_ptr<dealii::DynamicSparsityPattern> entries;
     std::shared_ptr<DofLayout> layout;
     std::uint64_t generation = 0;
+    std::optional<unsigned int> mg_level;
+    std::uint64_t mg_generation = 0;
   };
 
   struct SparsitySnapshot
@@ -41,6 +44,8 @@ namespace py_dealii
     std::shared_ptr<const dealii::SparsityPattern> entries;
     std::shared_ptr<DofLayout> layout;
     std::uint64_t generation;
+    std::optional<unsigned int> mg_level;
+    std::uint64_t mg_generation = 0;
   };
 
   class CompressedPattern
@@ -57,6 +62,8 @@ namespace py_dealii
   private:
     std::shared_ptr<DofLayout> layout;
     std::uint64_t generation = 0;
+    std::optional<unsigned int> mg_level;
+    std::uint64_t mg_generation = 0;
   };
 
   void

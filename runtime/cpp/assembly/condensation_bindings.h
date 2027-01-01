@@ -143,6 +143,8 @@ namespace py_dealii::assembly
     condense_matrix(const State &state, Operator &target, const nb::handle rhs)
     {
       state.validate();
+      if (state.mg_level)
+        throw std::invalid_argument("multigrid constraints cannot be used with active DoF numbering");
       target.validate_layout(*state.layout);
       target.require_raw_for_condensation();
       const auto &matrix = target.entries;
