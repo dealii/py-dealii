@@ -2041,12 +2041,12 @@ d.QSimpson()
 d.QIterated(base, repeats)
 d.Quadrature(points, weights)
 d.DirichletBC(space, value, boundary)
-d.assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
-d.assemble_system(a, L, bcs=(), *, constraints=None, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+d.assemble(form, *, backend="dealii", mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+d.assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 dealii.assembly.assemble_residual(form, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 dealii.assembly.assemble_tangent(form, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 dealii.assembly.assemble_nonlinear_system(tangent, residual, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
-d.SystemAssembler(space, bcs=(), *, mapping=None)
+d.SystemAssembler(space, bcs=(), *, backend="dealii", mapping=None)
 builder.add(cell, matrix, rhs)
 builder.finalize()
 d.AssembledSystem(matrix, rhs, constraints)
@@ -2262,12 +2262,31 @@ nonlinear assembly or solve, or other dimension pairs raise
 DoF layouts before integration.
 
 An `AssembledSystem` exposes its sparse `matrix`, NumPy `rhs` and native
-`constraints`. It can be unpacked as `A, b = system`. Use
-`A.vmult(values)` for the sparse matrix product. The equations retain the
+`constraints`. It can be unpacked as `A, b = system`. The read-only
+`system.backend` is taken from `A.backend`. Use `A.vmult(values)` for the sparse matrix product. The equations retain the
 global DoF numbering, with constrained rows handled according to deal.II's
 `AffineConstraints` convention. The matrix and constraints reject use after
 their handler's layout changes. The NumPy right-hand side is a snapshot in
 the numbering used for assembly.
+
+Pass `backend="dealii"` to select serial algebra when constructing a
+matrix or assembling a form or system. This is the default storage. A raw
+rank-one form and a system RHS return real NumPy arrays. A raw scalar form
+requires no matrix or vector allocation. Other storage keys raise an
+error before assembly. Sparse matrix ownership and compatible operands
+are checked when solving. An existing system can be reused with compatible
+algorithms, for example:
+
+```python
+system = d.assemble_system(a, L, bcs=bcs, backend="dealii")
+report = d.solve(system, u, solver="cg")  # for a symmetric positive definite system
+report = d.solve(system, u, solver="gmres")
+```
+
+A one-call UFL solve uses the normal assembly default. Use `solver=` or
+`linear_solver=` for algorithm selection, and choose storage at allocation
+or assembly. Storage is independent of the `Dimensions` context,
+compiled kernels, plotting, and package builds.
 
 Use `SystemAssembler` to assemble cell tensors computed in Python. Its
 constructor prepares the same hanging-node and Dirichlet constraints as
@@ -2421,7 +2440,7 @@ reuse. Recreate the assembler and constraints after any layout change.
 ## Entrywise sparse matrix assembly
 
 ```text wrap
-d.SparseMatrix(pattern)
+d.SparseMatrix(pattern, *, backend="dealii")
 ```
 
 In the serial 2D runtime, construct a zero-initialized matrix from a

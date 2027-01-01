@@ -238,6 +238,15 @@ layout for inspection and distribution. Inspect the same rows on
 `system.constraints`. Distribution into a field validates exact layout
 ownership and commits through the field's edit interface.
 
+**Algebra storage.** Sparse construction and assembly accept
+`backend="dealii"` for the default serial deal.II implementation. The
+matrix exposes its storage identity, and an assembled system derives
+the same identity from its matrix. Real NumPy arrays retain the public
+serial RHS contract. A UFL equation uses normal assembly defaults.
+A solve uses its operator's storage and checks operand compatibility
+before updating the field. `solver=` and `linear_solver=` select the
+algorithm for that algebra.
+
 **Linear solver.** Use serial UMFPACK by default for Poisson and Newton
 corrections. GMRES defaults to a zero initial guess, identity
 preconditioning, 1000 iterations and the target

@@ -117,6 +117,11 @@ class AssembledSystem:
         object.__setattr__(system, "_space", space)
         return system
 
+    @property
+    def backend(self):
+        """Return the algebra storage implementation of this system's matrix."""
+        return self.matrix.backend
+
     def __iter__(self):
         """Unpack the system as A, b while retaining access to its constraints."""
         return iter((self.matrix, self.rhs))
@@ -420,8 +425,12 @@ def _native_integral_batches(prepared, rules_by_form, space):
     return list(volume.items()), list(exterior.items())
 
 
-def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
+def assemble(form, *, backend="dealii", mapping=None, quadrature=None,
+             cache_dir=None, compiler="c++"):
     """Assemble a raw functional, vector or matrix with the selected mapping.
+
+    The default backend is deal.II serial algebra. Rank-one results remain
+    NumPy arrays, and rank-zero functionals require no matrix allocation.
 
     Serial 2D scalar forms can include ds and ds(id). Named rules resolve per
     integration entity. Explicit points must match the integration dimension.
@@ -435,6 +444,7 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     """
     _check_dimensions("assemble", form, mapping)
     native = _native()
+    native._require_algebra_backend(backend)
     mapping = _mapping_for_forms(
         form, mapping=mapping, allow_curved=hasattr(native, "_integrate_geometry"),
     )
@@ -472,9 +482,9 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     return np.asarray(result) if rank == 1 else result
 
 
-def assemble_system(a, L, bcs=(), *, constraints=None, mapping=None, quadrature=None,
-                    cache_dir=None, compiler="c++"):
-    """Jointly assemble the full operator and lifted RHS on one geometry.
+def assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping=None,
+                    quadrature=None, cache_dir=None, compiler="c++"):
+    """Jointly assemble a sparse operator and lifted NumPy RHS on one geometry.
 
     With constraints, pass the complete closed set on the current DoF layout.
     It replaces automatic hanging and Dirichlet constraints, even if empty.
@@ -483,6 +493,7 @@ def assemble_system(a, L, bcs=(), *, constraints=None, mapping=None, quadrature=
     bcs = tuple(bcs)
     _check_dimensions("assemble_system", a, L, bcs, constraints, mapping)
     native = _native()
+    native._require_algebra_backend(backend)
     if constraints is not None:
         if bcs:
             raise ValueError("Explicit constraints replace bcs. Populate them before assembly.")
