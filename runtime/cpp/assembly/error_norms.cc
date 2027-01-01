@@ -1,6 +1,8 @@
 #include "error_norms.h"
+#include "field_mapping.h"
 
 #include "discretization/cell_data.h"
+#include "discretization/mapping_q_cache.h"
 #include "discretization/native_types.h"
 #include "discretization/quadrature_rule.h"
 
@@ -69,12 +71,16 @@ namespace py_dealii::assembly
     public:
       ExactSolution(nb::callable evaluate,
                     const DofLayout &layout,
+                    const Mapping<2> &mapping,
                     const std::uint64_t mesh_generation,
                     const std::uint64_t layout_generation)
         : evaluate(std::move(evaluate))
         , layout(layout)
         , mesh_generation(mesh_generation)
         , layout_generation(layout_generation)
+        , geometry_generation(layout.triangulation()->geometry_generation())
+        , cache(dynamic_cast<const CheckedMappingQCache *>(&mapping))
+        , cache_revision(cache ? cache->checked_revision(*layout.triangulation()) : 0)
       {}
 
       void
@@ -120,6 +126,10 @@ namespace py_dealii::assembly
         // A callback can reenter Python and invalidate active iterators.
         // Check before returning control to the native cell loop.
         validate_layout(layout, mesh_generation, layout_generation);
+        if (layout.triangulation()->geometry_generation() != geometry_generation)
+          throw std::invalid_argument("the triangulation geometry changed during error integration");
+        if (cache && cache->checked_revision(*layout.triangulation()) != cache_revision)
+          throw std::invalid_argument("the mapping cache changed during error integration");
         Batch batch;
         if (!nb::try_cast(result, batch, false) || batch.ndim() != shape.size() ||
             !std::equal(shape.begin(), shape.end(), batch.shape_ptr()))
@@ -134,6 +144,9 @@ namespace py_dealii::assembly
       const DofLayout &layout;
       const std::uint64_t mesh_generation;
       const std::uint64_t layout_generation;
+      const std::uint64_t geometry_generation;
+      const CheckedMappingQCache *cache;
+      const std::uint64_t cache_revision;
     };
 
     void
@@ -160,7 +173,7 @@ namespace py_dealii::assembly
       const auto *const end = values.data() + values.size();
       if (!std::all_of(values.data(), end, [](const double value) { return std::isfinite(value); }))
         throw std::invalid_argument("the error integration field snapshot must be finite");
-      layout.triangulation()->validate_mapping(mapping);
+      validate_field_mapping(layout, mapping);
       return end;
     }
 
@@ -190,7 +203,7 @@ namespace py_dealii::assembly
       const auto mesh = layout.triangulation();
       const auto quadrature = error_quadrature(mesh->native_reference_cell(), rule);
       const Vector<double> solution(values.data(), end);
-      const ExactSolution exact(evaluate, layout, mesh_generation, layout_generation);
+      const ExactSolution exact(evaluate, layout, mapping, mesh_generation, layout_generation);
       Vector<double> errors;
       VectorTools::integrate_difference(mapping, layout.native(), solution, exact, errors,
                                         quadrature, norm);
@@ -370,7 +383,7 @@ namespace py_dealii::assembly
         }
 
       const Vector<double> solution(values.data(), end);
-      const ExactSolution exact(evaluate, layout, mesh_generation, layout_generation);
+      const ExactSolution exact(evaluate, layout, mapping, mesh_generation, layout_generation);
       std::vector<double> totals(norms.size());
       for (const auto &cell : dofs.active_cell_iterators())
         if (cell->is_locally_owned())

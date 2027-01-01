@@ -1724,6 +1724,10 @@ On the supported serial 2D scalar Q1 and Q2 quadrilateral spaces, the
 `s.QIterated(s.QTrapezoid(), 2*p + 1)` for Linfty, where `p` is the
 polynomial degree. Requesting both families uses two point sets per cell.
 An explicit compatible `quadrature=` uses one rule for the entire request.
+For a Q1 field on planar quadrilaterals, `errornorm`, `errornorms` and
+`VectorTools.integrate_difference` also accept a curved `MappingQ`. Pass
+the same mapping as in assembly and choose the error quadrature separately
+to check convergence of the norm under quadrature refinement.
 Other reference cell types and dimension pairs are outside the scope of
 these operations. Linfty reports the largest absolute error at the sampled
 points. The continuous supremum can be larger.
@@ -1862,14 +1866,19 @@ cell. The defaults are Q1 on quadrilaterals and linear simplex geometry on
 triangles. Form-based solves and assembly with finite element fields require
 a degree-one map and use it for integration and prescribed boundary values.
 
-On a serial 2D quadrilateral mesh, `assemble` also accepts curved `MappingQ`
-for rank-zero forms without discrete fields. Cell and exterior integrals use
-the selected mapping's physical points, outward normals and `JxW`. No
-function space or DoF handler is needed. A named rule such as `QGauss(4)`
-can serve cell and face terms in the same form. An explicit point rule must
-match the integration entity. Without a supplied rule, integral metadata can
-set the order. The fallback uses at least `mapping.degree + 2` Gauss points
-per direction and does not guarantee exact integration on curved cells.
+On a serial 2D quadrilateral mesh, `assemble` accepts curved `MappingQ`
+for rank-zero forms without discrete fields and for scalar Q1 forms.
+`assemble_system` and linear `solve` use the same mapping for scalar Q1
+forms and Dirichlet interpolation. Cell and exterior integrals use
+physical points, gradients, outward normals and `JxW` from the supplied
+geometry. Geometry-only forms need no function space or DoF handler.
+A named rule such as `QGauss(4)` can serve cell and face terms in the
+same form. An explicit point rule must match the integration entity.
+Without a supplied rule, integral metadata can set the order. The fallback
+uses at least `mapping.degree + 2` Gauss points per direction and does not
+guarantee exact integration on curved cells. The compiler handles the same
+physical-coordinate and basis inputs on linear and curved cells.
+Reference-map tensors such as the UFL Jacobian are outside that contract.
 
 ```python
 tria = d.Triangulation()

@@ -9,6 +9,7 @@
 #include "assembly/affine_constraints_bindings.h"
 #include "assembly/matrix_tools_bindings.h"
 #include "assembly/boundary_values_bindings.h"
+#include "assembly/field_mapping.h"
 #include "assembly/global_cell_integrals.h"
 #include "assembly/scalar_assembly.h"
 #include "assembly/sparse_matrix_bindings.h"
@@ -363,7 +364,7 @@ namespace py_dealii::detail
     {
       const auto &dofs = layout->native();
       const auto &mesh = *layout->triangulation();
-      mesh.validate_mapping(mapping);
+      validate_field_mapping(*layout, mapping);
       const auto quadrature = resolve_cell_rule(mesh.native_reference_cell(), rule);
       const auto rank = form.layout.rank;
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
@@ -396,7 +397,8 @@ namespace py_dealii::detail
       assembly::detail::validate_components(linear.layout, dofs.get_fe().n_components());
       const auto quadrature =
         resolve_cell_rule(layout->triangulation()->native_reference_cell(), rule);
-      const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
+      const auto constraints = SystemConstraints::prepare_with_mapping(
+        layout, mapping, conditions, /*allow_curved=*/true);
       CellKernel evaluate_matrix(bilinear, dofs);
       CellKernel evaluate_rhs(linear, dofs);
       dealii::FEValues<dim, spacedim> values(*mapping, dofs.get_fe(), quadrature,
@@ -420,7 +422,7 @@ namespace py_dealii::detail
       if (rank > 2)
         throw std::invalid_argument("assembly supports only ranks 0, 1 and 2");
       const auto &dofs = layout->native();
-      layout->triangulation()->validate_mapping(mapping);
+      validate_field_mapping(*layout, mapping);
       GroupedIntegrals evaluate(dofs, mapping, {rank}, std::move(volume), std::move(exterior));
       return assemble_raw(layout, rank, [&](const auto &cell) -> const CellTensor & {
         return evaluate.assemble(cell)[0];
@@ -450,7 +452,8 @@ namespace py_dealii::detail
                             typename GroupedIntegrals::ExteriorRules exterior,
                             const BoundaryValues &conditions)
     {
-      const auto constraints = SystemConstraints::prepare(layout, mapping, conditions);
+      const auto constraints = SystemConstraints::prepare_with_mapping(
+        layout, mapping, conditions, /*allow_curved=*/true);
       GroupedIntegrals evaluate(layout->native(), *mapping, {2, 1},
                                 std::move(volume), std::move(exterior));
       return assemble_joint(layout, constraints, [&](const auto &cell) {
