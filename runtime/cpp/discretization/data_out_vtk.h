@@ -61,6 +61,8 @@ namespace py_dealii::detail
 
           // As in the VTU writer, quadratic simplex samples already have VTK
           // order. Tensor-product patches store samples in lexicographic order.
+          // Each patch has its own point IDs, including coincident points
+          // carrying different values on opposite sides of a DG interface.
           const auto first_entry = first_point + cell;
           cells[first_entry] = n;
           std::array<unsigned int, dim> degrees;

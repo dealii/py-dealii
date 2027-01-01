@@ -5,6 +5,7 @@
 #include "data_out_vtk.h"
 #include "native_types.h"
 
+#include <deal.II/fe/fe_dgq.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/numerics/data_out.h>
 
@@ -74,15 +75,19 @@ namespace py_dealii
           mesh.validate_mapping(*this->mapping);
 
         const auto &element = handler.get_fe();
-        if (element.degree == 0 ||
+        if ((element.degree == 0 &&
+             dynamic_cast<const dealii::FE_DGQ<dim, spacedim> *>(&element) == nullptr) ||
             (cell.is_simplex() && element.degree != 1 && element.degree != 2))
-          throw std::invalid_argument("DataOut needs a positive FE_Q degree or triangle degree 1 or 2");
-        if (subdivisions == 0)
-          subdivisions = std::max(element.degree, mapping_degree);
-        if ((mapping_degree == 1 && subdivisions != element.degree) ||
-            subdivisions < element.degree)
           throw std::invalid_argument(
-            "DataOut needs n_subdivisions=" + std::to_string(element.degree) +
+            "DataOut needs a positive field degree, scalar FE_DGQ(0), or triangle degree 1 or 2");
+        // Even a constant field needs the vertices of each output cell.
+        const unsigned int field_subdivisions = std::max(1u, element.degree);
+        if (subdivisions == 0)
+          subdivisions = std::max(field_subdivisions, mapping_degree);
+        if ((mapping_degree == 1 && subdivisions != field_subdivisions) ||
+            subdivisions < field_subdivisions)
+          throw std::invalid_argument(
+            "DataOut needs n_subdivisions=" + std::to_string(field_subdivisions) +
             " to preserve the field order with one VTU cell per active cell");
         if (fields.empty())
           throw std::invalid_argument("DataOut needs at least one Function or pointwise UFL expression");

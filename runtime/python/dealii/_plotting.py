@@ -143,13 +143,14 @@ def plot_function(field, *, show_edges, cmap, clim, title, window_size, componen
         grid, glyphs = _vector_plot_grid(grid, components, tria.spacedim, mode, component, scale, pyvista)
         scalars = "plot_values"
     # Subdivide Lagrange cells for rendering so interior samples contribute
-    # to the image. Keep the native grid for connectivity and mesh edges.
+    # to the image. Distinct patch point IDs preserve both sides of DG faces.
+    # Keep the native grid for connectivity and mesh edges.
     surface = grid.extract_surface(nonlinear_subdivision=2, pass_pointid=False, pass_cellid=False)
     plotter = pyvista.Plotter(off_screen=True, window_size=window_size)
     try:
         plotter.set_background("white")
         plotter.add_mesh(surface, scalars=scalars, cmap=cmap, clim=clim, lighting=False,
-                         line_width=3, show_scalar_bar=True,
+                         smooth_shading=False, line_width=3, show_scalar_bar=True,
                          scalar_bar_args={
                              "title": title, "color": "black", "fmt": "%.3g",
                              "vertical": False, "position_x": 0.18, "width": 0.64,

@@ -88,3 +88,99 @@ def test_vector_components_have_independent_norms(tmp_path):
     for component, expected in enumerate((5., 13.)):
         result = d.DerivativeApproximation.approximate_gradient(solution, component=component)
         np.testing.assert_allclose(result, expected, rtol=2e-7, atol=1e-6)
+
+
+def dg_midpoint_samples(space):
+    """Use a different affine polynomial on each cell with known midpoint values."""
+    points = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    u = d.Function(space)
+    cell_count = space.triangulation.n_active_cells()
+    bounds = np.empty((cell_count, 2, 2))
+    samples = np.empty(cell_count)
+    with u.edit() as values:
+        for cell in space.active_cells():
+            index = cell.active_cell_index
+            x, y = center = np.asarray(cell.center)
+            vertices = np.asarray(cell.vertices)
+            bounds[index] = vertices.min(axis=0), vertices.max(axis=0)
+            samples[index] = x**3 + 2. * y**3 + 0.03 * x * y
+            ids = cell.dof_indices
+            values[ids] = samples[index] + (points[ids] - center) @ [0.125, -0.25]
+    return u, bounds, samples
+
+
+def reference_midpoint_gradient(bounds, samples):
+    """Find shared rectangle edges and solve an independent least-squares fit."""
+    lower, upper = bounds[:, 0], bounds[:, 1]
+    centers = (lower + upper) / 2.
+    result = np.empty(len(samples))
+    for i, center in enumerate(centers):
+        touches = (lower == upper[i]) | (upper == lower[i])
+        overlap = np.minimum(upper, upper[i]) > np.maximum(lower, lower[i])
+        neighbors = np.any(touches & overlap[:, ::-1], axis=1)
+        offsets = centers[neighbors] - center
+        distance = np.linalg.norm(offsets, axis=1)
+        matrix = offsets / distance[:, None]
+        rhs = (samples[neighbors] - samples[i]) / distance
+        gradient, _, rank, _ = np.linalg.lstsq(matrix, rhs, rcond=None)
+        assert rank == 2
+        result[i] = np.linalg.norm(gradient)
+    return result
+
+
+@pytest.mark.parametrize("degree", [0, 1])
+def test_dg_midpoint_indicator_through_three_meshes(degree):
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [8, 8], (0., 0.), (1., 1.))
+    corner = next(cell for cell in tria.active_cells() if np.allclose(cell.center, (1/16, 1/16)))
+    corner_id = corner.id
+    corner.set_refine_flag()
+    tria.execute_coarsening_and_refinement()
+    assert {cell.level for cell in tria.active_cells()} == {0, 1}
+
+    for cycle in range(3):
+        space = d.FunctionSpace(tria, "DG", degree)
+        field, bounds, samples = dg_midpoint_samples(space)
+        exact = reference_midpoint_gradient(bounds, samples)
+        reconstructed = d.DerivativeApproximation.approximate_gradient(field)
+        assert reconstructed.triangulation is tria
+        assert len(reconstructed) == tria.n_active_cells()
+        np.testing.assert_allclose(reconstructed, exact, rtol=2e-7, atol=1e-7)
+        eta = tria.cell_diameters() ** 2 * reconstructed
+        expected_eta = np.sum((bounds[:, 1] - bounds[:, 0])**2, axis=1) * exact
+        np.testing.assert_allclose(eta, expected_eta, rtol=2e-7, atol=1e-8)
+
+        if cycle == 2:
+            break
+
+        d.GridRefinement.refine_and_coarsen_fixed_number(
+            tria, eta, refine_fraction=0.3, coarsen_fraction=0.1,
+        )
+        order = np.argsort(expected_eta)
+        n_refine, n_coarsen = int(0.3 * len(order)), int(0.1 * len(order))
+        refined = {cell.active_cell_index for cell in tria.active_cells() if cell.refine_flag}
+        coarsened = {cell.active_cell_index for cell in tria.active_cells() if cell.coarsen_flag}
+        assert refined == set(order[-n_refine:])
+        assert coarsened == set(order[:n_coarsen])
+        tria.execute_coarsening_and_refinement()
+        if cycle == 0:
+            assert corner_id in {cell.id for cell in tria.active_cells()}
+        with pytest.raises(ValueError, match="stale"):
+            np.asarray(eta)
+        with pytest.raises(ValueError, match="stale|changed"):
+            d.DerivativeApproximation.approximate_gradient(field)
+
+
+def test_dg_gradient_retains_component_finite_and_direction_checks():
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [3, 1], (0., 0.), (3., 1.))
+    space = d.FunctionSpace(tria, "DG", 1)
+    field = d.Function(space)
+    with pytest.raises(ValueError, match="component"):
+        d.DerivativeApproximation.approximate_gradient(field, component=1)
+    with pytest.raises(ValueError, match="independent neighbor directions"):
+        d.DerivativeApproximation.approximate_gradient(field)
+
+    field.assign(np.full(space.n_dofs, np.nan))
+    with pytest.raises(ValueError, match="finite"):
+        d.DerivativeApproximation.approximate_gradient(field)

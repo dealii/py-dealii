@@ -276,3 +276,121 @@ def test_plot_closes_its_render_window_on_failure(monkeypatch, pyvista):
     with pytest.raises(RuntimeError, match="screenshot failed"):
         u.plot()
     assert set(_ALL_PLOTTERS) == original_plotters
+
+
+def dg_traces(tria, degree):
+    space = d.FunctionSpace(tria, "DG", degree)
+    points = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
+    field = d.Function(space)
+    with field.edit() as values:
+        for cell in space.active_cells():
+            ids = cell.dof_indices
+            values[ids] = dg_trace_values(points[ids], cell.center[0] < 0.5, degree)
+    return field
+
+
+def dg_trace_values(points, on_left, degree):
+    x, y = points[:, :2].T
+    if degree == 2:
+        return 2. + x**2 + 2. * y**2 if on_left else -3. + 0.5 * x**2 - y**2
+    return 2. if on_left else -3.
+
+
+@pytest.mark.parametrize("degree", [0, 1, 2])
+@pytest.mark.parametrize("adaptive", [False, True])
+def test_dg_output_keeps_cell_local_values_and_connectivity(
+    tmp_path, pyvista, degree, adaptive,
+):
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [2, 1], (0., 0.), (1., 1.))
+    if adaptive:
+        first = min(tria.active_cells(), key=lambda cell: cell.center[0])
+        first.set_refine_flag()
+        tria.execute_coarsening_and_refinement()
+    field = dg_traces(tria, degree)
+    output = d.DataOut(solution=field)
+    grid = output.to_pyvista()
+    path = tmp_path / "dg.vtu"
+    output.write_vtu(path)
+    readback = pyvista.read(path)
+
+    nodes_per_cell = (max(1, degree) + 1)**2
+    cell_type = (pyvista.CellType.LAGRANGE_QUADRILATERAL if degree > 1
+                 else pyvista.CellType.QUAD)
+    assert grid.n_cells == tria.n_active_cells()
+    assert grid.n_points == grid.n_cells * nodes_per_cell
+    np.testing.assert_array_equal(grid.celltypes, cell_type)
+    np.testing.assert_array_equal(np.sort(grid.cell_connectivity), np.arange(grid.n_points))
+    for cell in grid.cell_connectivity.reshape((-1, nodes_per_cell)):
+        points = grid.points[cell]
+        expected = dg_trace_values(points, points[:, 0].mean() < 0.5, degree)
+        np.testing.assert_allclose(grid["solution"][cell], expected, atol=2e-6, rtol=0.)
+    for array in ("points", "celltypes", "cell_connectivity"):
+        np.testing.assert_array_equal(getattr(readback, array), getattr(grid, array))
+    np.testing.assert_array_equal(readback["solution"], grid["solution"])
+
+    surface = grid.extract_surface(nonlinear_subdivision=2, pass_pointid=False, pass_cellid=False)
+    on_interface = np.isclose(surface.points[:, 0], 0.5)
+    for endpoint in (0., 1.):
+        coincident = on_interface & np.isclose(surface.points[:, 1], endpoint)
+        expected = [dg_trace_values(np.array([[0.5, endpoint]]), side, degree)
+                    for side in (False, True)]
+        np.testing.assert_allclose(np.unique(surface["solution"][coincident]),
+                                   np.asarray(expected).ravel(), atol=2e-6, rtol=0.)
+
+
+def test_constant_dg_samples_the_curved_output_geometry(pyvista):
+    tria = d.Triangulation()
+    d.GridGenerator.hyper_ball(tria)
+    space = d.FunctionSpace(tria, "DG", 0)
+    field = d.Function(space).assign(np.arange(space.n_dofs, dtype=float))
+    output = d.DataOut(solution=field)
+    output.build_patches(mapping=d.MappingQ(2))
+    grid = output.to_pyvista()
+    assert grid.n_cells == tria.n_active_cells()
+    assert grid.n_points == 9 * grid.n_cells
+    np.testing.assert_array_equal(grid.celltypes, pyvista.CellType.LAGRANGE_QUADRILATERAL)
+    patch_values = grid["solution"][grid.cell_connectivity].reshape(-1, 9)
+    np.testing.assert_array_equal(patch_values, np.repeat(patch_values[:, :1], 9, axis=1))
+    np.testing.assert_array_equal(np.sort(patch_values[:, 0]), np.arange(space.n_dofs))
+    # A mapped midpoint on the circular boundary is absent in linear output.
+    linear = d.DataOut(solution=field).to_pyvista()
+    curved_boundary = grid.points[np.isclose(np.linalg.norm(grid.points, axis=1), 1.)]
+    assert any(not np.any(np.all(np.isclose(linear.points, point), axis=1))
+               for point in curved_boundary)
+
+
+def test_dg_plot_renders_the_last_field_of_three_projections(pyvista):
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(tria, [2, 1], (0., 0.), (1., 1.))
+    for cycle in range(3):
+        reference = dg_traces(tria, 1)
+        space = reference.function_space
+        expected = reference.snapshot()[1]
+        evaluator = d.FEValues(space, d.QGauss(2))
+        builder = d.SystemAssembler(space)
+        for cell in space.active_cells():
+            evaluator.reinit(cell)
+            mass = (evaluator.shape_values.T * evaluator.JxW) @ evaluator.shape_values
+            builder.add(cell, mass, mass @ expected[cell.dof_indices])
+
+        field = d.Function(space)
+        assert d.solve(builder.finalize(), field).converged
+        np.testing.assert_allclose(field.snapshot()[1], expected, atol=2e-13, rtol=0.)
+        output = d.DataOut(solution=field)
+        output.build_patches()
+        if cycle < 2:
+            first = min(tria.active_cells(), key=lambda cell: cell.center[0])
+            first.set_refine_flag()
+            tria.execute_coarsening_and_refinement()
+            with pytest.raises(ValueError, match="stale"):
+                output.to_pyvista()
+
+    image = field.plot(clim=(-3., 2.), show_edges=False, window_size=(320, 240))
+    assert image.size == (320, 240)
+    pixels = np.asarray(image)
+    left = pixels[110, 125, :3]
+    right = pixels[110, 195, :3]
+    assert not np.array_equal(left, right)
+    assert not np.all(left == 255)
+    assert not np.all(right == 255)
