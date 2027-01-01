@@ -56,7 +56,7 @@ def test_copy_preserves_labels_and_owns_independent_layouts():
     assert W.dof_handler is not V.dof_handler
     assert W.n_dofs == V.n_dofs
     evaluation = api.FEValues(W, d.QGauss(2))
-    with pytest.raises(ValueError, match="different DoF"):
+    with pytest.raises(ValueError, match="different triangulation"):
         evaluation.reinit(next(iter(V.active_cells())))
 
     copy.refine_global(1)
