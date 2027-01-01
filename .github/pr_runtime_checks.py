@@ -51,6 +51,7 @@ LESSONS = {
         "reference_step6_runtime",
     ),
     "step9": ("tests/integration/test_step9_tutorial.py", "reference_step9_workstream"),
+    "step11": ("tests/integration/test_step11_tutorial.py", "reference_step11_runtime"),
     "step13": ("tests/integration/test_step13_tutorial.py", "reference_step13_tutorial"),
     "step7": ("tests/integration/test_step7_tutorial.py", "native_error_norms"),
     "step8": ("tests/integration/test_step8_tutorial.py", "reference_step8_runtime"),

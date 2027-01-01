@@ -33,6 +33,9 @@ add_test(NAME reference_poisson_mixed COMMAND poisson_reference mixed)
 add_executable(step10_reference step10/step10_reference.cc)
 deal_ii_setup_target(step10_reference)
 
+add_executable(step11_reference step11/step11_reference.cc)
+deal_ii_setup_target(step11_reference)
+
 add_executable(step13_reference step13/step13_reference.cc)
 deal_ii_setup_target(step13_reference)
 
@@ -78,6 +81,9 @@ if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
   add_test(NAME reference_step10_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step10/check.py"
             $<TARGET_FILE:step10_reference>)
+  add_test(NAME reference_step11_runtime
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step11/compare.py"
+            $<TARGET_FILE:step11_reference>)
   add_test(NAME reference_step6_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../integration/step6_acceptance.py"
             --oracle $<TARGET_FILE:step6_reference>)
