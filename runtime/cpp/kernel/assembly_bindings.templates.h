@@ -11,6 +11,7 @@
 #include "assembly/boundary_values_bindings.h"
 #include "assembly/vector_boundary_trace.h"
 #include "assembly/field_mapping.h"
+#include "assembly/interior_facet_integrals.h"
 #include "assembly/global_cell_integrals.h"
 #include "assembly/scalar_assembly.h"
 #include "assembly/sparse_matrix_bindings.h"
@@ -184,6 +185,51 @@ namespace py_dealii::detail
                          std::move(coefficient_layouts), true));
       }
 
+      static std::shared_ptr<KernelForm>
+      from_interior(const std::string &path,
+                    const unsigned int rank,
+                    const std::vector<std::pair<unsigned int, unsigned int>> &test,
+                    const std::vector<std::pair<unsigned int, unsigned int>> &trial,
+                    const std::vector<ComponentInput> &descriptors,
+                    std::vector<double> constants,
+                    std::vector<std::vector<double>> coefficients,
+                    std::vector<CoefficientLayout> coefficient_layouts)
+      {
+        const auto split_slots = [](const auto &slots, auto &sides) {
+          std::vector<unsigned int> codes;
+          for (const auto &[code, side] : slots)
+            {
+              if (side > 1)
+                throw std::invalid_argument("an interior facet basis slot requires a side");
+              sides.push_back(side);
+              codes.push_back(code);
+            }
+          return basis_slots(codes);
+        };
+        std::vector<unsigned int> test_sides, trial_sides, input_sides;
+        auto test_slots = split_slots(test, test_sides);
+        auto trial_slots = split_slots(trial, trial_sides);
+        std::vector<ComponentInput> inputs;
+        for (const auto &[source, index, side] : descriptors)
+          {
+            const bool global = source == "constant" || source == "coordinate";
+            if ((global ? side != 2 : side > 1) || source == "cell_diameter" ||
+                (source.size() == 3 && source[0] == 'd'))
+              throw std::invalid_argument("invalid source or side in interior facet input");
+            input_sides.push_back(side);
+            inputs.emplace_back(source, index, 0);
+          }
+        auto form = std::shared_ptr<KernelForm>(
+          new KernelForm(path, {rank, std::move(test_slots), std::move(trial_slots)},
+                         inputs, std::move(constants), std::move(coefficients),
+                         std::move(coefficient_layouts), false));
+        form->interior = true;
+        form->test_sides = std::move(test_sides);
+        form->trial_sides = std::move(trial_sides);
+        form->input_sides = std::move(input_sides);
+        return form;
+      }
+
       enum class Source { constant, coordinate, normal, cell_diameter, value, gradient, hessian };
 
       struct Input
@@ -203,6 +249,8 @@ namespace py_dealii::detail
       dealii::UpdateFlags              flags = dealii::update_default;
       Evaluate                         point;
       const bool                       component_aware;
+      bool                             interior = false;
+      std::vector<unsigned int>        test_sides, trial_sides, input_sides;
 
     private:
       const std::unique_ptr<void, LibraryClose> library;
@@ -312,6 +360,8 @@ namespace py_dealii::detail
       }
     };
 
+    using InteriorIntegrals = GroupedInteriorIntegrals<dim, KernelForm>;
+
     using CellKernel = KernelEvaluation<dim, spacedim, KernelForm>;
 
     using FormResult = std::variant<double, std::vector<double>,
@@ -333,7 +383,8 @@ namespace py_dealii::detail
     assemble_raw(const std::shared_ptr<DofLayout> &layout,
                  const unsigned int rank,
                  Evaluate &&evaluate,
-                 const bool has_interior_integrals = false)
+                 const bool has_interior_integrals = false,
+                 InteriorIntegrals *interior = nullptr)
     {
       const auto &dofs = layout->native();
       double integral = 0.0;
@@ -347,24 +398,34 @@ namespace py_dealii::detail
                                                     has_interior_integrals);
         }
 
+      const auto scatter = [&](const CellTensor &tensor, const auto &indices) {
+        if (rank == 0)
+          integral += tensor.functional;
+        else if (rank == 1)
+          for (std::size_t i = 0; i < indices.size(); ++i)
+            vector[indices[i]] += tensor.vector[i];
+        else
+          for (std::size_t i = 0; i < indices.size(); ++i)
+            for (std::size_t j = 0; j < indices.size(); ++j)
+              matrix->entries.add(indices[i], indices[j], tensor.matrix(i, j));
+      };
       std::vector<DofIndex> indices(dofs.get_fe().n_dofs_per_cell());
       for (const auto &cell : dofs.active_cell_iterators())
         {
-          const auto &cell_tensor = evaluate(cell);
-          if (rank == 0)
-            integral += cell_tensor.functional;
-          else
-            {
-              cell->get_dof_indices(indices);
-              if (rank == 1)
-                for (std::size_t i = 0; i < indices.size(); ++i)
-                  vector[indices[i]] += cell_tensor.vector[i];
-              else
-                for (std::size_t i = 0; i < indices.size(); ++i)
-                  for (std::size_t j = 0; j < indices.size(); ++j)
-                    matrix->entries.add(indices[i], indices[j], cell_tensor.matrix(i, j));
-            }
+          if (rank != 0)
+            cell->get_dof_indices(indices);
+          scatter(evaluate(cell), indices);
         }
+      if constexpr (dim == 2 && spacedim == 2)
+        if (interior)
+          {
+            InteriorFaces<dim> faces(dofs);
+            while (const auto face = faces.next())
+              {
+                const auto &tensors = interior->assemble(*face);
+                scatter(tensors[0], interior->indices());
+              }
+          }
 
       if (rank == 0)
         return integral;
@@ -417,7 +478,8 @@ namespace py_dealii::detail
     assemble_joint(const std::shared_ptr<DofLayout> &layout,
                    const std::shared_ptr<SystemConstraints> &constraints,
                    Evaluate &&evaluate,
-                   const bool has_interior_integrals = false)
+                   const bool has_interior_integrals = false,
+                 InteriorIntegrals *interior = nullptr)
     {
       const auto &dofs = layout->native();
       auto matrix = std::make_shared<SparseOperator>(layout, constraints->constraints,
@@ -432,6 +494,17 @@ namespace py_dealii::detail
           scatter_constrained(constraints->constraints, local_matrix.matrix, local_rhs.vector,
                               indices, matrix->entries, rhs);
         }
+      if constexpr (dim == 2 && spacedim == 2)
+        if (interior)
+          {
+            InteriorFaces<dim> faces(dofs);
+            while (const auto face = faces.next())
+              {
+                const auto &tensors = interior->assemble(*face);
+                scatter_constrained(constraints->constraints, tensors[0].matrix, tensors[1].vector,
+                                    interior->indices(), matrix->entries, rhs);
+              }
+          }
       return std::make_tuple(matrix, to_list(rhs), constraints);
     }
 
@@ -502,7 +575,8 @@ namespace py_dealii::detail
                           const Mapping &mapping,
                           const unsigned int rank,
                           typename GroupedIntegrals::VolumeRules volume,
-                          typename GroupedIntegrals::ExteriorRules exterior)
+                          typename GroupedIntegrals::ExteriorRules exterior,
+                          typename InteriorIntegrals::Rules interior)
     {
       if (rank > 2)
         throw std::invalid_argument("assembly supports only ranks 0, 1 and 2");
@@ -515,16 +589,20 @@ namespace py_dealii::detail
         validate_field_mapping(*layout, mapping);
       GroupedIntegrals evaluate(dofs, mapping, {rank}, std::move(volume), std::move(exterior),
                                 needs_hessians && mesh.has_affine_cells());
+      const bool has_interior = !interior.empty();
+      InteriorIntegrals evaluate_interior(&dofs, mapping, dofs.get_fe(), {rank},
+                                          std::move(interior));
       return assemble_raw(layout, rank, [&](const auto &cell) -> const CellTensor & {
         return evaluate.assemble(cell)[0];
-      });
+      }, has_interior, has_interior ? &evaluate_interior : nullptr);
     }
 
     static double
     integrate_geometry(const Mesh &mesh,
                        const Mapping &mapping,
                        typename GroupedIntegrals::VolumeRules volume,
-                       typename GroupedIntegrals::ExteriorRules exterior)
+                       typename GroupedIntegrals::ExteriorRules exterior,
+                          typename InteriorIntegrals::Rules interior)
     {
       mesh.validate_mapping_compatibility(mapping);
       const dealii::FE_Nothing<dim, spacedim> element(mesh.native_reference_cell());
@@ -533,6 +611,13 @@ namespace py_dealii::detail
       double integral = 0.;
       for (const auto &cell : mesh.native().active_cell_iterators())
         integral += evaluate.assemble(cell)[0].functional;
+      if (!interior.empty())
+        {
+          InteriorIntegrals evaluate_interior(nullptr, mapping, element, {0}, std::move(interior));
+          InteriorFaces<dim, dealii::Triangulation<dim>> faces(mesh.native());
+          while (const auto face = faces.next())
+            integral += evaluate_interior.assemble(*face)[0].functional;
+        }
       return integral;
     }
 
@@ -541,6 +626,7 @@ namespace py_dealii::detail
                             const std::shared_ptr<const Mapping> &mapping,
                             typename GroupedIntegrals::VolumeRules volume,
                             typename GroupedIntegrals::ExteriorRules exterior,
+                            typename InteriorIntegrals::Rules interior,
                             const BoundaryValues &conditions,
                             const std::shared_ptr<SystemConstraints> &supplied,
                             const bool sampled_geometry)
@@ -549,10 +635,19 @@ namespace py_dealii::detail
         prepare_assembly_constraints(layout, mapping, conditions, supplied, sampled_geometry);
       GroupedIntegrals evaluate(layout->native(), *mapping, {2, 1},
                                 std::move(volume), std::move(exterior));
+      const bool has_interior = !interior.empty();
+      const bool needs_flux = std::any_of(interior.begin(), interior.end(), [](const auto &rule) {
+        return std::any_of(rule.second.begin(), rule.second.end(), [](const auto &group) {
+          return std::get<0>(group) == 0;
+        });
+      });
+      const auto &dofs = layout->native();
+      InteriorIntegrals evaluate_interior(&dofs, *mapping, dofs.get_fe(), {2, 1},
+                                          std::move(interior));
       return assemble_joint(layout, constraints, [&](const auto &cell) {
         const auto &tensors = evaluate.assemble(cell);
         return std::pair<const CellTensor &, const CellTensor &>(tensors[0], tensors[1]);
-      });
+      }, needs_flux, has_interior ? &evaluate_interior : nullptr);
     }
 
     static void
@@ -876,6 +971,10 @@ namespace py_dealii::detail
              "constants"_a = std::vector<double>{},
              "coefficients"_a = std::vector<std::vector<double>>{},
              "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{})
+        .def_static("from_interior", &KernelForm::from_interior,
+                    "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a,
+                    "inputs"_a, "constants"_a, "coefficients"_a,
+                    "coefficient_layouts"_a)
         .def_static("from_components", &KernelForm::from_components,
                     "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
                     "constants"_a = std::vector<double>{},
@@ -976,19 +1075,23 @@ namespace py_dealii::detail
       if constexpr (dim == 2 && spacedim == 2)
         {
           module.def("_integrate_geometry", &integrate_geometry, "mesh"_a, "mapping"_a,
-                     "volume"_a, "exterior"_a);
+                     "volume"_a, "exterior"_a, "interior"_a);
           module.def("_assemble_grouped_form", &assemble_grouped_form, "layout"_a,
-                     "mapping"_a, "rank"_a, "volume"_a, "exterior"_a);
+                     "mapping"_a, "rank"_a, "volume"_a, "exterior"_a, "interior"_a);
           module.def("_assemble_grouped_system", &assemble_grouped_system, "layout"_a,
-                     "mapping"_a, "volume"_a, "exterior"_a, "bcs"_a,
+                     "mapping"_a, "volume"_a, "exterior"_a, "interior"_a, "bcs"_a,
                      "constraints"_a.none() = nb::none(), "sampled_geometry"_a = false);
           using LocalCellAssembly = LocalCellEvaluator<KernelForm>;
           nb::class_<LocalCellAssembly>(module, "_LocalCellAssembly")
             .def(nb::init<std::shared_ptr<DofLayout>, std::shared_ptr<const Mapping>,
                           std::vector<unsigned int>, typename LocalCellAssembly::VolumeRules,
-                          typename LocalCellAssembly::ExteriorRules, bool>())
+                          typename LocalCellAssembly::ExteriorRules, bool,
+                          typename LocalCellAssembly::InteriorRules>())
             .def("cell", &LocalCellAssembly::cell, "cell"_a)
             .def("face", &LocalCellAssembly::face, "cell"_a, "face_no"_a)
+            .def("interior_face", &LocalCellAssembly::interior_face,
+                 "plus"_a, "plus_face"_a, "plus_subface"_a.none(),
+                 "minus"_a, "minus_face"_a, "minus_subface"_a.none())
             // Keep the calling thread's GIL while workers read native mesh/input state.
             .def("assemble_workstream", &LocalCellAssembly::assemble_workstream,
                  "constraints"_a);

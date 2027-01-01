@@ -139,9 +139,20 @@ def _has_exterior_integrals(form):
                for group in form.lowered.groups)
 
 
+def _has_interior_integrals(form):
+    return any(group.pointwise.integral_type == "interior_facet"
+               for group in form.lowered.groups)
+
+
+def _has_facet_integrals(form):
+    return _has_exterior_integrals(form) or _has_interior_integrals(form)
+
+
 def _require_cell_integrals(operation, *forms):
     if any(_has_exterior_integrals(form) for form in forms):
         raise NotImplementedError(f"{operation} does not support exterior integrals (ds)")
+    if any(_has_interior_integrals(form) for form in forms):
+        raise NotImplementedError(f"{operation} does not support interior facet integrals (dS)")
 
 
 def _common_cell_quadrature(forms, reference_space, quadrature, *, mapping_degree=None):
@@ -322,6 +333,8 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
         component = slot.component[0] if slot.component else 0
         return component, slot.axis
 
+    interior = pointwise.integral_type == "interior_facet"
+    sides = {"+": 0, "-": 1, None: 2}
     inputs = []
     for index, inp in enumerate(pointwise.inputs):
         component = 0
@@ -339,12 +352,21 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
             source = ("value", "dx", "dy", "dz")[basis_slot(inp.slot)]
             operand = inp.number
             component, _ = component_slot(inp.slot)
-        inputs.append((source, operand, component) if component_aware
-                      else (source, operand))
+        if interior:
+            inputs.append((source, operand, sides[inp.slot.side] if inp.slot else 2))
+        else:
+            inputs.append((source, operand, component) if component_aware
+                          else (source, operand))
 
     kernel_type = _native().KernelForm
     constructor = kernel_type.from_components if component_aware else kernel_type
     describe_slot = component_slot if component_aware else basis_slot
+    if interior:
+        constructor = kernel_type.from_interior
+
+        def describe_slot(slot):
+            return basis_slot(slot), sides[slot.side]
+
     coefficient_layouts = []
     if reference_space is not None and any(
             coeff.space.dof_handler is not reference_space.dof_handler
@@ -410,18 +432,18 @@ def _integration_rules(forms, space, quadrature, *, mapping_degree=None):
 def _native_integral_batches(prepared, rules_by_form, space):
     """Pack groups that share an integration kind and rule for native assembly."""
     component_aware = space is not None and bool(space.ufl_element().reference_value_shape)
-    volume, exterior = {}, {}
+    batches = {kind: {} for kind in ("cell", "exterior_facet", "interior_facet")}
     for index, (groups, rules) in enumerate(zip(prepared, rules_by_form)):
         for form, rule in zip(groups, rules):
             if space is not None:
                 _check_spaces(form, space, allow_vector=True, allow_distinct_coefficients=True)
             pointwise = form.pointwise
-            batch = volume if pointwise.integral_type == "cell" else exterior
+            batch = batches[pointwise.integral_type]
             marker = None if pointwise.subdomain_id == "everywhere" else pointwise.subdomain_id
             kernel = _native_kernel(form, component_aware=component_aware, reference_space=space)
             batch.setdefault(rule, []).append((index, marker, kernel))
 
-    return list(volume.items()), list(exterior.items())
+    return tuple(list(batch.items()) for batch in batches.values())
 
 
 def assemble(form, *, backend="dealii", mapping=None, quadrature=None,
@@ -454,24 +476,26 @@ def assemble(form, *, backend="dealii", mapping=None, quadrature=None,
 def _assemble_bound(bound, mapping, quadrature, *, snapshots=None):
     native = _native()
     mapping_degree = _curved_mapping_degree(mapping)
-    if mapping_degree is not None and bound.lowered.rank == 0 and not bound.lowered.coefficients:
+    if ((mapping_degree is not None or _has_interior_integrals(bound))
+            and bound.lowered.rank == 0 and not bound.lowered.coefficients):
         rules = _integration_rules((bound,), None, quadrature, mapping_degree=mapping_degree)
-        volume, exterior = _native_integral_batches((bound.prepare_groups(snapshots=snapshots),), rules, None)
-        return native._integrate_geometry(bound.triangulation._handle, mapping, volume, exterior)
+        groups = bound.prepare_groups(snapshots=snapshots)
+        volume, exterior, interior = _native_integral_batches((groups,), rules, None)
+        return native._integrate_geometry(bound.triangulation._handle, mapping, volume, exterior, interior)
 
     space = _reference_space(bound)
     _check_curved_field_space(space, mapping_degree)
     rank = bound.lowered.rank
-    if _has_exterior_integrals(bound):
+    if _has_facet_integrals(bound):
         if not hasattr(native, "_assemble_grouped_form"):
             raise NotImplementedError(
                 "assemble for this dimension pair does not support exterior integrals (ds)",
             )
         prepared = (bound.prepare_groups(snapshots=snapshots),)
         rules = _integration_rules((bound,), space, quadrature, mapping_degree=mapping_degree)
-        volume, exterior = _native_integral_batches(prepared, rules, space)
+        volume, exterior, interior = _native_integral_batches(prepared, rules, space)
         result = native._assemble_grouped_form(
-            space.dof_handler._handle, mapping, rank, volume, exterior,
+            space.dof_handler._handle, mapping, rank, volume, exterior, interior,
         )
     else:
         prepared = bound.prepare(snapshots=snapshots)
@@ -518,20 +542,20 @@ def assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping
         constraints = native._snapshot_assembly_constraints(
             space.dof_handler._handle, mapping, constraints,
         )
-    if any(_has_exterior_integrals(form) for form in forms):
+    if any(_has_facet_integrals(form) for form in forms):
         if not hasattr(native, "_assemble_grouped_system"):
             raise NotImplementedError(
                 "assemble_system for this dimension pair does not support exterior integrals (ds)",
             )
         groups = tuple(form.prepare_groups() for form in forms)
         rules = _integration_rules(forms, space, quadrature, mapping_degree=mapping_degree)
-        volume, exterior = _native_integral_batches(groups, rules, space)
+        volume, exterior, interior = _native_integral_batches(groups, rules, space)
         conditions, sampled_geometry = _boundary_values(space, bcs, mapping)
         for group in groups:
             for prepared in group:
                 prepared.validate_layout()
         matrix, rhs, affine_constraints = native._assemble_grouped_system(
-            space.dof_handler._handle, mapping, volume, exterior, conditions, constraints,
+            space.dof_handler._handle, mapping, volume, exterior, interior, conditions, constraints,
             sampled_geometry,
         )
     else:

@@ -2,6 +2,7 @@
 #define PY_DEALII_LOCAL_CELL_ASSEMBLY_H
 
 #include "integral_batch.h"
+#include "assembly/interior_facet_integrals.h"
 #include "assembly/workstream_system.h"
 #include "discretization/dof_cells.h"
 
@@ -27,13 +28,15 @@ namespace py_dealii::assembly
     using Exterior = IntegralBatch<2, 2, KernelForm, true>;
     using VolumeRules = std::vector<typename Volume::Description>;
     using ExteriorRules = std::vector<typename Exterior::Description>;
+    using Interior = GroupedInteriorIntegrals<2, KernelForm>;
+    using InteriorRules = typename Interior::Rules;
 
     LocalCellEvaluator(std::shared_ptr<DofLayout> layout,
                        std::shared_ptr<const Mapping> mapping,
                        std::vector<unsigned int> ranks,
                        VolumeRules volume_rules,
                        ExteriorRules exterior_rules,
-                       const bool geometry_only)
+                       const bool geometry_only, InteriorRules interior_rules)
       : layout(std::move(layout))
       , mapping(std::move(mapping))
       , element(this->layout->finite_element())
@@ -50,6 +53,9 @@ namespace py_dealii::assembly
                                                 this->volume_rules.end(),
                                                 &Volume::needs_hessian_samples) &&
                                     mesh.has_affine_cells();
+      if (!interior_rules.empty())
+        interior = std::make_unique<Interior>(&dofs, *this->mapping, *element, this->ranks,
+                                              std::move(interior_rules));
       for (const auto &rule : this->volume_rules)
         volume.emplace_back(dofs, *this->mapping, *element, rule, affine_hessians);
       for (const auto &rule : this->exterior_rules)
@@ -76,8 +82,29 @@ namespace py_dealii::assembly
       return assemble(dof_cell, static_cast<unsigned int>(face_no), exterior);
     }
 
+    auto interior_face(const TriangulationCell &plus, const unsigned int plus_face,
+                       const std::optional<unsigned int> plus_subface,
+                       const TriangulationCell &minus, const unsigned int minus_face,
+                       const std::optional<unsigned int> minus_subface)
+    {
+      if (!interior)
+        throw std::invalid_argument("the assembler requires an interior facet integral");
+      using Face = InteriorFace<2>;
+      const Face face{
+        {NativeDoFHandler::active_cell_iterator(checked_cell(plus)), plus_face,
+         plus_subface.value_or(Face::whole_face)},
+        {NativeDoFHandler::active_cell_iterator(checked_cell(minus)), minus_face,
+         minus_subface.value_or(Face::whole_face)}};
+      validate_interior_face(face);
+      const auto &totals = interior->assemble(face);
+      const auto &indices = interior->indices();
+      return std::make_pair(indices, export_tensors(totals, indices.size()));
+    }
+
     auto assemble_workstream(const std::shared_ptr<Constraints> &constraints) const
     {
+      if (interior)
+        throw std::invalid_argument("WorkStream assembly does not support interior facet integrals (dS)");
       if (ranks != std::vector<unsigned int>{2, 1})
         throw std::invalid_argument("WorkStream assembly requires a bilinear and a linear form");
       check_dof_generation(*layout, generation);
@@ -131,6 +158,12 @@ namespace py_dealii::assembly
             total.matrix.add(1.0, tensor.matrix);
         });
 
+      return export_tensors(totals, n_dofs);
+    }
+
+    nanobind::list
+    export_tensors(const std::vector<CellTensor> &totals, const std::size_t n_dofs) const
+    {
       nanobind::list result;
       for (std::size_t i = 0; i < ranks.size(); ++i)
         {
@@ -176,6 +209,7 @@ namespace py_dealii::assembly
     ExteriorRules exterior_rules;
     std::vector<Volume> volume;
     std::vector<Exterior> exterior;
+    std::unique_ptr<Interior> interior;
   };
 } // namespace py_dealii::assembly
 

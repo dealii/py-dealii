@@ -131,17 +131,14 @@ def bind_form(form, *, cache_dir, compiler="c++"):
     """Lower a UFL form, check its native objects and compile its point kernels."""
     _check_dimensions("bind_form", form)
     lowered = lower_form(form)
-    if _has_interior_integrals(lowered):
-        raise FormLoweringError(
-            "interior_facet (dS) kernels are available in the compiler; "
-            "native assembly does not yet support their two-sided layout"
-        )
     domain = lowered.domain
     if not isinstance(domain, _Domain):
         raise ValueError("The form must be defined on a dealii Triangulation")
     triangulation = domain._triangulation
     if not isinstance(triangulation, Triangulation) or triangulation.ufl_domain() is not domain:
         raise ValueError("The form domain does not match its triangulation")
+    if _has_interior_integrals(lowered) and (triangulation.dim, triangulation.spacedim) != (2, 2):
+        raise FormLoweringError("interior facet assembly (dS) requires a planar 2D triangulation")
     generation = triangulation.generation
     spaces = tuple(arg.ufl_function_space() for arg in form.arguments())
     for space in spaces:
