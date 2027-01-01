@@ -8,7 +8,9 @@ from dealii_ufl.ir import Expr, PointwiseExpression, PointwiseForm, _is_supporte
 
 # Keep generated source independent of the Python and deal.II runtimes.
 _BINARY = {"add": "+", "mul": "*", "div": "/"}
-_MATH = {"log": 1, "sqrt": 1, "sin": 1, "cos": 1, "exp": 1, "pow": 2}
+_MATH = dict.fromkeys(
+    ("log", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp"), 1,
+) | {"pow": 2}
 _COMPARISONS = {"lt": "<", "le": "<=", "gt": ">", "ge": ">="}
 
 
@@ -104,6 +106,11 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
             guards.append((f"!({args[0]} > Number(0))", "log of a nonpositive argument", args[0]))
         elif expr.op == "sqrt":
             guards.append((f"!({args[0]} >= Number(0))", "sqrt of a negative argument", args[0]))
+        elif expr.op in {"asin", "acos"}:
+            guards.append((
+                f"!({args[0]} >= Number(-1) && {args[0]} <= Number(1))",
+                f"{expr.op} outside [-1, 1]", args[0],
+            ))
         elif expr.op == "div":
             guards.append((f"{args[1]} == Number(0)", "division by zero", args[1]))
         elif expr.op == "pow":
