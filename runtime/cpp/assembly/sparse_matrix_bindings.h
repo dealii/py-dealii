@@ -189,6 +189,19 @@ namespace py_dealii::assembly
       }, "rows"_a.noconvert(), "columns"_a.noconvert(), "values"_a.noconvert())
       .def("__matmul__", &detail::matvec<Operator>, "x"_a, nanobind::is_operator(),
            "Multiply by a one-dimensional real NumPy array and return an independent float64 array.")
+      .def("_solver_snapshot", [](const Operator &source) {
+        source.validate();
+        std::vector<double> values;
+        values.reserve(source.entries.n_nonzero_elements());
+        for (const auto &entry : source.entries)
+          {
+            if (!std::isfinite(entry.value()))
+              throw std::invalid_argument("matrix entries must be finite");
+            values.push_back(entry.value());
+          }
+        return nanobind::bytes(reinterpret_cast<const char *>(values.data()),
+                               values.size() * sizeof(double));
+      })
       .def("to_csr", [](const Operator &source) {
         source.validate();
         return sparse_matrix_to_csr(source.entries);

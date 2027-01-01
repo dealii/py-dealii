@@ -21,6 +21,7 @@ from .grid_tools import GridTools
 from .index_set import IndexSet
 from .kelly_estimator import ComponentMask, KellyErrorEstimator
 from .linear import LinearSolveError, solve
+from .linear_protocol import AlgebraicMatrix, LinearPreconditioner, LinearSolver, LinearSolverResult
 from .local_assembly import LocalAssembler
 from .matrix_tools import MatrixTools
 from .nonlinear import SolveReport
@@ -41,6 +42,7 @@ from .linear import (
 )
 
 __all__ = [
+    "AlgebraicMatrix",
     "AssembledSystem",
     "BlockFunctionSpace",
     "CellData",
@@ -70,7 +72,10 @@ __all__ = [
     "IndexSet",
     "ComponentMask",
     "KellyErrorEstimator",
+    "LinearPreconditioner",
     "LinearSolveError",
+    "LinearSolver",
+    "LinearSolverResult",
     "LocalAssembler",
     "MatrixTools",
     "PreconditionBlockSSOR",
