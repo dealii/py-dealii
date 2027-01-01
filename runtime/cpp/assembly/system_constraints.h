@@ -34,11 +34,13 @@ namespace py_dealii::assembly
     dealii::AffineConstraints<double> constraints;
     std::shared_ptr<Layout> layout;
     std::shared_ptr<const Mapping> mapping;
+    std::shared_ptr<const Mapping> geometry_mapping;
     std::uint64_t generation = 0;
     BoundaryValueMap prescribed;
     CustomConstraintRows custom_rows;
     // deal.II considers an empty row set closed even before close() is called.
     bool closed = false;
+    bool system_owned = false;
 
     static std::shared_ptr<LayoutConstraints>
     prepare(const std::shared_ptr<Layout> &layout,
@@ -68,6 +70,19 @@ namespace py_dealii::assembly
       result->generation = layout->layout_generation();
       result->constraints = make_boundary_constraints(dofs, *mapping, conditions);
       result->closed = true;
+      return result;
+    }
+
+    void require_mutable() const
+    {
+      if (system_owned)
+        throw std::invalid_argument("cannot modify an assembled system's constraint snapshot");
+    }
+
+    std::shared_ptr<LayoutConstraints> system_snapshot() const
+    {
+      auto result = std::make_shared<LayoutConstraints>(*this);
+      result->system_owned = true;
       return result;
     }
 
@@ -101,6 +116,7 @@ namespace py_dealii::assembly
       result->size = size;
       result->layout = layout;
       result->mapping = mapping;
+      result->geometry_mapping = geometry_mapping;
       result->generation = generation;
       result->constraints.copy_from(constraints);
       for (const auto &line : constraints.get_lines())
