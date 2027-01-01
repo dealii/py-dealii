@@ -110,6 +110,29 @@ The point function reads field samples, constants and requested coordinates. Ext
 
 ## 4. Numerical runtime
 
+### Point-source loads
+
+`VectorTools.create_point_source_vector(W, x0)` returns the raw global
+vector with entries φᵢ(x₀) for a current continuous scalar space. It uses
+physical coordinates and the grid's default mapping unless a mapping is
+supplied. The vector remains writable and independent after the mesh changes.
+
+For a homogeneous Dirichlet adjoint, assemble the constrained matrix with a
+zero linear form, then transform the point load exactly once before solving.
+Here `v` is the adjoint test function and `z` is a Function on `W`.
+
+```python
+zero = d.Constant(W.triangulation, 0.) * v * ufl.dx
+system = d.assemble_system(ufl.adjoint(a), zero, homogeneous_bcs)
+system.rhs[:] = d.VectorTools.create_point_source_vector(W, x0)
+system.constraints.condense(system.rhs)
+d.solve(system, z, solver="cg")
+```
+
+The assembled matrix has the constrained couplings. The solver uses the
+prepared right-hand side and reconstructs the constrained field.
+
+
 **Quadrature.** For polynomial integrands on affine cells select a rule from the polynomial degree in each reference direction. For nonpolynomial forms, nonaffine mappings or inconclusive degree estimates, expose the chosen fallback and document its limits. Accept `quadrature=d.QGauss(n)` in assembly and solve calls, with n points per direction. For comparisons and differentiation tests use a common rule for the energy, residual, tangent and action. Include the rule in any cache of quadrature samples.
 
 **Assembly.** Set up `FEValues` using the union of required flags. Evaluate discrete coefficients once per point for each requested quantity. Compute the kernel result once per point outside basis loops. Use extractor views for vector fields, respect the element's local numbering and contract against test and trial slots. Multiply by `JxW` once. Reuse scratch storage. Combine local contributions with `AffineConstraints` as appropriate.

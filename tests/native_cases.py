@@ -99,6 +99,7 @@ CASES = {
         "native_boundary_values": ("_native", "test_reference_boundary_values"),
         "native_solution_transfer": ("_native", "test_reference_solution_transfer"),
         "native_dof_support_points": ("_native", "test_reference_support_points"),
+        "native_point_source": ("_native", "test_reference_point_source"),
         "native_sparsity": ("_native", "test_reference_sparsity"),
         "native_matrix_tools": ("_native", "test_reference_matrix_tools"),
         "native_assembly": ("_native", "test_point_rank0", "test_point_rank1", "test_point_rank2",
