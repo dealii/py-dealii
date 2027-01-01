@@ -180,8 +180,8 @@ def test_coordinate_snapshot_rejects_foreign_domains_and_renumbering():
     interpolate = d.VectorTools.interpolate_boundary_values
     with pytest.raises(ValueError, match="space's triangulation"):
         interpolate(other, 0, ufl.dot(x, x))
-    with pytest.raises(ValueError, match="operation Sin"):
-        interpolate(dh, 0, ufl.sin(x[0]))
+    with pytest.raises(ValueError, match="operation Tan"):
+        interpolate(dh, 0, ufl.tan(x[0]))
     values = interpolate(dh, 0, ufl.dot(x, x))
     with pytest.raises(ValueError, match="different DoF handler"):
         values._validate_layout(other)
