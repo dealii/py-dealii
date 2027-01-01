@@ -9,6 +9,7 @@ from threading import Lock
 import numpy as np
 import ufl
 
+from .._communicator import _UNSPECIFIED_COMM, _resolve_communicator
 from ..dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions
 
 
@@ -86,12 +87,18 @@ class _Domain(ufl.Mesh):
 
 
 class Triangulation:
-    """Own the native grid and its stable symbolic domain."""
+    """Own a serial native grid with an optional borrowed MPI communicator."""
 
-    def __init__(self):
+    def __init__(self, *, comm=_UNSPECIFIED_COMM):
+        self._comm = _resolve_communicator(comm)
         self._handle = _native().Triangulation()
         self._domain = None
         self._domain_lock = Lock()
+
+    @property
+    def comm(self):
+        """Borrowed communicator, or None for a serial context."""
+        return self._comm
 
     @property
     def dim(self):

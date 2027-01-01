@@ -10,6 +10,7 @@
 #include "output/convergence_table.h"
 #include "discretization/point_source.h"
 #include "linear/solver_data_bindings.h"
+#include "mpi/communicator.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -38,6 +39,7 @@ NB_MODULE(_native, module)
   py_dealii::register_convergence_table(module);
   py_dealii::register_index_set(module);
   py_dealii::linear::register_solver_data(module);
+  py_dealii::register_mpi_communicators(module);
 
   std::map<std::pair<int, int>, std::string> modules;
   const auto add_pair = [&](const int dim, const int spacedim, auto register_types) {

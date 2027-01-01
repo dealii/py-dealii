@@ -56,6 +56,12 @@ jobs:
           base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/Dockerfile)
           bash .github/dependencies/pull-image.sh "$base_image" amd64
           echo "image=$base_image" >> "$GITHUB_OUTPUT"
+      - name: Stage the pinned mpi4py wheel for offline MPI verification
+        run: |
+          python3 -m pip download --only-binary=:all: --no-deps --require-hashes \
+            --platform manylinux1_x86_64 --python-version 3.12 \
+            --implementation cp --abi cp312 --dest "$RUNNER_TEMP/mpi-runtime-wheels" \
+            -r <(printf '%s\n' 'mpi4py==4.1.1 --hash=sha256:ed3d9b619bf197a290f7fd67eb61b1c2a5c204afd9621651a50dc0b1c1280d45')
       - name: Stage the pinned pandas wheel for offline full verification
         if: inputs.full_reference
         run: |
@@ -82,6 +88,7 @@ jobs:
             -e AFFECTED_RUNTIME_PLAN -e CANDIDATE_TREE -e BASE_IMAGE -e FULL_REFERENCE \
             -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_JOB \
             "${full_mount[@]}" -v "$output:/verification" \
+            -v "$RUNNER_TEMP/mpi-runtime-wheels:/mpi-runtime-wheels:ro" \
             -v "$PWD:/source:ro" "$BASE_IMAGE" -se <<'CONTAINER'
           set -o pipefail
           workspace=$(mktemp -d)
@@ -194,7 +201,18 @@ jobs:
             fi
           )
           full_status=$?
+          (
+            set -e
+            timed setup install-mpi4py uv pip install --strict --no-deps /mpi-runtime-wheels/*.whl
+            # The pinned Open MPI image has only loopback with --network none.
+            export OMPI_MCA_btl=self,tcp OMPI_MCA_btl_tcp_if_include=lo
+            timed execution mpi-communicators bash tests/mpi/run.sh
+          )
+          mpi_status=$?
           set -e
+          if [[ "$full_status" == 0 ]]; then
+            full_status=$mpi_status
+          fi
           if [[ -n "${AFFECTED_RUNTIME_PLAN:-}" ]]; then
             echo "Full runtime checks exited with status $full_status. Evaluating the advisory plan."
             if ! PY_DEALII_REQUIRE_PYVISTA=1 PY_DEALII_REQUIRE_GMSH=1 \
