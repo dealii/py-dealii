@@ -88,6 +88,21 @@ class DoFTools:
         return IndexSet._from_layout(_native()._extract_dofs(dh._handle, mask), dh)
 
     @staticmethod
+    def locally_owned_dofs_per_subdomain(dh):
+        """Return disjoint global DoF IndexSets in subdomain order.
+
+        A DoF shared by cells in multiple subdomains is assigned once by
+        deal.II. An empty subdomain contributes an empty IndexSet.
+        """
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        _check_dimensions("DoFTools.locally_owned_dofs_per_subdomain", dh)
+        return tuple(
+            IndexSet._from_layout(handle, dh, partitioned=True)
+            for handle in _native()._locally_owned_dofs_per_subdomain(dh._handle)
+        )
+
+    @staticmethod
     def make_hanging_node_constraints(dh, constraints):
         """Add hanging-node relations for this layout to open constraints."""
         _add_hanging_nodes(dh, constraints)

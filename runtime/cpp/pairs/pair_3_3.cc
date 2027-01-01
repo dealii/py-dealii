@@ -4,6 +4,7 @@
 #include "discretization/fe_values_bindings.h"
 #include "discretization/native_bindings.templates.h"
 #include "discretization/triangulation_cell_bindings.h"
+#include "discretization/replicated_partition.h"
 #include "kernel/assembly_bindings.h"
 
 #include <cmath>
@@ -30,5 +31,6 @@ namespace py_dealii
     register_fe_interface_values<3>(module, handler);
     register_dof_support_points<3, 3>(module);
     register_assembly_3_3(module);
+    register_replicated_partition<3>(module, triangulation);
   }
 } // namespace py_dealii

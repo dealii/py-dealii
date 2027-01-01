@@ -18,7 +18,7 @@ class IndexSet(Sequence):
     return independent integer arrays at the native global index width.
     """
 
-    __slots__ = ("_handle", "_owner", "_generation", "_level")
+    __slots__ = ("_handle", "_owner", "_generation", "_level", "_partition_generation")
 
     def __init__(self, size=0, indices=()):
         from . import _native
@@ -27,9 +27,10 @@ class IndexSet(Sequence):
         self._owner = None
         self._generation = None
         self._level = None
+        self._partition_generation = None
 
     @classmethod
-    def _from_layout(cls, handle, dh, *, level=None):
+    def _from_layout(cls, handle, dh, *, level=None, partitioned=False):
         result = cls.__new__(cls)
         result._handle = handle
         result._owner = ref(dh)
@@ -37,6 +38,9 @@ class IndexSet(Sequence):
         result._generation = (
             (dh.triangulation.generation, dh.layout_generation)
             if level is None else dh._handle._mg_generation()
+        )
+        result._partition_generation = (
+            dh.triangulation._handle._partition_generation if partitioned else None
         )
         return result
 
@@ -83,7 +87,8 @@ class IndexSet(Sequence):
 
         Extracted sets require their original handler and the same mesh and DoF
         generations. Multigrid snapshots also require their original level via
-        the `level` keyword. Standalone sets only carry an ambient size. Snapshots can
+        the `level` keyword. Ownership snapshots require the original partition
+        generation. Standalone sets only carry an ambient size. Snapshots can
         still be read after adaptation, renumbering or owner destruction.
         """
         from .model.objects import DoFHandler
@@ -101,5 +106,8 @@ class IndexSet(Sequence):
             )
             if self._generation != generation:
                 raise ValueError("IndexSet belongs to a stale DoF layout")
+            if (self._partition_generation is not None
+                    and self._partition_generation != dh.triangulation._handle._partition_generation):
+                raise ValueError("IndexSet belongs to a stale mesh partition")
         if self.size != dh.n_dofs(level):
             raise ValueError("IndexSet ambient size does not match the DoF layout")

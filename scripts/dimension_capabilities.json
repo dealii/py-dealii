@@ -11,6 +11,7 @@
   "owners": {
     "Triangulation": {
       "active_cells": "native", "active_cells_on_level": "native", "cells": "native", "boundary_ids": null,
+      "partition": "GridTools.partition_triangulation",
       "refine_global": null, "get_default_mapping": null, "n_active_cells": null,
       "hmin": "GridTools.minimal_cell_diameter", "hmax": "GridTools.maximal_cell_diameter",
       "ufl_domain": null, "mark_boundary": "native", "set_manifold": "native",
@@ -19,12 +20,12 @@
       "set_all_manifold_ids_on_boundary": "native", "plot": "TriangulationFace",
       "prepare_coarsening_and_refinement": "native", "execute_coarsening_and_refinement": "native"
     },
-    "TriangulationCell": {"children": null, "face": "TriangulationFace", "faces": "TriangulationFace", "neighbor": "TriangulationFace", "neighbor_is_coarser": "TriangulationFace", "neighbor_of_coarser_neighbor": "TriangulationFace", "neighbor_face_no": "TriangulationFace", "neighbor_child_on_subface": "TriangulationFace", "refine_flag": "TriangulationFace", "set_refine_flag": "TriangulationFace", "clear_refine_flag": "TriangulationFace", "coarsen_flag": "TriangulationFace", "set_coarsen_flag": "TriangulationFace", "clear_coarsen_flag": "TriangulationFace"},
+    "TriangulationCell": {"children": null, "subdomain_id": null, "is_locally_owned": null, "face": "TriangulationFace", "faces": "TriangulationFace", "neighbor": "TriangulationFace", "neighbor_is_coarser": "TriangulationFace", "neighbor_of_coarser_neighbor": "TriangulationFace", "neighbor_face_no": "TriangulationFace", "neighbor_child_on_subface": "TriangulationFace", "refine_flag": "TriangulationFace", "set_refine_flag": "TriangulationFace", "clear_refine_flag": "TriangulationFace", "coarsen_flag": "TriangulationFace", "set_coarsen_flag": "TriangulationFace", "clear_coarsen_flag": "TriangulationFace"},
     "TriangulationFace": {"boundary_id": null, "set_boundary_id": null, "manifold_id": null, "set_manifold_id": null, "at_boundary": null, "center": null, "n_children": null},
     "FEPointEvaluation": {"reinit": null, "evaluate": null, "evaluate_local": null, "values": null, "gradients": null},
     "BlockFunctionSpace": {"spaces": null, "dof_handlers": null, "domains": null, "block_sizes": null, "block_offsets": null, "n_dofs": null},
     "DoFHandler": {"active_cells": "native", "cells": "native", "distribute_dofs": null, "n_dofs": null, "plot": "TriangulationFace"},
-    "DoFCell": {"dof_indices": null, "get_dof_values": null, "triangulation_cell": null},
+    "DoFCell": {"dof_indices": null, "subdomain_id": null, "is_locally_owned": null, "get_dof_values": null, "triangulation_cell": null},
     "FE_RaviartThomas": {"n_dofs_per_cell": null, "order": null},
     "FE_Q": {"n_dofs_per_cell": null},
     "FE_SimplexP": {"n_dofs_per_cell": null},
@@ -82,6 +83,8 @@
     {"operations": ["LocalAssembler.face"], "tested": ["quad"]},
     {"operations": ["rebind"], "tested": ["interval", "quad"]},
     {"operations": ["assemble_residual", "assemble_tangent", "assemble_nonlinear_system", "solve_nonlinear", "prepare_constraints", "apply_constraints", "update_constraints"], "tested": ["interval"]},
+    {"operations": ["GridTools.available_partitioners", "GridTools.partition_triangulation_zorder", "GridTools.get_subdomain_association", "DoFRenumbering.subdomain_wise", "DoFTools.locally_owned_dofs_per_subdomain", "DoFCell.subdomain_id"], "tested": ["quad", "volume"]},
+    {"operations": ["GridTools.partition_triangulation", "GridTools.count_cells_with_subdomain_association", "TriangulationCell.subdomain_id", "TriangulationCell.is_locally_owned", "DoFCell.is_locally_owned"], "tested": ["quad"]},
     {"operations": ["GridRefinement.refine_and_coarsen_fixed_number", "GridRefinement.refine_and_coarsen_fixed_fraction"], "tested": ["quad", "triangle"]},
     {"operations": ["DataOut", "DataOut.add_data_vector", "DataOut.attach_dof_handler", "DataOut.build_patches", "DataOut.write_vtu", "write_vtu"], "tested": ["interval", "quad", "triangle", "surface", "volume"]},
     {"operations": ["DataOut.to_pyvista"], "tested": ["quad", "triangle", "surface"]},

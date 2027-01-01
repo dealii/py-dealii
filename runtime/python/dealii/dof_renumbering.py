@@ -5,7 +5,7 @@ from numbers import Integral
 import numpy as np
 
 from .dimensions import _check_dimensions
-from .model.objects import DoFHandler
+from .model.objects import DoFHandler, _native
 
 
 def _target_grouping(target, name):
@@ -55,3 +55,14 @@ class DoFRenumbering:
         if not isinstance(dh, DoFHandler):
             raise TypeError("Expected a dealii DoFHandler")
         return dh._handle._block_wise()
+
+    @staticmethod
+    def subdomain_wise(dh):
+        """Group DoFs by owning subdomain and return the old-to-new permutation.
+
+        Recreate spaces and fields on this handler after changing its numbering.
+        """
+        _check_dimensions("DoFRenumbering.subdomain_wise", dh)
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        return _native()._subdomain_wise(dh._handle)

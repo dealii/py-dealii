@@ -133,6 +133,18 @@ namespace py_dealii
     std::uint64_t
     generation() const;
 
+    void
+    partition_active_cells(unsigned int n_parts, bool zorder, bool group_siblings);
+
+    unsigned int
+    partition_size() const;
+
+    std::uint64_t
+    partition_generation() const
+    {
+      return partition_revision;
+    }
+
     // Geometry-only changes can invalidate mappings without changing DoF layouts.
     std::uint64_t
     geometry_generation() const
@@ -180,6 +192,9 @@ namespace py_dealii
 
     Native triangulation;
     std::uint64_t mesh_generation = 0;
+    std::uint64_t partition_revision = 0;
+    unsigned int n_partitions = 1;
+    std::optional<std::uint64_t> partition_mesh_generation;
     std::uint64_t manifold_generation = 0;
     std::uint64_t flags_generation = 0;
     bool evaluating_boundary_predicate = false;
@@ -220,6 +235,9 @@ namespace py_dealii
 
     std::vector<dealii::types::global_dof_index>
     block_wise();
+
+    std::vector<dealii::types::global_dof_index>
+    subdomain_wise();
 
     const Native &
     native() const;
