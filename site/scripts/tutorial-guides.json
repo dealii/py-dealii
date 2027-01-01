@@ -50,6 +50,7 @@
       "title": "Solve on a surface and a plane in one Python session",
       "status": "static",
       "related": [
+        "native/tilted-surface#assemble-and-solve-on-the-surface",
         "step-4#compare-the-square-and-cube"
       ]
     }

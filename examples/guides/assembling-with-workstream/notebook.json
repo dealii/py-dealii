@@ -1,5 +1,6 @@
 {
   "description": "Assemble compiled UFL forms on native WorkStream workers with hanging-node and Dirichlet constraints.",
+  "related": ["native/workstream-mixed-boundary#assemble-the-tagged-boundary-load-and-solve"],
   "expected_outputs": [
     {"cell": "solve", "kind": "text"}
   ]

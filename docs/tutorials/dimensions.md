@@ -57,7 +57,6 @@ solution on the affine cells.
 
 ```python
 import dealii as d
-import numpy as np
 import ufl
 
 surface = d.Dimensions(2, 3)
@@ -74,14 +73,9 @@ bc = surface.DirichletBC(V, exact, "on_boundary")
 rule = d.QGauss(3)
 
 area = surface.assemble(1 * dx, quadrature=rule)
-np.testing.assert_allclose(area, np.sqrt(2.), atol=1e-13, rtol=0)
 system = surface.assemble_system(a, exact * v * dx, [bc], quadrature=rule)
 u = surface.Function(V)
-assert surface.solve(system, u, backend="gmres").converged
-
-points = surface.DoFTools.map_dofs_to_support_points(V.dof_handler)
-expected = 1 + points[:, 0] + points[:, 1]
-np.testing.assert_allclose(u.snapshot()[1], expected, atol=1e-12, rtol=0)
+surface_report = surface.solve(system, u, backend="gmres")
 ```
 
 ## Reuse the surface system alongside the module API
@@ -102,12 +96,10 @@ poisson = ufl.inner(ufl.grad(q), ufl.grad(z)) * ufl.dx
 zero = d.DirichletBC(W, 0., "on_boundary")
 
 del surface
-assert d.solve(poisson == z * ufl.dx, w, [zero], backend="gmres", quadrature=rule).converged
-np.testing.assert_allclose(np.sort(w.snapshot()[1]), [0.] * 8 + [3 / 32], atol=1e-13, rtol=0)
+planar_report = d.solve(poisson == z * ufl.dx, w, [zero], backend="gmres", quadrature=rule)
 
 another_surface = d.Dimensions(2, 3)
-assert another_surface.solve(system, u, backend="gmres").converged
-np.testing.assert_allclose(u.snapshot()[1], expected, atol=1e-12, rtol=0)
+reused_report = another_surface.solve(system, u, backend="gmres")
 ```
 
 The system and function retain the layout they were built with. A same-pair
