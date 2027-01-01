@@ -35,6 +35,25 @@ The space must keep its mesh and other native dependencies alive. Calling `u.ass
 
 Implement a descriptor against UFL's [AbstractFiniteElement](https://docs.fenicsproject.org/ufl/main/_modules/ufl/finiteelement.html) interface. Record cell, degree, shape, Sobolev space and pullback. Test equality, hashing and form signatures. deal.II determines basis functions, support points, component numbering and local DoF order. A UFL descriptor alone establishes none of these.
 
+### Group independently numbered fields
+
+`BlockFunctionSpace([V, Q])` retains existing scalar spaces with separate
+DoF handlers in their supplied order. For example, on one quadrilateral
+mesh use two ordinary scalar spaces and pass the resulting
+`block_sizes` to a block algebra consumer. No numbering changes on either
+handler. `block_offsets` describes logical concatenation, including the
+terminal offset, and `domains` exposes the original UFL domains.
+
+The group may keep fields on unrelated grids of the same dimensions.
+Create UFL trial and test functions on its individual spaces. Grouping
+does not define a product element, a shared quadrature, or a transfer
+between grids. Use a single-handler mixed product when one native
+DoFHandler and mixed UFL arguments are required.
+
+An individual block remains accessible after another block's numbering
+changes. Access to an invalidated block or to aggregate layout metadata
+raises until the affected FunctionSpace and group are rebuilt.
+
 ### Multigrid level layouts
 
 In the planar serial scalar Q1 space, each mesh level has native deal.II
