@@ -15,9 +15,11 @@ TOOL_FILES = {
     "scripts/guide_catalog.py",
     "scripts/notebook_execution.py",
     "scripts/notebook_kernel.py",
+    "scripts/notebook_mpi.py",
     "scripts/notebook_reuse.py",
     "scripts/requirements-notebook-execution.txt",
     "scripts/tests/test_execute_notebooks.py",
+    "scripts/tests/test_notebook_mpi.py",
     "site/catalog/executed-manifest.schema.json",
     "scripts/requirements-notebooks.txt",
     "scripts/tests/test_generate_notebooks.py",
@@ -36,6 +38,8 @@ IMAGE_INPUTS = {
     "scripts/guide_catalog.py",
     "scripts/notebook_execution.py",
     "scripts/notebook_kernel.py",
+    "scripts/notebook_mpi.py",
+    "scripts/tests/test_notebook_mpi.py",
     "scripts/notebook_reuse.py",
 }
 

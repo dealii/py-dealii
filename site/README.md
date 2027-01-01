@@ -148,6 +148,30 @@ Add numbered tutorials as `examples/stepN/stepN.py` and Gallery projects as
 generates its links, chapter and downloads from the pinned upstream inventory.
 See the [catalog authoring contract](catalog/README.md).
 
+### Publish an MPI chapter
+
+Set `run_profile.mpi` in the chapter's optional `notebook.json`. Set `ranks`
+to 2–8 and add `"capabilities": ["petsc"]` only if the chapter needs PETSc.
+The MPI execution environment must have enough process slots and provide Open MPI and a compatible
+`mpi4py`. A chapter that declares PETSc also requires an installed py-dealii
+runtime built with PETSc and the same MPI library.
+
+The script remains directly runnable with `python` or `mpiexec -n N python`.
+The generated notebook shows the source alongside the text and Matplotlib
+figures captured on rank zero. Declare expected output on the generated
+`mpi-run` cell. To run locally, extract the complete ZIP and open the notebook
+with its bundle directory as the kernel working directory. Set
+`PY_DEALII_NOTEBOOK_RANKS=1` before starting Jupyter for a one-process
+interactive run. The published bundle always records the declared multi-rank
+launch. The verification manifest records the observed rank count and the
+script and launcher digests.
+
+The notebook image and Pages CI stage pinned `mpi4py` wheels from PyPI
+before installation and example execution in the offline container. When
+building the image locally, use `docker/ci/stage-notebook-mpi.sh` to stage the
+wheel for `amd64` or `arm64` and pass that directory as the
+`notebook-mpi-wheels` Docker build context.
+
 ### Add a native tutorial or a guide
 
 Create one English UTF-8 percent script at

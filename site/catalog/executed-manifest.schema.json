@@ -19,6 +19,7 @@
     },
     "source": { "allOf": [{ "$ref": "#/definitions/file" }, { "required": ["repository_path"] }] },
     "notebook": { "$ref": "#/definitions/file" },
+    "launcher": { "allOf": [{ "$ref": "#/definitions/file" }, { "required": ["repository_path"] }] },
     "inputs": {
       "type": "array",
       "items": { "allOf": [{ "$ref": "#/definitions/file" }, { "required": ["repository_path", "attribution"] }] }
@@ -47,6 +48,17 @@
       "required": ["profile", "settings", "environment", "tools", "checks"],
       "properties": {
         "profile": { "enum": ["short", "full"] },
+        "mpi": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "ranks", "implementation", "version"],
+          "properties": {
+            "mode": { "const": "mpiexec" },
+            "ranks": { "type": "integer", "minimum": 2, "maximum": 8 },
+            "implementation": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 }
+          }
+        },
         "settings": {
           "type": "object",
           "additionalProperties": false,
@@ -56,7 +68,19 @@
             "timeout_seconds": { "$ref": "#/definitions/limit" },
             "threads": { "$ref": "#/definitions/limit" },
             "memory_mib": { "$ref": "#/definitions/limit" },
-            "checks": { "type": "array", "items": { "$ref": "#/definitions/check" } }
+            "checks": { "type": "array", "items": { "$ref": "#/definitions/check" } },
+            "mpi": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ranks", "capabilities"],
+              "properties": {
+                "ranks": { "type": "integer", "minimum": 2, "maximum": 8 },
+                "capabilities": {
+                  "type": "array", "uniqueItems": true,
+                  "items": { "enum": ["petsc"] }
+                }
+              }
+            }
           }
         },
         "environment": {

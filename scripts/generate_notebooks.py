@@ -29,6 +29,19 @@ SEGMENT = r"[A-Za-z0-9_.-]+"
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 STEP = re.compile(r"step-([1-9][0-9]*)")
 GALLERY = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*")
+MPI_LAUNCHER = "py_dealii_notebook_mpi.py"
+MPI_CELL = "mpi-run"
+
+
+def chapter_mpi(entry):
+    profile = entry.get("run_profile") or {}
+    if "mpi" not in profile:
+        return None
+    if __package__:
+        from .notebook_mpi import mpi_profile
+    else:
+        from notebook_mpi import mpi_profile
+    return mpi_profile(profile)
 
 
 def convert(entry, source):
@@ -99,6 +112,21 @@ def convert(entry, source):
 
     if not has_code:
         raise ValueError(f"{name}: expected at least one nonempty code cell")
+    mpi = chapter_mpi(entry)
+    if mpi:
+        if MPI_CELL in ids:
+            raise ValueError(f"{name}: cell ID {MPI_CELL} is reserved for the MPI launch")
+        for index, cell in enumerate(cells):
+            if cell.cell_type == "code":
+                fence = "~" * max(3, 1 + max(map(len, re.findall(r"~+", cell.source)), default=0))
+                cells[index] = nbformat.v4.new_markdown_cell(
+                    f"{fence}python\n{cell.source}\n{fence}", id=cell.id
+                )
+        settings = entry["run_profile"].get("execution", {})
+        invocation = (f"from {Path(MPI_LAUNCHER).stem} import display_notebook\n\n"
+                      f"display_notebook({Path(name).name!r}, {mpi!r}, "
+                      f"args={settings.get('args', [])!r}, timeout={settings.get('timeout_seconds', 60)!r})")
+        cells.append(nbformat.v4.new_code_cell(invocation, id=MPI_CELL))
     notebook = nbformat.v4.new_notebook(
         cells=cells,
         metadata={
@@ -249,7 +277,7 @@ def build_bundle(entry, repository=REPOSITORY):
         inputs.append(file_record(target.as_posix(), data, repository_path=item["path"],
                                   attribution=item["attribution"]))
 
-    files[manifest_name] = json_bytes({
+    manifest = {
         "schema_version": 1,
         "stage": "converted",
         "entry": {key: entry[key] for key in ("collection", "id", "slug")},
@@ -257,7 +285,15 @@ def build_bundle(entry, repository=REPOSITORY):
         "notebook": file_record(notebook_name, notebook_data),
         "inputs": inputs,
         "run_profile": entry["run_profile"],
-    })
+    }
+    if chapter_mpi(entry):
+        helper = PurePosixPath(MPI_LAUNCHER)
+        if any(helper.is_relative_to(path) or path.is_relative_to(helper) for path in reserved):
+            raise ValueError(f"{entry_id}: conflicting MPI launcher path")
+        helper_source = Path(__file__).with_name("notebook_mpi.py").read_bytes()
+        files[MPI_LAUNCHER] = helper_source
+        manifest["launcher"] = file_record(MPI_LAUNCHER, helper_source, repository_path="scripts/notebook_mpi.py")
+    files[manifest_name] = json_bytes(manifest)
     return files
 
 

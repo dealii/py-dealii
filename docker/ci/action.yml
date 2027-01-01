@@ -27,6 +27,11 @@ runs:
         ARCH: ${{ inputs.arch }}
         GHCR_TOKEN: ${{ inputs.ghcr-token }}
       run: bash docker/ci/previous-downloads.sh "$ARCH" "$RUNNER_TEMP/verified-notebooks"
+    - name: Stage the pinned mpi4py wheel
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: bash docker/ci/stage-notebook-mpi.sh "$ARCH" "$RUNNER_TEMP/notebook-mpi-wheels"
     - name: Build on native hardware
       shell: bash
       env:
@@ -38,6 +43,7 @@ runs:
           --build-arg BASE_IMAGE=py-dealii-dependencies:ci \
           --build-arg "NOTEBOOK_BASE_ID=$BASE_IMAGE" \
           --build-context "verified-notebooks=$RUNNER_TEMP/verified-notebooks" \
+          --build-context "notebook-mpi-wheels=$RUNNER_TEMP/notebook-mpi-wheels" \
           --label "org.opencontainers.image.base.name=$BASE_IMAGE" \
           --label "org.opencontainers.image.base.digest=${BASE_IMAGE##*@}" \
           --label "org.opencontainers.image.revision=$GITHUB_SHA" .
