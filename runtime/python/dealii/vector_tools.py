@@ -10,6 +10,7 @@ from ufl.core.expr import Expr
 from ._boundary_callback import evaluate_boundary_callback
 from ._boundary_expression import CoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
+from ._component_mask import _component_selection
 from .affine_constraints import _add_boundary_values, _check_boundary_population
 from .assembly import _check_curved_field_space, _curved_mapping_degree, _resolve_mapping
 from .cell_data import CellData
@@ -231,8 +232,13 @@ class VectorTools:
         )
 
     @staticmethod
-    def interpolate_boundary_values(dh, boundary_id, value, constraints=None, *, mapping=None):
-        """Snapshot scalar boundary data or populate open affine constraints."""
+    def interpolate_boundary_values(dh, boundary_id, value, constraints=None, *, mapping=None,
+                                    components=None, component_mask=None):
+        """Snapshot boundary data or populate open affine constraints.
+
+        Use a full vector constant with optional zero-based component indices
+        or a ComponentMask. By default all components are included.
+        """
         if constraints is not None:
             _check_boundary_population(dh, constraints)
         _check_dimensions("VectorTools.interpolate_boundary_values", dh, mapping)
@@ -256,7 +262,18 @@ class VectorTools:
         mesh_generation = dh.triangulation.generation
         layout_generation = dh.layout_generation
         boundary_id = int(boundary_id)
-        if isinstance(value, Function):
+        count = dh.finite_element.n_components
+        selection = _component_selection(count, components, component_mask)
+        if count > 1:
+            if isinstance(value, Expr) or spatial_callback:
+                raise ValueError("Vector boundary interpolation requires one finite value per component")
+            values_array = _real_array(value)
+            if values_array.shape != (count,) or not np.isfinite(values_array).all():
+                raise ValueError("Vector boundary interpolation requires one finite value per component")
+            values = native._interpolate_vector_boundary_values(
+                dh._handle, boundary_id, values_array.tolist(), mapping, selection,
+            )
+        elif isinstance(value, Function):
             values, = gather_function_boundary_values(dh, (boundary_id,), value, mapping)
         elif isinstance(value, Expr):
             value = CoordinateBoundaryValue(value, dh.triangulation.ufl_domain())

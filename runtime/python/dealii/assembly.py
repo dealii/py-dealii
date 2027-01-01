@@ -17,6 +17,7 @@ from dealii_ufl.forms import FormLoweringError
 from ._boundary_callback import evaluate_boundary_callback
 from ._boundary_expression import CoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
+from ._component_mask import ComponentMask, _component_selection
 from .binding import BoundForm, bind_form
 from .dimensions import _check_dimensions
 from .model import Function, FunctionSpace
@@ -27,11 +28,19 @@ from .spatial_function import _SpatialFunction, _is_spatial_callback
 
 @dataclass(frozen=True)
 class DirichletBC:
-    """Prescribe constants, coordinate expressions, Functions or spatial callbacks."""
+    """Prescribe constants, coordinate expressions, Functions or spatial callbacks.
+
+    With vector constants, select zero-based components or a ComponentMask.
+    For example, on boundary 1 use a full value (0, 0, -0.08 * dt) with
+    components=(2,) to leave the horizontal displacement unconstrained.
+    """
 
     space: FunctionSpace
     value: float | tuple[float, ...] | Expr | Callable | _SpatialFunction
     boundary: int | str
+    components: tuple[int, ...] | None = field(default=None, kw_only=True)
+    component_mask: ComponentMask | None = field(default=None, kw_only=True)
+    _selection: tuple[bool, ...] = field(init=False, default=(), repr=False, compare=False)
     _expression: CoordinateBoundaryValue | None = field(
         init=False, default=None, repr=False, compare=False,
     )
@@ -44,6 +53,11 @@ class DirichletBC:
         if element.sobolev_space == ufl.L2:
             raise ValueError("DirichletBC requires a continuous space. Use weak boundary terms for DG.")
         shape = element.reference_value_shape
+        components = None if self.components is None else tuple(self.components)
+        selection = _component_selection(shape[0] if shape else 1,
+                                         components, self.component_mask)
+        object.__setattr__(self, "components", components)
+        object.__setattr__(self, "_selection", selection)
         if isinstance(self.value, Function):
             if self.value.function_space is not self.space:
                 raise ValueError("The boundary Function must use the exact DirichletBC space")
@@ -529,6 +543,10 @@ def _boundary_values(space, bcs, mapping):
             discrete_conditions.setdefault(value, []).append((len(conditions), boundary))
         elif bc._expression is None and _is_spatial_callback(value):
             callback_conditions.append((len(conditions), boundary, value))
+        if bc._selection and space.finite_element.n_components > 1:
+            value = _native()._interpolate_vector_boundary_values(
+                space.dof_handler._handle, boundary, value, mapping, bc._selection,
+            )
         conditions.append((boundary, value))
     for source, entries in discrete_conditions.items():
         positions, boundaries = zip(*entries)

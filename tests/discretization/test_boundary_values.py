@@ -123,12 +123,12 @@ def test_dof_change_before_result_creation_is_detected(monkeypatch):
         d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
 
 
-def test_unsupported_vector_element():
+def test_vector_element_rejects_scalar_boundary_value():
     tria = d.Triangulation()
     d.GridGenerator.hyper_cube(tria)
     dh = d.DoFHandler(tria)
     dh.distribute_dofs(d.FESystem(d.FE_Q(1), 2))
-    with pytest.raises(ValueError, match="scalar FE_Q"):
+    with pytest.raises(ValueError, match="one finite value per component"):
         d.VectorTools.interpolate_boundary_values(dh, 0, 0.)
 
 
@@ -193,3 +193,71 @@ def test_coordinate_snapshot_rejects_foreign_domains_and_renumbering():
     assert dict(renumbered) == {
         i: p @ p for i, p in enumerate(points) if np.any(np.abs(p) == 1.)
     }
+
+
+def test_vector_q1_boundary_selection_and_nonzero_lifting(tmp_path):
+    api = d.Dimensions(3)
+    mesh = api.Triangulation()
+    api.GridGenerator.hyper_cube(mesh, 0., 1., colorize=True)
+    space = api.VectorFunctionSpace(mesh, "Q", 1)
+    dh = space.dof_handler
+    cell = next(iter(space.active_cells()))
+    points = api.DoFTools.map_dofs_to_support_points(dh)
+    vertical = cell.dof_indices[2::3]
+    top_vertical = vertical[points[vertical, 2] == 1.]
+    top = set(np.flatnonzero(points[:, 2] == 1.))
+    bottom = set(np.flatnonzero(points[:, 2] == 0.))
+    value = (0., 0., -.08 * .25)
+    mask = d.ComponentMask((False, False, True))
+    interpolate = api.VectorTools.interpolate_boundary_values
+    expected = dict.fromkeys(map(int, top_vertical), value[2])
+
+    assert dict(interpolate(dh, 5, value, components=(2,))) == expected
+    assert dict(interpolate(dh, 5, value, component_mask=mask)) == expected
+    assert set(interpolate(dh, 5, value)) == top
+    assert set(interpolate(dh, 1, value, components=(2,))) & top == {
+        dof for dof in expected if points[dof, 0] == 1.
+    }
+
+    bottom_bc = api.DirichletBC(space, (0., 0., 0.), 4)
+    top_bc = api.DirichletBC(space, value, 5, component_mask=mask)
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    a = ufl.inner(u, v) * ufl.dx
+    load = v[0] * ufl.dx
+    system = api.assemble_system(a, load, bcs=[bottom_bc, top_bc], cache_dir=tmp_path)
+    constraints = system.constraints
+    assert {i for i in range(dh.n_dofs()) if constraints.is_constrained(i)} == bottom | expected.keys()
+
+    homogeneous = api.assemble_system(
+        a, load, bcs=[bottom_bc, api.DirichletBC(space, (0., 0., 0.), 5, components=(2,))],
+        cache_dir=tmp_path,
+    )
+    assert np.any(np.asarray(system.rhs)[top_vertical] != np.asarray(homogeneous.rhs)[top_vertical])
+    lifted = constraints.distribute([1.] * dh.n_dofs())
+    np.testing.assert_array_equal(np.asarray(lifted)[sorted(bottom)], 0.)
+    np.testing.assert_array_equal(np.asarray(lifted)[top_vertical], value[2])
+    np.testing.assert_array_equal(np.asarray(lifted)[sorted(top - expected.keys())], 1.)
+
+    for selectors, error, message in (
+        ({"components": (2,), "component_mask": mask}, TypeError, "mutually exclusive"),
+        ({"components": (3,)}, ValueError, "outside"),
+        ({"component_mask": d.ComponentMask((True, False))}, ValueError, "length"),
+    ):
+        with pytest.raises(error, match=message):
+            interpolate(dh, 5, value, **selectors)
+        with pytest.raises(error, match=message):
+            api.DirichletBC(space, value, 5, **selectors)
+    with pytest.raises(ValueError, match="one finite value per component"):
+        interpolate(dh, 5, (value[2],), components=(2,))
+
+
+def test_component_selection_preserves_scalar_caller_owned_constraints():
+    dh = square_layout()
+    explicit = d.AffineConstraints(dh)
+    interpolate = d.VectorTools.interpolate_boundary_values
+    expected = dict(interpolate(dh, 0, 2.))
+    assert interpolate(dh, 0, 2., explicit, components=(0,)) is None
+    explicit.close()
+    assert {i for i in range(dh.n_dofs()) if explicit.is_constrained(i)} == expected.keys()
+    values = explicit.distribute([0.] * dh.n_dofs())
+    np.testing.assert_array_equal(np.asarray(values)[sorted(expected)], 2.)
