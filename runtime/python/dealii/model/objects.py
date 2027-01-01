@@ -592,6 +592,23 @@ class Function(ufl.Coefficient):
             self, point, mapping=mapping, cell=cell, traces=traces,
         )
 
+    def gradient_at(self, point, *, mapping=None, cell=None, traces=None):
+        """Return physical gradients with the field axes before the derivative axis."""
+        return self._derivative_at(point, 1, mapping, cell, traces)
+
+    def hessian_at(self, point, *, mapping=None, cell=None, traces=None):
+        """Return physical Hessians with two trailing derivative axes."""
+        return self._derivative_at(point, 2, mapping, cell, traces)
+
+    def _derivative_at(self, point, order, mapping, cell, traces):
+        from ..dimensions import _in_dimensions
+        from ..point_evaluation import _evaluate_field
+
+        tria = self.function_space.triangulation
+        return _in_dimensions(_evaluate_field, (tria.dim, tria.spacedim))(
+            self, point, mapping=mapping, cell=cell, traces=traces, order=order,
+        )
+
     def snapshot(self):
         """Return the revision and an independent copy of the current values."""
         with self._lock:

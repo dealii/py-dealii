@@ -28,9 +28,11 @@ namespace py_dealii
 
     template <int dim, int spacedim>
     auto
-    selected_cell(const DofLayoutHandle<dim, spacedim> &layout, const nb::object &cell)
+    selected_geometry_cell(const TriangulationHandle<dim, spacedim> &mesh,
+                           const nb::object &cell,
+                           const DofLayoutHandle<dim, spacedim> *layout = nullptr)
     {
-      using Iterator = typename dealii::DoFHandler<dim, spacedim>::active_cell_iterator;
+      using Iterator = typename dealii::Triangulation<dim, spacedim>::active_cell_iterator;
       if (cell.is_none())
         return Iterator{};
 
@@ -40,18 +42,65 @@ namespace py_dealii
           if (!nb::isinstance<Geometry>(cell))
             throw nb::type_error("cell must be a triangulation or DoF cell of this dimension");
           const auto &geometry = nb::cast<const Geometry &>(cell);
-          if (geometry.triangulation() != layout.triangulation())
+          if (geometry.triangulation().get() != &mesh)
             throw std::invalid_argument("the selected cell belongs to a different triangulation");
           if (const auto *dof_cell = dynamic_cast<const DoFCellHandle<dim> *>(&geometry);
-              dof_cell && dof_cell->dof_handler().get() != &layout)
+              dof_cell && layout && dof_cell->dof_handler().get() != layout)
             throw std::invalid_argument("the selected DoF cell belongs to a different DoF layout");
           const auto &native = geometry.native();
           if (!native->is_active() || !native->is_locally_owned())
             throw std::invalid_argument("the selected cell must be active and locally owned");
-          return Iterator(native->as_dof_handler_iterator(layout.native()));
+          return Iterator(native);
         }
       else
         throw nb::type_error("cell selection requires a cell handle in this dimension");
+    }
+
+    template <int dim, int spacedim, typename Grid, typename Append>
+    std::size_t
+    point_traces(const dealii::Mapping<dim, spacedim> &mapping, const Grid &grid,
+                 const Points &points, const std::size_t index,
+                 const typename Grid::active_cell_iterator &selected,
+                 const bool use_selected, const bool single_continuous,
+                 const std::string &traces, Append append)
+    {
+      const std::string prefix = "point at index " + std::to_string(index);
+      dealii::Point<spacedim> physical;
+      for (unsigned int axis = 0; axis < spacedim; ++axis)
+        {
+          const auto coordinate = points(index, axis);
+          if (!std::isfinite(coordinate))
+            throw std::invalid_argument(prefix + " has a nonfinite coordinate");
+          physical[axis] = coordinate;
+        }
+
+      if (use_selected)
+        {
+          dealii::Point<dim> reference;
+          if (!point_evaluation::locate_on_cell(mapping, selected, physical, reference))
+            throw std::invalid_argument(prefix + " is outside the selected mapped cell");
+          append(selected, reference, 1.);
+          return 1;
+        }
+      if (single_continuous && traces.empty())
+        {
+          const auto [cell, reference] = point_evaluation::locate(mapping, grid, physical);
+          if (cell.state() != dealii::IteratorState::valid || !cell->is_locally_owned())
+            throw std::invalid_argument(prefix + " is outside the mapped mesh");
+          append(cell, reference, 1.);
+          return 1;
+        }
+
+      const auto locations = point_evaluation::locate_all(mapping, grid, physical);
+      if (locations.empty())
+        throw std::invalid_argument(prefix + " is outside the mapped mesh");
+      if (traces.empty() && locations.size() > 1)
+        throw std::invalid_argument(prefix + " has ambiguous traces; use cell=, "
+                                             "traces=\"all\", or traces=\"average\"");
+      const double weight = traces == "average" ? 1. / locations.size() : 1.;
+      for (const auto &[cell, reference] : locations)
+        append(cell, reference, weight);
+      return locations.size();
     }
 
     template <int dim, int spacedim>
@@ -63,7 +112,8 @@ namespace py_dealii
                  const std::uint64_t mesh_generation,
                  const std::uint64_t layout_generation,
                  const nb::object &cell,
-                 const std::string &traces)
+                 const std::string &traces,
+                 const unsigned int derivative_order)
     {
       const auto &dofs = layout.native();
       const auto &mesh = *layout.triangulation();
@@ -71,92 +121,87 @@ namespace py_dealii
         throw std::invalid_argument("the point-value field uses a stale DoF layout");
       mesh.validate_mapping_compatibility(mapping);
       const auto &element = dofs.get_fe();
-      const bool continuous = element.conforms(dealii::FiniteElementData<dim>::H1);
+      const bool single_continuous =
+        derivative_order == 0 && element.conforms(dealii::FiniteElementData<dim>::H1);
       if (points.shape(1) != spacedim)
         throw std::invalid_argument("point coordinates do not match the embedding dimension");
       if (coefficients.shape(0) != dofs.n_dofs())
         throw std::invalid_argument("point-value coefficients do not match the DoF layout");
+      if (derivative_order > 2)
+        throw std::invalid_argument("point sampling supports values, gradients and Hessians");
 
-      const auto requested_cell = selected_cell(layout, cell);
-      const bool all = traces == "all";
+      using Cell = typename dealii::DoFHandler<dim, spacedim>::active_cell_iterator;
+      const auto geometry = selected_geometry_cell(mesh, cell, &layout);
+      const auto selected = cell.is_none() ? Cell{} : Cell(geometry->as_dof_handler_iterator(dofs));
       const bool average = traces == "average";
-      const std::size_t count = points.shape(0);
-      const std::size_t n_components = element.n_components();
+      const auto count = points.shape(0);
+      const auto width = derivative_order == 0 ? 1 :
+                         derivative_order == 1 ? spacedim : spacedim * spacedim;
+      const std::size_t columns = element.n_components() * width;
       auto result = std::make_unique<std::vector<double>>();
-      result->reserve(count * n_components);
+      result->reserve(count * columns);
       std::vector<std::size_t> offsets{0};
       std::vector<dealii::types::global_dof_index> indices(element.n_dofs_per_cell());
-      std::vector<double> samples(n_components);
+      std::vector<double> samples(columns);
 
       // Keep the interpreter lock while traversing the mutable mesh/layout.
       for (std::size_t i = 0; i < count; ++i)
         {
-          const std::string prefix = "point at index " + std::to_string(i);
-          dealii::Point<spacedim> physical_point;
-          for (unsigned int axis = 0; axis < spacedim; ++axis)
-            {
-              const auto coordinate = points(i, axis);
-              if (!std::isfinite(coordinate))
-                throw std::invalid_argument(prefix + " has a nonfinite coordinate");
-              physical_point[axis] = coordinate;
-            }
-
-          const auto append = [&](const auto &location) {
-            const auto offset = result->size();
-            result->resize(offset + n_components);
-            point_evaluation::evaluate(mapping, location.first, location.second,
-                                       coefficients.data(), result->data() + offset, indices);
+          const auto offset = result->size();
+          if (average)
+            result->resize(offset + columns, 0.);
+          const auto append = [&](const auto &location, const auto &reference, const double weight) {
+            if (average)
+              {
+                point_evaluation::evaluate(mapping, location, reference,
+                                           coefficients.data(), samples.data(), indices,
+                                           derivative_order);
+                for (std::size_t j = 0; j < columns; ++j)
+                  (*result)[offset + j] += samples[j] * weight;
+              }
+            else
+              {
+                const auto row = result->size();
+                result->resize(row + columns);
+                point_evaluation::evaluate(mapping, location, reference,
+                                           coefficients.data(), result->data() + row, indices,
+                                           derivative_order);
+              }
           };
-          if (!cell.is_none())
-            {
-              dealii::Point<dim> reference_point;
-              if (!point_evaluation::locate_on_cell(mapping, requested_cell, physical_point,
-                                                    reference_point))
-                throw std::invalid_argument(prefix + " is outside the selected mapped cell");
-              append(std::pair{requested_cell, reference_point});
-            }
-          else if (continuous && traces.empty())
-            {
-              const auto location = point_evaluation::locate(mapping, dofs, physical_point);
-              if (location.first.state() != dealii::IteratorState::valid ||
-                  !location.first->is_locally_owned())
-                throw std::invalid_argument(prefix + " is outside the mapped mesh");
-              append(location);
-            }
-          else
-            {
-              const auto locations = point_evaluation::locate_all(mapping, dofs, physical_point);
-              if (locations.empty())
-                throw std::invalid_argument(prefix + " is outside the mapped mesh");
-              if (!all && !average && locations.size() > 1)
-                throw std::invalid_argument(prefix + " has ambiguous traces; use cell=, "
-                                             "traces=\"all\", or traces=\"average\"");
-              if (average)
-                {
-                  const auto offset = result->size();
-                  result->resize(offset + n_components, 0.);
-                  for (const auto &[candidate, reference_point] : locations)
-                    {
-                      point_evaluation::evaluate(mapping, candidate, reference_point,
-                                                 coefficients.data(), samples.data(), indices);
-                      for (std::size_t j = 0; j < n_components; ++j)
-                        (*result)[offset + j] += samples[j] / locations.size();
-                    }
-                }
-              else
-                for (const auto &location : locations)
-                  append(location);
-            }
-          if (all)
-            offsets.push_back(result->size() / n_components);
+          point_traces(mapping, dofs, points, i, selected, !cell.is_none(), single_continuous,
+                       traces, append);
+          if (traces == "all")
+            offsets.push_back(result->size() / columns);
         }
 
       nb::capsule owner(result.get(), [](void *ptr) noexcept {
         delete static_cast<std::vector<double> *>(ptr);
       });
-      const auto rows = result->size() / n_components;
+      const auto rows = result->size() / columns;
       auto *data = result.release()->data();
-      return {Values(data, {rows, n_components}, owner), std::move(offsets)};
+      return {Values(data, {rows, columns}, owner), std::move(offsets)};
+    }
+
+    template <int dim, int spacedim>
+    std::vector<std::size_t>
+    point_geometry_offsets(const TriangulationHandle<dim, spacedim> &mesh,
+                           const dealii::Mapping<dim, spacedim> &mapping,
+                           const Points &points, const nb::object &cell,
+                           const std::string &traces)
+    {
+      if (points.shape(1) != spacedim)
+        throw std::invalid_argument("point coordinates do not match the embedding dimension");
+      mesh.validate_mapping_compatibility(mapping);
+      const auto selected = selected_geometry_cell(mesh, cell);
+      const auto ignore = [](const auto &, const auto &, double) {};
+      std::vector<std::size_t> offsets{0};
+      for (std::size_t i = 0; i < points.shape(0); ++i)
+        {
+          const auto count = point_traces(mapping, mesh.native(), points, i, selected,
+                                          !cell.is_none(), true, traces, ignore);
+          offsets.push_back(offsets.back() + count);
+        }
+      return offsets;
     }
   } // namespace
 
@@ -167,7 +212,10 @@ namespace py_dealii
     module.def("_point_values", &point_values<dim, spacedim>, nb::arg("layout"), nb::arg("mapping"),
                nb::arg("points").noconvert(), nb::arg("coefficients").noconvert(),
                nb::arg("mesh_generation"), nb::arg("layout_generation"), nb::arg("cell").none(),
-               nb::arg("traces"));
+               nb::arg("traces"), nb::arg("derivative_order") = 0);
+    module.def("_point_geometry_offsets", &point_geometry_offsets<dim, spacedim>,
+               nb::arg("mesh"), nb::arg("mapping"), nb::arg("points").noconvert(),
+               nb::arg("cell").none(), nb::arg("traces"));
   }
 
 #define PY_DEALII_PAIR(dim, spacedim) \

@@ -51,7 +51,7 @@ class OutputExpression:
         )
 
 
-def lower_cell_expression(expression, handler=None):
+def lower_cell_expression(expression, handler=None, *, allow_scalar_dg=False):
     """Resolve the native mesh domain, including domain-free output on an attached layout."""
     if not isinstance(expression, Expr):
         raise FormLoweringError("Expected a UFL expression without integrals or measures")
@@ -61,10 +61,10 @@ def lower_cell_expression(expression, handler=None):
     domain = handler.triangulation.ufl_domain() if handler is not None else None
     if domain is not None and any(other is not domain for other in domains):
         raise FormLoweringError("Expression belongs to a different triangulation")
-    return lower_expression(expression, domain=domain)
+    return lower_expression(expression, domain=domain, allow_scalar_dg=allow_scalar_dg)
 
 
-def expression_layout(lowered, handler=None, *, operation):
+def expression_layout(lowered, handler=None, *, operation, allow_distinct_handlers=False):
     """Return the common current DoF layout, or None for geometry and constants only."""
     for field in lowered.coefficients:
         if not isinstance(field, Function):
@@ -75,7 +75,7 @@ def expression_layout(lowered, handler=None, *, operation):
         field_handler = field.function_space.dof_handler
         if handler is None:
             handler = field_handler
-        elif field_handler is not handler:
+        elif not allow_distinct_handlers and field_handler is not handler:
             raise FormLoweringError(f"{operation} expression coefficients must share one DoF handler")
     for constant in lowered.constants:
         if not isinstance(constant, Constant):

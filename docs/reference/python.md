@@ -1618,6 +1618,39 @@ and UFL forms, and initialize its fields against the current DoF layout.
 Spaces on other handlers stay valid after renumbering a handler on their
 shared triangulation.
 
+## Pointwise fields and expressions
+
+```python
+values = u.at(points)
+gradients = u.gradient_at(points)
+hessians = u.hessian_at(points)
+energy = d.evaluate(ufl.inner(ufl.grad(u), ufl.grad(u)), points)
+```
+
+Use a physical point with shape `(spacedim,)` or an ordered batch with
+shape `(n, spacedim)`. The methods accept a mapped geometry through
+`mapping=` and default to the mesh mapping. An individual point returns
+the field or expression shape, and a batch adds the leading point axis.
+Gradients append one physical derivative axis. Hessians append two.
+Vector components and tensor axes retain UFL order.
+
+`evaluate` and `Dimensions(dim, spacedim).evaluate` accept supported UFL
+expressions on a concrete deal.II triangulation. Use current Functions
+and Constants from that domain. Each call samples committed operand
+values and uses the existing pointwise compiler. `gradient_at` and
+`hessian_at` read native physical derivatives directly, including
+Hessians outside the symbolic expression subset.
+
+At an interface, use `cell=` to select an incident active cell when the
+field is discontinuous or the requested derivative may depend on the side.
+With `traces="all"`, each point returns one row per incident active cell,
+ordered by active cell index. A batch produces a list of these arrays.
+With `traces="average"`, the result is the arithmetic mean of the traces.
+For a nonlinear UFL expression, evaluate each side before taking the mean.
+For example, the mean of the squared gradient norms uses both one-sided
+norms. Use an explicit trace whenever no single default is available.
+Missing facet data, outside points and stale layouts raise errors.
+
 ## Spatial functions
 
 ```text wrap

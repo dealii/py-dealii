@@ -30,6 +30,7 @@ from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
     VectorFunctionSpace,
 )
+from .point_evaluation import evaluate
 from .vector_tools import VectorTools, errornorm, errornorms
 from .quadrature_extrema import cell_max, cell_min, quadrature_max, quadrature_min
 from .quadrature_data import QuadratureData
@@ -108,6 +109,7 @@ __all__ = [
     "assemble_system",
     "errornorm",
     "errornorms",
+    "evaluate",
     "interpolate",
     "solve",
     "solver_additional_data",
