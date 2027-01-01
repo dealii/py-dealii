@@ -274,6 +274,16 @@ points and weights. Invalid counts, shapes and entity combinations raise
 `std::invalid_argument`. Native count and order overflow raises
 `std::overflow_error`.
 
+Quadrature extrema use the volume `FEValues` point order on the supplied
+cell selection. The serial selection is all active cells and the cellwise
+result is indexed by `active_cell_index`. Each sample combines the current
+physical coordinates and the captured field values or gradients in the
+compiler's component order. A scalar field has no component axis. A vector
+field places its physical component before the gradient axis. Mixed subfield
+sampling will use the same expression interface and must preserve physical
+component selection within a common native layout. Extrema need neither
+quadrature weights nor physical measure factors.
+
 The grouped UFL assembly path uses `dealii.assembly._integration_rules`
 to select a prescription for each group of the bound forms.
 `BoundForm.prepare_groups()` shares one snapshot of each form's operands

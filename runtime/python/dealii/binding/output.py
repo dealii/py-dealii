@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
+from ufl.core.expr import Expr
 from ufl.domain import extract_domains
 
 from dealii_ufl.forms import FormLoweringError, LoweredExpression, lower_expression
@@ -50,26 +51,21 @@ class OutputExpression:
         )
 
 
-def bind_output_expression(expression, handler, pair):
-    """Validate all operands and identify the handler before JIT compilation."""
+def lower_cell_expression(expression, handler=None):
+    """Resolve the native mesh domain, including domain-free output on an attached layout."""
+    if not isinstance(expression, Expr):
+        raise FormLoweringError("Expected a UFL expression without integrals or measures")
     domains = extract_domains(expression, expand_mesh_sequence=False)
     if any(not isinstance(domain, _Domain) for domain in domains):
         raise FormLoweringError("Expression domains must belong to dealii Triangulations")
     domain = handler.triangulation.ufl_domain() if handler is not None else None
     if domain is not None and any(other is not domain for other in domains):
         raise FormLoweringError("Expression belongs to a different triangulation")
-    if domain is None and not domains:
-        raise FormLoweringError("Attach a DoF handler before adding a domain-free expression")
+    return lower_expression(expression, domain=domain)
 
-    lowered = lower_expression(expression, domain=domain)
-    _check_dimensions("DataOut.add_data_vector", lowered.domain, expected=pair)
-    spacedim = pair[1]
-    shape = lowered.pointwise.output_shape
-    if shape not in ((), (spacedim,), (spacedim, spacedim)):
-        raise FormLoweringError(
-            f"Unsupported DataOut expression shape {shape}: expected a scalar, "
-            f"a vector with {spacedim} physical components, or a {spacedim}x{spacedim} tensor"
-        )
+
+def expression_layout(lowered, handler=None, *, operation):
+    """Return the common current DoF layout, or None for geometry and constants only."""
     for field in lowered.coefficients:
         if not isinstance(field, Function):
             raise FormLoweringError("Unbound coefficient; expression fields must be dealii Functions")
@@ -80,12 +76,27 @@ def bind_output_expression(expression, handler, pair):
         if handler is None:
             handler = field_handler
         elif field_handler is not handler:
-            raise FormLoweringError("DataOut expression coefficients must share one DoF handler")
+            raise FormLoweringError(f"{operation} expression coefficients must share one DoF handler")
     for constant in lowered.constants:
         if not isinstance(constant, Constant):
             raise FormLoweringError("Unbound constant; use a dealii Constant")
         if constant.ufl_domains()[0] is not lowered.domain:
             raise FormLoweringError("Expression constant belongs to a different triangulation")
+    return handler
+
+
+def bind_output_expression(expression, handler, pair):
+    """Validate all operands and identify the handler before JIT compilation."""
+    lowered = lower_cell_expression(expression, handler)
+    _check_dimensions("DataOut.add_data_vector", lowered.domain, expected=pair)
+    spacedim = pair[1]
+    shape = lowered.pointwise.output_shape
+    if shape not in ((), (spacedim,), (spacedim, spacedim)):
+        raise FormLoweringError(
+            f"Unsupported DataOut expression shape {shape}: expected a scalar, "
+            f"a vector with {spacedim} physical components, or a {spacedim}x{spacedim} tensor"
+        )
+    handler = expression_layout(lowered, handler, operation="DataOut")
     if handler is None:
         raise FormLoweringError("Attach a DoF handler before adding an expression without Functions")
     if handler.finite_element.n_components not in (1, spacedim):
