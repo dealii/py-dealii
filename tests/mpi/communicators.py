@@ -82,6 +82,21 @@ def exercise(d, MPI, world):
 
         mpi_world.GridGenerator.hyper_cube(grid)
         assert grid.n_active_cells() == 1
+        clone = grid.copy()
+        assert clone.comm is world
+        assert clone.n_active_cells() == 1
+        congruent = d.Triangulation(comm=duplicate)
+        congruent.copy_triangulation(grid)
+        assert congruent.comm is duplicate
+        assert congruent.n_active_cells() == 1
+        serial = d.Triangulation(comm=None)
+        expect_error(ValueError, "same ranks in the same order", serial.copy_triangulation, grid)
+        assert serial.n_active_cells() == 0
+        if world.size > 1:
+            reordered = d.Triangulation(comm=reverse)
+            expect_error(ValueError, "same ranks in the same order", reordered.copy_triangulation, grid)
+            assert reordered.n_active_cells() == 0
+
         space = mpi_world.FunctionSpace(grid, "Q", 1)
         v = ufl.TestFunction(space)
         u = ufl.TrialFunction(space)

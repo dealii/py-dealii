@@ -297,7 +297,9 @@ an assembly pass.
 
 Use `mesh2 = mesh.copy()` to create a new serial planar quadrilateral
 triangulation. Use `mesh2.copy_triangulation(mesh)` when the destination
-already exists and is empty.
+already exists and is empty. A new copy inherits the source's borrowed
+communicator. An explicit destination keeps its communicator and requires
+the same ranks in the same order as the source.
 
 The native copy preserves vertices, the refinement hierarchy, boundary and
 material IDs, manifold IDs and cloned manifold objects, and cell flags.

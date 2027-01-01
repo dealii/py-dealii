@@ -90,8 +90,12 @@ class Triangulation:
     """Own a serial native grid with an optional borrowed MPI communicator."""
 
     def __init__(self, *, comm=_UNSPECIFIED_COMM):
-        self._comm = _resolve_communicator(comm)
-        self._handle = _native().Triangulation()
+        comm = _resolve_communicator(comm)
+        self._initialize_handle(_native().Triangulation(), comm)
+
+    def _initialize_handle(self, handle, comm):
+        self._comm = comm
+        self._handle = handle
         self._domain = None
         self._domain_lock = Lock()
 
@@ -131,14 +135,15 @@ class Triangulation:
             raise TypeError("Expected a dealii Triangulation")
         _check_dimensions("Triangulation.copy_triangulation", source,
                           expected=(self.dim, self.spacedim))
+        _resolve_communicator(self._comm, owners=(source,))
         _native_operation(self._handle, "copy_triangulation")(source._handle)
 
     def copy(self):
         """Return a new triangulation with this grid's native geometry and hierarchy."""
-        from ..dimensions import _in_dimensions
-
-        result = _in_dimensions(Triangulation, (self.dim, self.spacedim))()
-        result.copy_triangulation(self)
+        comm = _resolve_communicator(self._comm)
+        handle = _native_operation(self._handle, "copy")()
+        result = Triangulation.__new__(Triangulation)
+        result._initialize_handle(handle, comm)
         return result
 
     def n_active_cells(self):

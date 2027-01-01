@@ -128,5 +128,5 @@ def test_reject_invalid_copy_without_mutating_destination():
     api.GridGenerator.hyper_cube(volume)
     with pytest.raises(ValueError, match="expects dimensions"):
         empty.copy_triangulation(volume)
-    with pytest.raises(NotImplementedError, match="copy_triangulation is unavailable"):
+    with pytest.raises(NotImplementedError, match="copy is unavailable"):
         volume.copy()
