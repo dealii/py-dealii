@@ -34,7 +34,7 @@ from .vector_tools import VectorTools, errornorm, errornorms
 from .quadrature_extrema import cell_max, cell_min, quadrature_max, quadrature_min
 from .quadrature_data import QuadratureData
 from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, QTrapezoid, Quadrature
-from .solution_transfer import SolutionTransfer
+from .solution_transfer import SolutionTransfer, adapt
 from .spatial_function import SpatialFunction, vectorized
 from .linear import (
     PreconditionBlockSSOR, PreconditionJacobi, SolverCG, SolverControl, SolverGMRES, SparseDirectUMFPACK,
@@ -99,6 +99,7 @@ __all__ = [
     "VectorFunctionSpace",
     "VectorTools",
     "SolutionTransfer",
+    "adapt",
     "assemble",
     "apply",
     "cell_max",

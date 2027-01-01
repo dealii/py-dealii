@@ -56,6 +56,145 @@ def prepare(mesh, source):
     return transfer
 
 
+@pytest.mark.parametrize("change,count", [("refine", 8), ("coarsen", 2), ("mixed", 8)])
+def test_adapt_transfers_two_time_levels_with_one_mesh_transition(monkeypatch, change, count):
+    mesh, old = square(2, refined=change != "refine")
+    points = support_points(old)
+    previous = d.Function(old).assign(polynomial(2, points))
+    current = d.Function(old).assign(4. - 2. * polynomial(2, points))
+    old_cell = next(iter(old.active_cells()))
+    handler = old.dof_handler
+    counts = dict(prepare=0, execute=0, distribute=0)
+
+    def track(owner, method, event):
+        original = getattr(owner, method)
+
+        def counted(*args, **kwargs):
+            counts[event] += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, method, counted)
+
+    track(mesh, "prepare_coarsening_and_refinement", "prepare")
+    track(mesh, "execute_coarsening_and_refinement", "execute")
+    track(handler, "distribute_dofs", "distribute")
+    mark(mesh, change)
+    previous_new, current_new = d.Dimensions(2).adapt(previous, current)
+
+    assert counts == dict(prepare=1, execute=1, distribute=1)
+    assert mesh.n_active_cells() == count
+    destination = previous_new.function_space
+    assert destination is current_new.function_space
+    assert destination.triangulation is mesh
+    assert destination.dof_handler is handler
+    expected = polynomial(2, support_points(destination))
+    np.testing.assert_allclose(previous_new.snapshot()[1], expected, atol=ATOL, rtol=0.)
+    np.testing.assert_allclose(current_new.snapshot()[1], 4. - 2. * expected, atol=ATOL, rtol=0.)
+    with pytest.raises(ValueError, match="stale"):
+        previous.snapshot()
+    with pytest.raises(ValueError, match="stale|changed"):
+        old_cell.dof_indices
+
+    reference_mesh, reference_old = square(2, refined=change != "refine")
+    reference = d.Function(reference_old).assign(polynomial(2, support_points(reference_old)))
+    mark(reference_mesh, change)
+    transfer = prepare(reference_mesh, reference)
+    reference_mesh.execute_coarsening_and_refinement()
+    reference_new = transfer.interpolate(rebuild(reference_old))
+    np.testing.assert_allclose(previous_new.snapshot()[1], reference_new.snapshot()[1],
+                               atol=ATOL, rtol=0.)
+
+
+def test_adapt_without_flags_returns_independent_fields_without_redistributing():
+    mesh, space = square()
+    source = d.Function(space).assign(polynomial(1, support_points(space)))
+    generations = mesh.generation, space.dof_handler.layout_generation
+    values = source.snapshot()[1]
+    copy = d.adapt(source)
+    assert isinstance(copy, d.Function)
+    assert copy is not source and copy.function_space is space
+    assert generations == (mesh.generation, space.dof_handler.layout_generation)
+    np.testing.assert_array_equal(copy.snapshot()[1], values)
+    copy.assign(np.zeros_like(values))
+    np.testing.assert_array_equal(source.snapshot()[1], values)
+
+
+def test_adapt_preflight_rejects_bad_inputs_before_mesh_execution():
+    mesh, space = square()
+    _, foreign = square()
+    source = d.Function(space)
+    mark(mesh, "refine")
+    generations = mesh.generation, space.dof_handler.layout_generation
+    with pytest.raises(TypeError, match="one or more"):
+        d.adapt()
+    with pytest.raises(TypeError, match="one or more"):
+        d.adapt(mesh, source)
+    with pytest.raises(ValueError, match="sharing one DoF handler"):
+        d.adapt(source, d.Function(foreign))
+    with pytest.raises(TypeError, match="conditions on the destination space"):
+        d.adapt(source, bcs=[d.DirichletBC(space, 2., 2)])
+    second = d.Function(space)
+    with second.edit():
+        with pytest.raises(RuntimeError, match="being edited"):
+            d.adapt(source, second)
+    assert (mesh.generation, space.dof_handler.layout_generation) == generations
+    assert all(cell.refine_flag for cell in mesh.active_cells())
+    d.adapt(source)
+    with pytest.raises(ValueError, match="stale"):
+        d.adapt(source)
+
+
+def test_adapt_destination_boundary_factory_and_post_execution_failure():
+    mesh, space = square(refined=True)
+    field = d.Function(space).assign(polynomial(1, support_points(space)))
+    x, _ = ufl.SpatialCoordinate(mesh)
+    mark(mesh, "mixed")
+    adapted = d.adapt(field, bcs=lambda new: [d.DirichletBC(new, 7. + x, 2)])
+    coordinates = support_points(adapted.function_space)
+    bottom = coordinates[:, 1] == 0.
+    np.testing.assert_allclose(adapted.snapshot()[1][bottom], 7. + coordinates[bottom, 0],
+                               atol=ATOL, rtol=0.)
+
+    destination = adapted.function_space
+    mark(mesh, "refine")
+    before = mesh.generation
+
+    def invalid_boundary(_):
+        raise ValueError("destination boundary failed")
+
+    with pytest.raises(RuntimeError, match="executed the mesh change") as failure:
+        d.adapt(adapted, bcs=invalid_boundary)
+    assert isinstance(failure.value.__cause__, ValueError)
+    assert mesh.generation == before + 1
+    with pytest.raises(ValueError, match="stale"):
+        adapted.snapshot()
+    recovered = d.FunctionSpace(mesh, destination.finite_element, destination.dof_handler)
+    mark(mesh, "refine")
+    assert d.adapt(d.Function(recovered)).function_space.triangulation is mesh
+
+
+def test_adapt_can_retry_after_a_transfer_preparation_exception(monkeypatch):
+    mesh, space = square()
+    first, second = d.Function(space), d.Function(space)
+    mark(mesh, "refine")
+    before = mesh.generation
+    original = d.SolutionTransfer._prepare_values
+
+    def prepare_one(transfer, values):
+        if transfer._source is second:
+            raise RuntimeError("second preparation failed")
+        original(transfer, values)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(d.SolutionTransfer, "_prepare_values", prepare_one)
+        with pytest.raises(RuntimeError, match="second preparation failed"):
+            d.adapt(first, second)
+    assert mesh.generation == before
+    first_new, second_new = d.adapt(first, second)
+    assert first_new.function_space is second_new.function_space
+    assert mesh.generation == before + 1
+
+
 @pytest.mark.parametrize("degree", [1, 2])
 @pytest.mark.parametrize("change,count", [("refine", 8), ("coarsen", 2), ("mixed", 8)])
 def test_transfer_preserves_representable_fields(degree, change, count):
