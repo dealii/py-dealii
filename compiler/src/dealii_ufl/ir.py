@@ -15,11 +15,12 @@ def _is_supported_expression_shape(shape):
 
 @dataclass(frozen=True)
 class Slot:
-    """One value or physical derivative component of a field."""
+    """One value or physical derivative component, optionally tied to a face side."""
 
     quantity: str
     component: tuple[int, ...] = ()
     axis: int | None = None
+    side: Literal["+", "-"] | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class PointwiseForm:
 
     Outputs have one entry for rank zero and one per test slot for rank one.
     Rank two uses a dense row-major array with test rows and trial columns.
+    Interior facet slots list the plus side before the minus side on each axis.
     UFL lowering sets the reference cell and topological dimension. The
     existing dim argument describes the geometric dimension. Manually
     constructed forms default to a full-dimensional cell layout. The
@@ -64,7 +66,7 @@ class PointwiseForm:
     outputs: tuple[Expr, ...]
     reference_cell: str | None = None
     topological_dimension: int | None = None
-    integral_type: Literal["cell", "exterior_facet"] = "cell"
+    integral_type: Literal["cell", "exterior_facet", "interior_facet"] = "cell"
     subdomain_id: int | Literal["everywhere"] = "everywhere"
     quadrature_degree: int | None = None
 

@@ -217,7 +217,7 @@ def test_reject_unsupported_facet_operands_and_measures(space):
         with pytest.raises(FormLoweringError, match="Restrictions, jumps and averages"):
             lower_form(integrand * ufl.ds)
     with pytest.raises(FormLoweringError, match="interior_facet"):
-        lower_form(ufl.jump(v) * ufl.dS)
+        lower_form(ufl.jump(v) * ufl.dS(2))
     with pytest.raises(FormLoweringError, match="FacetNormal.*only on exterior facets"):
         lower_form(v * n[0] * ufl.dx)
     with pytest.raises(FormLoweringError, match="FacetNormal.*only on exterior facets"):

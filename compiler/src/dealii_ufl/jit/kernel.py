@@ -125,6 +125,13 @@ class Kernel:
         )
 
 
+def _slot_layout(slot):
+    fields = asdict(slot)
+    if slot.side is None:
+        del fields["side"]
+    return fields
+
+
 def compile_kernel(
     form: PointwiseForm | PointwiseExpression, *, cache_dir: Path, compiler: str = "c++"
 ) -> Kernel:
@@ -147,7 +154,10 @@ def compile_kernel(
         "topological_dimension": form.topological_dimension,
         "geometric_dimension": form.geometric_dimension,
         "reference_cell": form.reference_cell,
-        "inputs": [asdict(slot) for slot in form.inputs],
+        "inputs": [
+            {"source": field.source, "number": field.number, "slot": _slot_layout(field.slot)}
+            for field in form.inputs
+        ],
         "output_count": len(form.outputs),
         "batch_layout": "sample-major",
         "point_symbol": "dealii_ufl_pointwise_v1",
@@ -161,12 +171,13 @@ def compile_kernel(
     else:
         layout.update(
             version=3, integral="cell", rank=form.rank,
-            test_slots=[asdict(slot) for slot in form.test_slots],
-            trial_slots=[asdict(slot) for slot in form.trial_slots],
+            test_slots=[_slot_layout(slot) for slot in form.test_slots],
+            trial_slots=[_slot_layout(slot) for slot in form.trial_slots],
         )
         if form.integral_type != "cell":
             layout.update(
-                version=5, integral=form.integral_type, subdomain_id=form.subdomain_id,
+                version=6 if form.integral_type == "interior_facet" else 5,
+                integral=form.integral_type, subdomain_id=form.subdomain_id,
                 quadrature_degree=form.quadrature_degree,
             )
     manifest = json.dumps(layout, sort_keys=True, indent=2) + "\n"

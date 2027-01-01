@@ -182,5 +182,4 @@ def test_reject_unsupported_integrals_arities_and_elements():
         lower_form(v * ufl.dx(domain=mesh) + w * ufl.dx(domain=mesh2))
     _, discontinuous_space = make_space(discontinuous=True)
     wt = ufl.TestFunction(discontinuous_space)
-    with pytest.raises(FormLoweringError, match="H1 field"):
-        lower_form(wt * ufl.dx)
+    assert lower_form(wt * ufl.dx).pointwise.test_slots == (Slot("value"),)
