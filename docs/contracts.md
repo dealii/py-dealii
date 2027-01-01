@@ -24,6 +24,22 @@ The space must keep its mesh and other native dependencies alive. Calling `u.ass
 
 Implement a descriptor against UFL's [AbstractFiniteElement](https://docs.fenicsproject.org/ufl/main/_modules/ufl/finiteelement.html) interface. Record cell, degree, shape, Sobolev space and pullback. Test equality, hashing and form signatures. deal.II determines basis functions, support points, component numbering and local DoF order. A UFL descriptor alone establishes none of these.
 
+### Boundary DoF snapshots
+
+`DoFTools.extract_boundary_dofs(dh)` returns a native-backed `IndexSet`
+with all boundary DoFs in ascending global index order. Pass
+`boundary_ids=[0, 2]` to select a union of boundary IDs. An omitted filter
+or `None` selects the whole boundary, and an empty iterable selects no DoFs.
+A valid ID missing from the mesh contributes no indices.
+
+`indices.size` is the number of DoFs in the ambient layout and
+`len(indices)` counts the selected DoFs. Use `if indices:` before
+reading `indices[0]`. Slices and `np.asarray(indices)` produce independent
+integer arrays at the native global index width. The set remains readable as
+a snapshot after redistribution, renumbering, refinement or owner deletion.
+A consumer that uses a set with a DoF handler should call
+`indices.validate_for(dh)` first to check layout provenance whenever available.
+
 ## 2. UFL to a pointwise representation
 
 1. Read the actual UFL domain, arguments, coefficients, constants and integral metadata. Check rank 0, 1 or 2, test argument 0 and trial argument 1 where present. Reject unsupported integrals, mixed domains, complex data and unsupported elements with a diagnostic identifying the offending form or terminal.

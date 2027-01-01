@@ -63,3 +63,23 @@ for case in cases[10:]:
         assert isclose(actual[i], value, rel_tol=0, abs_tol=1e-13)
         assert isclose(coordinate_value(points[i]), value, rel_tol=0, abs_tol=1e-13)
         assert isclose(constraints.inhomogeneity(i), value, rel_tol=0, abs_tol=1e-13)
+
+
+index_cases = subprocess.check_output([sys.argv[1], "--index-sets"], text=True).splitlines()
+assert len(index_cases) == 16
+for case in index_cases:
+    disk, degree, selection, n_dofs, *expected = map(int, case.split())
+    tria = native.Triangulation()
+    if disk:
+        tria.hyper_ball((0.0, 0.0), 1.0)
+    else:
+        tria.hyper_cube(-1.0, 1.0, colorize=True)
+    tria.refine_global(1)
+    layout = native.DoFHandler(tria)
+    layout.distribute_dofs(native.FE_Q(degree))
+    layout._cuthill_mckee()
+    selected = (None, [0], [0, 2], [42])[selection]
+    indices = native._extract_boundary_dofs(layout, selected)
+    assert indices.size == n_dofs
+    assert indices.cardinality == len(expected)
+    assert indices.to_numpy().tolist() == expected

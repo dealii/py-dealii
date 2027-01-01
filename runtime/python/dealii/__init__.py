@@ -13,6 +13,7 @@ from .dof_tools import DoFTools
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
 from .grid_out import GridOut
+from .index_set import IndexSet
 from .kelly_estimator import ComponentMask, KellyErrorEstimator
 from .linear import LinearSolveError, solve
 from .local_assembly import LocalAssembler
@@ -50,6 +51,7 @@ __all__ = [
     "GridIn",
     "GridOut",
     "GridRefinement",
+    "IndexSet",
     "ComponentMask",
     "KellyErrorEstimator",
     "LinearSolveError",
