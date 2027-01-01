@@ -13,6 +13,8 @@
 #include "assembly/field_mapping.h"
 #include "assembly/interior_facet_integrals.h"
 #include "assembly/global_cell_integrals.h"
+#include "assembly/interior_facet_integrals.h"
+#include "assembly/signed_cell_functionals.h"
 #include "assembly/scalar_assembly.h"
 #include "assembly/sparse_matrix_bindings.h"
 #include "assembly/system_constraints.h"
@@ -569,6 +571,49 @@ namespace py_dealii::detail
     }
 
     using GroupedIntegrals = GlobalCellIntegrals<dim, spacedim, KernelForm>;
+    using InteriorFunctionals = GroupedInteriorIntegrals<dim, KernelForm>;
+
+    static std::vector<double>
+    assemble_cell_functionals(const Mesh &mesh,
+                              const std::shared_ptr<DofLayout> &layout,
+                              const Mapping &mapping,
+                              typename GroupedIntegrals::VolumeRules volume,
+                              typename InteriorFunctionals::Rules interior)
+    {
+      const auto &tria = mesh.native();
+      std::vector<double> contributions(tria.n_active_cells(), 0.);
+      const auto accumulate = [&](const auto &cells, const Dofs *dofs,
+                                  const dealii::FiniteElement<dim, spacedim> &element,
+                                  const bool affine_hessians) {
+        GroupedIntegrals evaluate_volume(dofs, mapping, element, {0},
+                                        std::move(volume), {}, affine_hessians);
+        for (const auto &cell : cells.active_cell_iterators())
+          contributions.at(cell->active_cell_index()) = evaluate_volume.assemble(cell)[0].functional;
+        if (!interior.empty())
+          {
+            InteriorFunctionals evaluate_faces(dofs, mapping, element, {0}, std::move(interior));
+            add_interior_functionals<dim>(cells, evaluate_faces, contributions);
+          }
+      };
+      if (!layout)
+        {
+          mesh.validate_mapping_compatibility(mapping);
+          const dealii::FE_Nothing<dim, spacedim> element(mesh.native_reference_cell());
+          accumulate(tria, nullptr, element, false);
+          return contributions;
+        }
+
+      if (layout->triangulation().get() != &mesh)
+        throw std::invalid_argument("the coefficient layout belongs to a different triangulation");
+      const bool needs_hessians = GroupedIntegrals::needs_hessian_samples(volume);
+      if (needs_hessians)
+        mesh.validate_mapping(mapping);
+      else
+        validate_field_mapping(*layout, mapping);
+      const auto &dofs = layout->native();
+      accumulate(dofs, &dofs, dofs.get_fe(), needs_hessians && mesh.has_affine_cells());
+      return contributions;
+    }
 
     static FormResult
     assemble_grouped_form(const std::shared_ptr<DofLayout> &layout,
@@ -1060,6 +1105,9 @@ namespace py_dealii::detail
             return assemble_constrained(layout, mapping, rule, form, constraints, 2);
           }, "layout"_a, "mapping"_a, "quadrature_points_per_axis"_a, "form"_a, "constraints"_a);
         }
+      if constexpr (dim == 2 && spacedim == 2)
+        module.def("_assemble_cell_functionals", &assemble_cell_functionals, "mesh"_a,
+                   "layout"_a.none(), "mapping"_a, "volume"_a, "interior"_a);
       module.def("assemble_form", &assemble_form, "layout"_a, "mapping"_a,
                  "quadrature_points_per_axis"_a, "form"_a);
       module.def("_snapshot_assembly_constraints", &snapshot_assembly_constraints,

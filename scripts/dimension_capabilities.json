@@ -70,6 +70,7 @@
     {"operations": ["FE_RaviartThomas", "FE_RaviartThomas.n_dofs_per_cell", "FE_RaviartThomas.order"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["FEValues.reinit", "FEValues.JxW", "FEValues.quadrature_points", "FEValues.shape_values", "FEValues.shape_gradients", "FEValues.get_function_values", "FEValues.get_function_gradients"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["FEInterfaceValues", "InteriorFace", "FunctionSpace.interior_faces"], "tested": ["quad", "volume"]},
+    {"operations": ["assemble_cells"], "tested": ["quad"]},
     {"operations": ["FEFaceValues.reinit", "FEFaceValues.JxW", "FEFaceValues.normal_vectors", "FESubfaceValues.reinit", "FESubfaceValues.JxW", "FESubfaceValues.normal_vectors"], "tested": ["quad", "triangle"]},
     {"operations": ["SystemAssembler", "SystemAssembler.add", "SystemAssembler.finalize"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["LocalAssembler", "LocalAssembler.assemble", "LocalAssembler.cell", "apply", "CellData", "KellyErrorEstimator.estimate", "SolutionTransfer", "SolutionTransfer.prepare", "SolutionTransfer.interpolate", "solve_nonlinear"], "tested": ["quad", "triangle"]},

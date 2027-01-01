@@ -516,6 +516,40 @@ def _assemble_bound(bound, mapping, quadrature, *, snapshots=None):
     return np.asarray(result) if rank == 1 else result
 
 
+def assemble_cells(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
+    """Return signed cell and interior-facet totals in active-cell order.
+
+    The form must have rank zero and use dx and/or dS. Each physical interior
+    face or hanging subface is integrated once, and half its signed integral
+    is added to each adjacent active cell. The result is a generation-checked
+    CellData on the form's triangulation.
+    """
+    from .cell_data import CellData
+
+    _check_dimensions("assemble_cells", form, mapping)
+    native = _native()
+    if not hasattr(native, "_assemble_cell_functionals"):
+        raise NotImplementedError("assemble_cells is unavailable for this dimension pair")
+    mapping = _mapping_for_forms(form, mapping=mapping, allow_curved=True)
+    bound = _bind(form, cache_dir, compiler)
+    if bound.lowered.rank != 0:
+        raise ValueError("assemble_cells expects a rank-zero UFL functional")
+    if _has_exterior_integrals(bound):
+        raise ValueError("assemble_cells supports cell (dx) and interior facet (dS) integrals")
+    space = _reference_space(bound) if bound.lowered.coefficients else None
+    degree = _curved_mapping_degree(mapping)
+    if space is not None:
+        _check_curved_field_space(space, degree)
+    prepared = (bound.prepare_groups(),)
+    rules = _integration_rules((bound,), space, quadrature, mapping_degree=degree)
+    volume, _, interior = _native_integral_batches(prepared, rules, space)
+    layout = space.dof_handler._handle if space is not None else None
+    values = native._assemble_cell_functionals(
+        bound.triangulation._handle, layout, mapping, volume, interior,
+    )
+    return CellData(bound.triangulation, values)
+
+
 def assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping=None,
                     quadrature=None, cache_dir=None, compiler="c++", comm=_UNSPECIFIED_COMM):
     """Jointly assemble a sparse operator and lifted NumPy RHS on one geometry.
