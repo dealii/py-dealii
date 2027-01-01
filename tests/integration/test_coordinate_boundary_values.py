@@ -163,7 +163,7 @@ def test_coordinate_expression_validation_and_stale_handlers():
         with pytest.raises(ValueError, match=message):
             s.DirichletBC(V, expr, "on_boundary")
     vector = s.VectorFunctionSpace(tria, "Q", 1)
-    with pytest.raises(ValueError, match="one finite value per component"):
+    with pytest.raises(ValueError, match="vector Dirichlet expression must have shape"):
         s.DirichletBC(vector, x[0], 0)
 
     bc = s.DirichletBC(V, x[0], 0)

@@ -146,8 +146,8 @@ def test_discrete_provenance_and_retained_source():
         with pytest.raises(ValueError, match="exact DirichletBC space"):
             d.DirichletBC(other, source, 0)
     vector_space = d.VectorFunctionSpace(tria, "Q", 1)
-    with pytest.raises(ValueError, match="scalar nodal space"):
-        d.DirichletBC(vector_space, d.Function(vector_space), 0)
+    with pytest.raises(ValueError, match="matching components"):
+        d.DirichletBC(vector_space, d.Function(V), 0)
 
     bc = d.DirichletBC(V, source, 0)
     with pytest.raises(ValueError, match="exact system space"):

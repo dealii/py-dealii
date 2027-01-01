@@ -258,8 +258,8 @@ def test_callback_exception_corner_conflict_and_vector_rejection():
         s.prepare_constraints(space, [s.DirichletBC(space, lambda x: 1., 0),
                                       s.DirichletBC(space, lambda x: 2., 2)])
     vector_space = s.VectorFunctionSpace(space.triangulation, "Q", 1)
-    with pytest.raises(ValueError, match="boundary callback.*scalar nodal space"):
-        s.DirichletBC(vector_space, callback, 0)
+    with pytest.raises(ValueError, match="Vector Dirichlet values must have shape"):
+        s.prepare_constraints(vector_space, [s.DirichletBC(vector_space, lambda X: 0., 0)])
 
 
 def test_open_constraints_accept_callback_values_and_ignore_failed_batches():

@@ -8,8 +8,9 @@ import numpy as np
 from ufl.core.expr import Expr
 
 from ._boundary_callback import evaluate_boundary_callback
-from ._boundary_expression import CoordinateBoundaryValue
+from ._boundary_expression import CoordinateBoundaryValue, VectorCoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
+from ._boundary_vector import evaluate_vector_boundary
 from ._component_mask import _component_selection
 from .affine_constraints import _add_boundary_values, _check_boundary_population
 from .assembly import _check_curved_field_space, _curved_mapping_degree, _resolve_mapping
@@ -252,8 +253,11 @@ class VectorTools:
                                     components=None, component_mask=None):
         """Snapshot boundary data or populate open affine constraints.
 
-        Use a full vector constant with optional zero-based component indices
-        or a ComponentMask. By default all components are included.
+        Vector Q data can be a vector UFL coordinate expression, a compatible
+        continuous Function on the same mesh, or a batched NumPy callable
+        returning shape (n, n_components). An empty vector trace returns no
+        values without calling the supplied callback.
+        Select zero-based components or a ComponentMask for any vector source.
         """
         if constraints is not None:
             _check_boundary_population(dh, constraints)
@@ -278,11 +282,16 @@ class VectorTools:
         mesh_generation = dh.triangulation.generation
         layout_generation = dh.layout_generation
         boundary_id = int(boundary_id)
-        count = dh.finite_element.n_components
+        element = dh.finite_element
+        count = element.n_components
         selection = _component_selection(count, components, component_mask)
-        if count > 1:
-            if isinstance(value, Expr) or spatial_callback:
-                raise ValueError("Vector boundary interpolation requires one finite value per component")
+        vector_element = count > 1 or isinstance(element, native.FESystem)
+        vector_data = vector_element and (isinstance(value, Expr) or spatial_callback)
+        if vector_data:
+            if coordinate_data:
+                value = VectorCoordinateBoundaryValue(value, dh.triangulation.ufl_domain(), count)
+            values = evaluate_vector_boundary(dh, boundary_id, value, mapping, selection)
+        elif count > 1:
             values_array = _real_array(value)
             if values_array.shape != (count,) or not np.isfinite(values_array).all():
                 raise ValueError("Vector boundary interpolation requires one finite value per component")
@@ -306,7 +315,7 @@ class VectorTools:
             values = native._interpolate_constant_boundary_values(
                 dh._handle, boundary_id, value, mapping,
             )
-        geometry_mapping = mapping if spatial_callback or coordinate_data else None
+        geometry_mapping = mapping if spatial_callback or coordinate_data or vector_data else None
         result = _BoundaryValues(dh, values, mesh_generation, layout_generation, geometry_mapping)
         result._validate_layout(dh)
         if constraints is not None:

@@ -9,6 +9,7 @@
 #include "assembly/affine_constraints_bindings.h"
 #include "assembly/matrix_tools_bindings.h"
 #include "assembly/boundary_values_bindings.h"
+#include "assembly/vector_boundary_trace.h"
 #include "assembly/field_mapping.h"
 #include "assembly/global_cell_integrals.h"
 #include "assembly/scalar_assembly.h"
@@ -919,6 +920,7 @@ namespace py_dealii::detail
                  "block_size"_a.none() = nb::none(), "relaxation"_a.none() = nb::none(),
                  "additional_data"_a.none() = nb::none());
       register_boundary_values<dim, spacedim>(module);
+      register_vector_boundary_trace<dim, spacedim>(module);
       module.def("prepare_constraints", &SystemConstraints::prepare,
                  "layout"_a, "mapping"_a, "bcs"_a, "sampled_geometry"_a = false);
       if constexpr (dim == 2 && spacedim == 2)

@@ -3,6 +3,7 @@
 #include <deal.II/dofs/dof_renumbering.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/mapping_q1.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/numerics/vector_tools_boundary.h>
@@ -25,6 +26,37 @@ namespace
       return 2. * point[0] * point[0] + point[1] * point[1] - point[1];
     }
   };
+
+  class VectorSign : public dealii::Function<2>
+  {
+  public:
+    VectorSign()
+      : dealii::Function<2>(2)
+    {}
+
+    double value(const dealii::Point<2> &point, const unsigned int component) const override
+    {
+      if (component == 1 || point[0] == 0.)
+        return 0.;
+      return point[0] < 0. ? -1. : 1.;
+    }
+  };
+
+  void
+  print_vector_values()
+  {
+    using namespace dealii;
+    Triangulation<2> mesh;
+    GridGenerator::subdivided_hyper_rectangle(
+      mesh, {2, 1}, Point<2>(-1., 0.), Point<2>(1., 1.), true);
+    DoFHandler<2> dofs(mesh);
+    const FESystem<2> element(FE_Q<2>(2), 2);
+    dofs.distribute_dofs(element);
+    std::map<types::global_dof_index, double> expected;
+    VectorTools::interpolate_boundary_values(MappingQ1<2>(), dofs, 3, VectorSign(), expected);
+    for (const auto &[index, value] : expected)
+      std::cout << index << ' ' << value << '\n';
+  }
 
   void
   print_coordinate_values(const bool simplex, const unsigned int degree)
@@ -126,6 +158,12 @@ namespace
 int
 main(int argc, char **argv)
 {
+  if (argc == 2 && std::string_view(argv[1]) == "--vector-sign")
+    {
+      print_vector_values();
+      return 0;
+    }
+
   if (argc == 2 && std::string_view(argv[1]) == "--index-sets")
     {
       for (const auto degree : {1U, 2U})
