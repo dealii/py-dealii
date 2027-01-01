@@ -53,6 +53,7 @@ target_sources(_native PRIVATE cpp/discretization/grid_in.cc cpp/discretization/
 install(TARGETS _native LIBRARY DESTINATION dealii)
 
 target_sources(_native PRIVATE cpp/discretization/point_source.cc)
+target_sources(_native PRIVATE cpp/linear/block_ssor.cc)
 target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
 target_sources(_native PRIVATE cpp/discretization/tagged_connectivity.cc
                                cpp/discretization/tagged_connectivity_bindings.cc)

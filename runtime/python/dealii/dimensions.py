@@ -32,6 +32,7 @@ _SHARED_EXPORTS = {
     "TableHandler": "convergence_table",
     "DynamicSparsityPattern": "_native",
     "SparsityPattern": "_native",
+    "PreconditionBlockSSOR": "linear",
     "QGauss": "quadrature",
     "QGaussLobatto": "quadrature",
     "QIterated": "quadrature",

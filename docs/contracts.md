@@ -199,6 +199,12 @@ checks succeed. Missing UMFPACK and numerical failures raise
 `LinearSolveError` with a report. See the
 [solver reference](reference/python.md#solves-and-reports) for defaults and diagnostics.
 
+**BlockSSOR.** Use linearly ordered, equal-size algebraic blocks. Infer
+cell blocks only for a current discontinuous layout whose active cells
+cover all global DoFs in disjoint, aligned contiguous blocks. Keep the
+matrix alive and validate every value within the diagonal blocks on
+reuse. Reject singular blocks before native inversion. Store effective
+preconditioner options separately from the solver's stopping behavior.
 
 **Newton.** Enforce state constraints before evaluating the residual. Use homogeneous increment constraints and solve Cᵀ K C δy = −Cᵀ R. Build trial states separately from the last accepted field. Restore prescribed values and check the deformation determinant at every active point before evaluating the logarithm. Backtrack on the free residual norm, reducing the step for inadmissible states or insufficient decrease. Keep the last accepted state on failure.
 

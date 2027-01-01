@@ -30,7 +30,7 @@ from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, Q
 from .solution_transfer import SolutionTransfer
 from .spatial_function import SpatialFunction, vectorized
 from .linear import (
-    PreconditionJacobi, SolverCG, SolverControl, SolverGMRES, SparseDirectUMFPACK,
+    PreconditionBlockSSOR, PreconditionJacobi, SolverCG, SolverControl, SolverGMRES, SparseDirectUMFPACK,
     solver_additional_data,
 )
 
@@ -62,6 +62,7 @@ __all__ = [
     "LinearSolveError",
     "LocalAssembler",
     "MatrixTools",
+    "PreconditionBlockSSOR",
     "PreconditionJacobi",
     "QGauss",
     "QGaussLobatto",

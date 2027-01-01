@@ -90,6 +90,8 @@ namespace py_dealii::assembly
         throw std::invalid_argument("the matrix must use the same DoF handler");
     }
 
+    const Layout *associated_layout() const { return layout.get(); }
+
     void validate_for_constrained_scatter(const Layout &expected) const
     {
       validate_layout(expected);

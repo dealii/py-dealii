@@ -33,11 +33,18 @@ class SolveReport:
     residual_tolerance: float | None = None
     initial_algebraic_residual_norm: float | None = None
     _additional_data: object = field(init=False, default=None, repr=False, compare=False)
+    _preconditioner_additional_data: object = field(init=False, default=None, repr=False, compare=False)
 
     @property
     def additional_data(self):
         """Return a fresh copy of the effective native settings for a linear solve."""
         return None if self._additional_data is None else self._additional_data._copy()
+
+    @property
+    def preconditioner_additional_data(self):
+        """Return a copy of the effective typed preconditioner settings when available."""
+        data = self._preconditioner_additional_data
+        return None if data is None else data._copy()
 
     def __post_init__(self):
         object.__setattr__(self, "residual_history", tuple(float(v) for v in self.residual_history))

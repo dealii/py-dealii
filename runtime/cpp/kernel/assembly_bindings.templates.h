@@ -14,6 +14,7 @@
 #include "assembly/scalar_assembly.h"
 #include "assembly/sparse_matrix_bindings.h"
 #include "assembly/system_constraints.h"
+#include "linear/block_ssor_layout.h"
 #include "discretization/native_types.h"
 #include "linear/serial_system.h"
 
@@ -691,6 +692,49 @@ namespace py_dealii::detail
                              report.residual_norm, std::move(message));
     }
 
+    static std::shared_ptr<linear::BlockSSORSetup>
+    make_block_ssor(const std::shared_ptr<SparseOperator> &matrix,
+                    const std::optional<DofIndex> block_size,
+                    const std::optional<double> relaxation,
+                    const std::optional<linear::BlockSSORData> &data)
+    {
+      matrix->validate();
+      if (data && (block_size || relaxation))
+        throw std::invalid_argument("Specify BlockSSOR AdditionalData or block_size and relaxation");
+      auto width = block_size;
+      if (!data && !width)
+        {
+          const auto *layout = matrix->associated_layout();
+          if (layout == nullptr)
+            throw std::invalid_argument("BlockSSOR requires explicit block_size for an unassociated matrix");
+          width = linear::infer_block_ssor_cell_size(layout->native());
+        }
+      const auto settings = data ? *data : linear::BlockSSORData(*width, relaxation.value_or(1.));
+      return std::make_shared<linear::BlockSSORSetup>(
+        std::shared_ptr<const linear::BlockSSORMatrix>(matrix, &matrix->entries),
+        [matrix] { matrix->validate(); }, settings);
+    }
+
+    static void
+    configure_block_ssor(linear::SerialSolveOptions &options,
+                         const std::shared_ptr<SparseOperator> &matrix,
+                         const std::optional<DofIndex> block_size,
+                         const std::optional<linear::BlockSSORData> &data,
+                         const std::shared_ptr<linear::BlockSSORSetup> &setup)
+    {
+      if (!options.gmres || options.gmres->preconditioner != "block_ssor")
+        {
+          if (block_size || data || setup)
+            throw std::invalid_argument("BlockSSOR options require GMRES with preconditioner='block_ssor'");
+          return;
+        }
+      auto &settings = *options.gmres;
+      if (setup && (block_size || data || settings.omega))
+        throw std::invalid_argument("An initialized BlockSSOR owns its settings");
+      settings.block_ssor = setup ? setup : make_block_ssor(matrix, block_size, settings.omega, data);
+      settings.omega.reset();
+    }
+
     static linear::SerialSolveOptions
     serial_options(const std::string &backend,
                    const std::optional<std::string> &preconditioner,
@@ -727,12 +771,14 @@ namespace py_dealii::detail
       diagnostics["residual_tolerance"] = nb::cast(report.residual_tolerance);
       diagnostics["initial_algebraic_residual_norm"] = nb::cast(report.initial_algebraic_residual_norm);
       diagnostics["_additional_data"] = nb::cast(std::move(report.additional_data));
+      diagnostics["_preconditioner_additional_data"] =
+        nb::cast(std::move(report.preconditioner_additional_data));
       return std::make_tuple(termination_name(report.termination), std::move(values),
                              std::move(diagnostics), std::move(message));
     }
 
     static auto
-    solve_assembled_report(const SparseOperator &matrix,
+    solve_assembled_report(const std::shared_ptr<SparseOperator> &matrix,
                            const std::vector<double> &rhs,
                            const SystemConstraints &constraints,
                            const std::string &backend,
@@ -742,16 +788,20 @@ namespace py_dealii::detail
                            const std::optional<double> atol,
                            const unsigned int max_iterations,
                            const std::optional<std::vector<double>> &initial_field,
+                           const std::optional<DofIndex> block_size,
+                           const std::optional<linear::BlockSSORData> &preconditioner_data,
+                           const std::shared_ptr<linear::BlockSSORSetup> &block_ssor_setup,
                            const std::optional<linear::SolverData> &additional_data,
                            const std::optional<unsigned int> max_basis_size)
     {
-      const auto options = serial_options(backend, preconditioner, omega, rtol, atol,
-                                          max_iterations, additional_data, max_basis_size);
-      return solve_result(run_serial(matrix, rhs, constraints, options, initial_field));
+      auto options = serial_options(backend, preconditioner, omega, rtol, atol,
+                                    max_iterations, additional_data, max_basis_size);
+      configure_block_ssor(options, matrix, block_size, preconditioner_data, block_ssor_setup);
+      return solve_result(run_serial(*matrix, rhs, constraints, options, initial_field));
     }
 
     static auto
-    solve_sparse_report(const SparseOperator &matrix,
+    solve_sparse_report(const std::shared_ptr<SparseOperator> &matrix,
                         const std::vector<double> &rhs,
                         const DofLayout &layout,
                         const std::string &backend,
@@ -760,12 +810,16 @@ namespace py_dealii::detail
                         const std::optional<double> rtol,
                         const std::optional<double> atol,
                         const unsigned int max_iterations,
+                        const std::optional<DofIndex> block_size,
+                        const std::optional<linear::BlockSSORData> &preconditioner_data,
+                        const std::shared_ptr<linear::BlockSSORSetup> &block_ssor_setup,
                         const std::optional<linear::SolverData> &additional_data,
                         const std::optional<unsigned int> max_basis_size)
     {
-      matrix.validate_layout(layout);
+      if (matrix->associated_layout() || preconditioner != "block_ssor")
+        matrix->validate_layout(layout);
       const auto size = layout.native().n_dofs();
-      const auto &entries = matrix.entries;
+      const auto &entries = matrix->entries;
       if (size == 0 || entries.m() != size || entries.n() != size ||
           rhs.size() != size || !entries.get_sparsity_pattern().is_compressed())
         throw std::invalid_argument("a compressed square matrix and RHS must match the DoF count");
@@ -779,8 +833,9 @@ namespace py_dealii::detail
 
       Constraints empty;
       empty.close();
-      const auto options = serial_options(backend, preconditioner, omega, rtol, atol,
-                                          max_iterations, additional_data, max_basis_size);
+      auto options = serial_options(backend, preconditioner, omega, rtol, atol,
+                                    max_iterations, additional_data, max_basis_size);
+      configure_block_ssor(options, matrix, block_size, preconditioner_data, block_ssor_setup);
       return solve_result(run_numeric_solve(entries, rhs, empty, options));
     }
 
@@ -834,6 +889,9 @@ namespace py_dealii::detail
           return to_list(result);
         });
       register_affine_constraints(module, &apply_constraints);
+      module.def("_prepare_block_ssor", &make_block_ssor, "matrix"_a,
+                 "block_size"_a.none() = nb::none(), "relaxation"_a.none() = nb::none(),
+                 "additional_data"_a.none() = nb::none());
       register_boundary_values<dim, spacedim>(module);
       module.def("prepare_constraints", &SystemConstraints::prepare,
                  "layout"_a, "mapping"_a, "bcs"_a, "sampled_geometry"_a = false);
@@ -873,11 +931,15 @@ namespace py_dealii::detail
                  "omega"_a.none() = nb::none(), "rtol"_a.none() = nb::none(),
                  "atol"_a.none() = nb::none(), "max_iterations"_a = 1000,
                  "initial_field"_a.none() = nb::none(),
+                 "block_size"_a.none() = nb::none(), "preconditioner_additional_data"_a.none() = nb::none(),
+                 "block_ssor_setup"_a.none() = nb::none(),
                  "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none());
       module.def("_solve_sparse_report", &solve_sparse_report, "matrix"_a, "rhs"_a,
                  "layout"_a, "backend"_a, "preconditioner"_a.none() = nb::none(),
                  "omega"_a.none() = nb::none(), "rtol"_a.none() = nb::none(),
                  "atol"_a.none() = nb::none(), "max_iterations"_a = 1000,
+                 "block_size"_a.none() = nb::none(), "preconditioner_additional_data"_a.none() = nb::none(),
+                 "block_ssor_setup"_a.none() = nb::none(),
                  "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none());
       module.def("_jacobi_diagonal", [](const SparseOperator &matrix, double omega) {
         matrix.validate();

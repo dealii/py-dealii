@@ -2586,6 +2586,54 @@ recomputed norms against `residual_tolerance`. A failure report leaves unavailab
 `None`. Newton reports accepted updates and the free residual history, with
 trial and backtracking counts separate.
 
+### BlockSSOR preconditioning
+
+Use the native serial BlockSSOR preconditioner with GMRES. Supply
+`block_size` explicitly for algebraic blocks or omit it to infer one block
+per active DG cell.
+
+```python
+prec = d.PreconditionBlockSSOR()
+prec.initialize(A, block_size=4)
+report = d.SolverGMRES(control).solve(A, solution, b, prec)
+
+data = d.PreconditionBlockSSOR.AdditionalData(block_size=4)
+data.relaxation = 1.0
+data.inversion = d.PreconditionBlockSSOR.Inversion.householder
+prec.initialize(A, additional_data=data)
+report = d.solve(a == L, solution, solver="gmres", preconditioner="block_ssor",
+                 max_basis_size=100, rtol=1e-6, atol=0.0, max_iterations=1000)
+```
+
+The keyword route also accepts `block_size` and `omega` or a typed
+`preconditioner_additional_data` object. `block_size` is mandatory when
+constructing `AdditionalData` and when initializing an unassociated
+matrix. Inferred blocks require a current DG layout and a complete,
+disjoint set of equally sized, contiguous, aligned cell index ranges.
+Renumber a layout with interleaved cells or provide an explicit algebraic
+size. The block size must divide the dimension of a nonempty square matrix.
+
+`AdditionalData` defaults to relaxation 1.0, Gauss–Jordan inversion,
+`invert_diagonal=True` and `same_diagonal=False`. Relaxation must lie
+between zero and two. The inversion choices also include `householder`
+and `svd`. The supported native SDKs use a fixed SVD threshold for
+BlockSSOR. Leave the native `threshold` field at its default. Set
+`invert_diagonal=False` to defer native inversion until first application.
+`same_diagonal=True` requires identical diagonal blocks.
+
+The setup retains its matrix and requires the same current layout and
+diagonal blocks on reuse, including off-diagonal entries inside each
+block. Cross-block values remain live. Reinitialize after editing a
+diagonal block or changing the DoF layout. `prec.vmult(b)` applies the
+setup to a real vector. `prec.additional_data` and
+`report.preconditioner_additional_data` return detached effective settings.
+`report.additional_data` holds the GMRES settings separately.
+
+The default BlockSSOR monitor is the unpreconditioned residual, matching
+the Jacobi path. An explicit GMRES residual choice is honored. The report
+also records the independently computed algebraic residual and the solve
+commits the field only after that residual meets the requested target.
+
 ### Solving a raw sparse system
 
 ```python

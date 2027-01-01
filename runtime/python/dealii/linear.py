@@ -50,9 +50,21 @@ def _cg_options(*, preconditioner="ssor", omega=_UNSET, rtol=1e-6, atol=0.0,
 
 
 def _gmres_options(*, preconditioner="identity", omega=_UNSET, rtol=1e-12, atol=1e-14,
-                   max_iterations=1000):
-    if not isinstance(preconditioner, str) or preconditioner not in ("identity", "jacobi"):
-        raise ValueError("GMRES preconditioner must be 'identity' or 'jacobi'")
+                   max_iterations=1000, block_size=None, preconditioner_additional_data=None,
+                   block_ssor_setup=None):
+    if not isinstance(preconditioner, str) or preconditioner not in ("identity", "jacobi", "block_ssor"):
+        raise ValueError("GMRES preconditioner must be 'identity', 'jacobi' or 'block_ssor'")
+    if preconditioner == "block_ssor":
+        if block_ssor_setup is not None and (block_size is not None or omega is not _UNSET
+                                               or preconditioner_additional_data is not None):
+            raise TypeError("An initialized BlockSSOR owns its settings")
+        data = _block_ssor_options(block_size, omega, preconditioner_additional_data)
+        options = _solver_options("GMRES", preconditioner, omega, rtol, atol, max_iterations)
+        return options | dict(block_size=None if block_size is None else int(block_size),
+                              preconditioner_additional_data=data,
+                              block_ssor_setup=block_ssor_setup)
+    if block_size is not None or preconditioner_additional_data is not None or block_ssor_setup is not None:
+        raise TypeError("BlockSSOR options require preconditioner='block_ssor'")
     if omega is not _UNSET:
         if preconditioner != "jacobi":
             raise ValueError("omega requires the Jacobi preconditioner")
@@ -164,6 +176,65 @@ def _owned_solver_data(solver, data):
     return data._copy()
 
 
+def _block_ssor_options(block_size, relaxation, additional_data):
+    if block_size is not None and (isinstance(block_size, bool) or not isinstance(block_size, Integral)
+                                   or not 1 <= block_size <= 2**31 - 1):
+        raise ValueError("BlockSSOR block_size must be a positive signed 32-bit integer")
+    if relaxation is not _UNSET:
+        if isinstance(relaxation, bool) or not isinstance(relaxation, Real) or not 0 < relaxation < 2:
+            raise ValueError("BlockSSOR requires 0 < relaxation < 2")
+    if additional_data is None:
+        return None
+    if not isinstance(additional_data, PreconditionBlockSSOR.AdditionalData):
+        raise TypeError("Expected PreconditionBlockSSOR.AdditionalData")
+    if block_size is not None or relaxation is not _UNSET:
+        raise TypeError("Specify BlockSSOR AdditionalData or block_size and relaxation")
+    return additional_data._copy()
+
+
+class PreconditionBlockSSOR:
+    """Native block SSOR setup for a live serial sparse matrix."""
+
+    AdditionalData: type = _NativeSolverType("_BlockSSORAdditionalData")
+    Inversion: type = _NativeSolverType("_BlockSSORInversion")
+
+    def __init__(self):
+        self._setup = None
+
+    def initialize(self, matrix, *, block_size=None, relaxation=_UNSET, additional_data=None):
+        """Initialize an explicit algebraic block size or infer checked DG cell blocks."""
+        backend = _native()
+        if not isinstance(matrix, backend.SparseMatrix):
+            raise TypeError("BlockSSOR initialization requires a SparseMatrix")
+        data = _block_ssor_options(block_size, relaxation, additional_data)
+        self._setup = matrix, backend._prepare_block_ssor(
+            matrix, None if block_size is None else int(block_size),
+            None if relaxation is _UNSET else float(relaxation), data,
+        )
+
+    @property
+    def additional_data(self):
+        """Return a detached copy of the effective BlockSSOR settings."""
+        return None if self._setup is None else self._setup[1].settings()
+
+    def vmult(self, source):
+        """Apply the initialized preconditioner to a finite real vector."""
+        if self._setup is None:
+            raise ValueError("Initialize the BlockSSOR preconditioner before applying it")
+        values = np.asarray(source)
+        if values.ndim != 1 or values.dtype.kind not in "iuf":
+            raise TypeError("BlockSSOR requires a one-dimensional real source vector")
+        return np.asarray(self._setup[1].apply(values.astype(np.float64).tolist()))
+
+    def _options(self, matrix):
+        if self._setup is None:
+            raise ValueError("Initialize the BlockSSOR preconditioner before solving")
+        owner, setup = self._setup
+        if matrix is not owner:
+            raise ValueError("BlockSSOR was initialized for a different matrix")
+        return {"preconditioner": "block_ssor", "block_ssor_setup": setup}
+
+
 class SolverGMRES:
     """Solve raw serial matrix systems using an absolute SolverControl target."""
 
@@ -183,13 +254,13 @@ class SolverGMRES:
         return self._additional_data
 
     def solve(self, matrix, solution, rhs, preconditioner=None):
-        """Solve from zero with identity or an initialized PreconditionJacobi."""
+        """Solve from zero with identity, initialized Jacobi or initialized BlockSSOR."""
         if preconditioner is None:
             options = {}
-        elif isinstance(preconditioner, PreconditionJacobi):
+        elif isinstance(preconditioner, (PreconditionJacobi, PreconditionBlockSSOR)):
             options = preconditioner._options(matrix)
         else:
-            raise TypeError("Expected an initialized PreconditionJacobi or None")
+            raise TypeError("Expected an initialized PreconditionJacobi, PreconditionBlockSSOR or None")
         if not isinstance(matrix, _native().SparseMatrix):
             raise TypeError("SolverGMRES expects a raw SparseMatrix")
         data = self._additional_data
@@ -354,6 +425,9 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
     newton_solve.
     A numerical nonlinear failure keeps the last accepted iterate and
     raises NewtonSolveError carrying that state and its report.
+
+    For GMRES with preconditioner="block_ssor", supply block_size for
+    algebraic blocks or use a verified discontinuous cell layout.
     """
     solver = _select_linear_solver(solver, linear_solver, solver_options)
     if not isinstance(u, Function):
@@ -450,6 +524,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
 def _linear_solution(status, values, diagnostics, message):
     diagnostics = dict(diagnostics)
     additional_data = diagnostics.pop("_additional_data", None)
+    preconditioner_additional_data = diagnostics.pop("_preconditioner_additional_data", None)
     converged = status == "solved"
     residual = diagnostics["algebraic_residual_norm"]
     report = SolveReport(
@@ -465,6 +540,7 @@ def _linear_solution(status, values, diagnostics, message):
         **diagnostics,
     )
     object.__setattr__(report, "_additional_data", additional_data)
+    object.__setattr__(report, "_preconditioner_additional_data", preconditioner_additional_data)
     if not converged:
         raise LinearSolveError(message, report)
     return report, values
