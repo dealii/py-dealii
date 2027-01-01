@@ -1,0 +1,7 @@
+{
+  "description": "Assemble and solve homogeneous Newton corrections while retaining a prescribed minimal-surface trace.",
+  "related": ["step-15"],
+  "expected_outputs": [
+    {"cell": "corrections", "kind": "text"}
+  ]
+}
