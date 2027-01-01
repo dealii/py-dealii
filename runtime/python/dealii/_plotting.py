@@ -118,7 +118,7 @@ def _vector_plot_grid(grid, components, spacedim, mode, component, scale, pyvist
     return display, glyphs
 
 
-def plot_function(field, *, show_edges, cmap, clim, title, window_size, component, mode, scale):
+def plot_function(field, *, show_edges, cmap, clim, title, window_size, component, mode, scale, mapping):
     tria = field.function_space.triangulation
     components = field.ufl_shape[0] if field.ufl_shape else 0
     _validate_vector_plot(components, tria.spacedim, mode, component, scale)
@@ -134,7 +134,10 @@ def plot_function(field, *, show_edges, cmap, clim, title, window_size, componen
 
     from .dimensions import Dimensions
 
-    grid = Dimensions(tria.dim, tria.spacedim).DataOut(solution=field).to_pyvista()
+    output = Dimensions(tria.dim, tria.spacedim).DataOut(solution=field)
+    if mapping is not None:
+        output.build_patches(mapping=mapping)
+    grid = output.to_pyvista()
     scalars, glyphs = "solution", None
     if components:
         grid, glyphs = _vector_plot_grid(grid, components, tria.spacedim, mode, component, scale, pyvista)

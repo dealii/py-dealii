@@ -1083,15 +1083,18 @@ standalone `d.write_vtu(path, **fields)` uses strict evaluation and accepts
 `invalid` as a field name. Use the `DataOut` methods to request masks.
 
 The default geometry is `tria.get_default_mapping()`. Pass a compatible
-degree-one `mapping=` to `build_patches()` to override it, for example
-`d.MappingQ1()` on quadrilaterals. The field degree sets the sampling
-order independently of this geometry. Degree-one fields use standard linear
-VTK cells. Higher-order FE_Q fields and P2 triangles use one VTK Lagrange
-cell per active cell. On a degree-`p` quadrilateral, each patch contains
-`(p + 1)**2` equispaced reference samples mapped to physical coordinates.
-The exported values are evaluated at those samples, which generally differ
-from the FE_Q DoF support points. For a P2 triangle there are six samples.
-If supplied, `n_subdivisions` must equal the field degree.
+`mapping=` to `build_patches()`, such as `d.MappingQ(3)` on a curved disk,
+to sample the field and map its coordinates with the same geometry.
+Without a curved mapping the sampling order is the field degree. With
+a higher-order `MappingQ` it defaults to the greater of the field and
+mapping degrees. An explicit `n_subdivisions` can select coarser or finer
+sampling on the curved path, with the field degree as its lower bound.
+Sampling of order one produces linear VTK cells. Higher orders produce
+one VTK Lagrange cell per active cell. On a quadrilateral sampled at order
+`p`, each patch contains `(p + 1)**2` equispaced reference samples mapped
+to physical coordinates. The exported values are evaluated at those
+samples, which generally differ from the FE_Q DoF support points. For a
+P2 triangle there are six samples.
 
 VTU coordinates and point data use Float32. Each scalar Function produces
 one array under its registered name. A full spatial vector uses one VTK
@@ -1350,13 +1353,14 @@ A read during the edit raises `RuntimeError`.
 
 ```text wrap
 d.Function.plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",
-                window_size=(600, 440), component=None, mode=None, scale=None)
+                window_size=(600, 440), component=None, mode=None, scale=None, mapping=None)
 ```
 
 `u.plot()` renders the current scalar field or vector magnitude and returns
 a Pillow image. Put the call last in a notebook cell or pass the image to
 `display()` to show it inline. In a script, call
 `u.plot().save("solution.png")` to save the preview.
+Use `u.plot(mapping=d.MappingQ(3))` to show the field on an explicitly curved mesh.
 It renders off screen and closes its render window after each call.
 The preview uses a top-down camera on planar meshes and an isometric
 camera in three-dimensional space. Set `show_edges=True` to draw element

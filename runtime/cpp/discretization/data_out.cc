@@ -55,7 +55,7 @@ namespace py_dealii
       DataOutPatches(std::shared_ptr<Layout> layout,
                      std::shared_ptr<const Mapping> mapping,
                      const Fields &fields,
-                     const unsigned int subdivisions,
+                     unsigned int subdivisions,
                      const bool mask_invalid)
         : layout(std::move(layout))
         , mapping(std::move(mapping))
@@ -65,13 +65,22 @@ namespace py_dealii
         const auto cell = mesh.native_reference_cell();
         if (!(cell.is_hyper_cube() || (dim == 2 && cell.is_simplex())))
           throw std::invalid_argument("DataOut needs a tensor-product cell or a triangle");
-        mesh.validate_mapping(*this->mapping);
+        const auto *tensor_mapping =
+          dynamic_cast<const dealii::MappingQ<dim, spacedim> *>(this->mapping.get());
+        const unsigned int mapping_degree = tensor_mapping ? tensor_mapping->get_degree() : 1;
+        if (mapping_degree > 1)
+          mesh.validate_mapping_compatibility(*this->mapping);
+        else
+          mesh.validate_mapping(*this->mapping);
 
         const auto &element = handler.get_fe();
         if (element.degree == 0 ||
             (cell.is_simplex() && element.degree != 1 && element.degree != 2))
           throw std::invalid_argument("DataOut needs a positive FE_Q degree or triangle degree 1 or 2");
-        if (subdivisions != element.degree)
+        if (subdivisions == 0)
+          subdivisions = std::max(element.degree, mapping_degree);
+        if ((mapping_degree == 1 && subdivisions != element.degree) ||
+            subdivisions < element.degree)
           throw std::invalid_argument(
             "DataOut needs n_subdivisions=" + std::to_string(element.degree) +
             " to preserve the field order with one VTU cell per active cell");
