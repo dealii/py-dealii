@@ -79,9 +79,8 @@ namespace py_dealii
       {
         if (level)
           {
-            const auto cells = this->owner->native().active_cell_iterators_on_level(*level);
-            cursor = cells.begin();
-            finish = cells.end();
+            cursor = this->owner->native().begin_active(*level);
+            finish = this->owner->native().end_active(*level);
           }
       }
 

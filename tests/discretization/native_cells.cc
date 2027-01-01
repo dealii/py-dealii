@@ -37,16 +37,16 @@ namespace
       check(actual.get_boundary_ids() == reference.get_boundary_ids(), "hyper_L colors differ");
       for (unsigned int level = 0; level < actual.n_levels(); ++level)
         {
-          const auto expected = reference.active_cell_iterators_on_level(level);
-          auto other = expected.begin();
+          const auto end = reference.end_active(level);
+          auto other = reference.begin_active(level);
           for (const auto &cell : actual.active_cell_iterators_on_level(level))
             {
-              check(other != expected.end(), "hyper_L level contains extra active cells");
+              check(other != end, "hyper_L level contains extra active cells");
               check(cell->id() == other->id() && cell->center() == other->center(),
                     "hyper_L active cells differ from native level order");
               ++other;
             }
-          check(other == expected.end(), "hyper_L level omitted active cells");
+          check(other == end, "hyper_L level omitted active cells");
         }
     };
     compare();
