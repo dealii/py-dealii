@@ -103,7 +103,8 @@ class DataOut:
 
         A curved MappingQ uses the greater of its degree and the field degree
         by default. An explicit subdivision count can change that sampling
-        order, with the field degree as its lower bound.
+        order, with the greater of one and the field degree as its lower
+        bound. A constant DG field is sampled at the output cell's points.
         """
         patches = self._build_patches(n_subdivisions, mapping, invalid)
         self._built = (invalid, patches, n_subdivisions, mapping)

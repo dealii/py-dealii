@@ -2,6 +2,7 @@
 #include "native_types.h"
 
 #include <deal.II/base/quadrature_lib.h>
+#include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/fe_values.h>
@@ -82,9 +83,11 @@ namespace py_dealii
       const auto &element = dofs.get_fe();
       const auto *system = dynamic_cast<const dealii::FESystem<2> *>(&element);
       if (!dynamic_cast<const dealii::FE_Q<2> *>(&element) &&
+          !dynamic_cast<const dealii::FE_DGQ<2> *>(&element) &&
           !(system && system->n_base_elements() == 1 &&
             dynamic_cast<const dealii::FE_Q<2> *>(&system->base_element(0))))
-        throw std::invalid_argument("Derivative approximation requires a scalar or homogeneous FE_Q field");
+        throw std::invalid_argument(
+          "Derivative approximation requires a scalar FE_DGQ or scalar/homogeneous FE_Q field");
       if (component >= element.n_components())
         throw std::invalid_argument("Derivative component is outside the field value shape");
       if (values.size() != dofs.n_dofs())

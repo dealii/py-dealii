@@ -1111,10 +1111,11 @@ standalone `d.write_vtu(path, **fields)` uses strict evaluation and accepts
 The default geometry is `tria.get_default_mapping()`. Pass a compatible
 `mapping=` to `build_patches()`, such as `d.MappingQ(3)` on a curved disk,
 to sample the field and map its coordinates with the same geometry.
-Without a curved mapping the sampling order is the field degree. With
-a higher-order `MappingQ` it defaults to the greater of the field and
-mapping degrees. An explicit `n_subdivisions` can select coarser or finer
-sampling on the curved path, with the field degree as its lower bound.
+Without a curved mapping the sampling order is the field degree, with a
+minimum of one for constant `FE_DGQ(0)` fields. With a higher-order
+`MappingQ` it defaults to the greater of the field and mapping degrees.
+An explicit `n_subdivisions` can select coarser or finer sampling on the
+curved path, with the greater of one and the field degree as its lower bound.
 Sampling of order one produces linear VTK cells. Higher orders produce
 one VTK Lagrange cell per active cell. On a quadrilateral sampled at order
 `p`, each patch contains `(p + 1)**2` equispaced reference samples mapped
@@ -1128,7 +1129,10 @@ vector array under its name. For a planar two-component vector the third
 VTK component is zero. A Function with more than one component and fewer
 than the physical dimension has separate scalar arrays, such as
 `solution_0` and `solution_1`. Each active cell owns its output points,
-including samples that coincide with points on other cells.
+including samples that coincide with points on other cells. Scalar
+`FE_DGQ` fields keep their two traces at a shared face in both output
+formats. Constant DG fields repeat each cell value at its output
+points, and `Function.plot()` renders these cell-local samples.
 
 `write_vtu` accepts strings and `pathlib.Path` objects and returns `None`.
 Create the parent directory before writing. The destination is replaced
@@ -1751,11 +1755,11 @@ python examples/adaptation/kelly_refine.py
 d.DerivativeApproximation.approximate_gradient(solution, *, component=0, mapping=None)
 ```
 
-Pass a constraint-distributed scalar or homogeneous vector FE_Q function
-on a planar quadrilateral mesh. A compatible explicit mapping overrides
-the default linear mapping. The optional zero-based component selects a
-single field component for the reconstruction. The operation is also
-available on `d.Dimensions(2)`.
+Pass a scalar `FE_DGQ` field or a constraint-distributed scalar or
+homogeneous vector `FE_Q` field on a planar quadrilateral mesh. A
+compatible degree-one mapping overrides the default linear mapping.
+The optional zero-based component selects one field component for the
+reconstruction. The operation is also available on `d.Dimensions(2)`.
 
 The result is mesh-bound `CellData` in active-cell index order, with the
 native float precision preserved. Each value is the unscaled Euclidean
@@ -1764,10 +1768,23 @@ Pointwise UFL differentiation and Kelly face jumps measure different
 quantities. Apply any cell-size weighting separately before marking for
 refinement.
 
-Nonconforming neighbors participate in the reconstruction. A cell with
-insufficient independent midpoint directions raises `ValueError`. The
-underlying deal.II namespace also contains a second-derivative approximation
-and a per-cell derivative tensor API for possible extensions.
+Coarse and fine active neighbors both participate. For DG, the
+reconstruction uses the midpoint value from each cell's own polynomial,
+including where the traces across a face differ. A cell with insufficient
+independent midpoint directions raises `ValueError`.
+
+For the two-dimensional [deal.II step-12 adaptation](https://github.com/dealii/dealii/blob/v9.8.0/examples/step-12/step-12.cc#L522-L545),
+scale the reconstructed norm by the squared cell diameter before marking.
+Create a fresh DoF layout and solution field after adapting the mesh.
+
+```python
+grad_norm = d.DerivativeApproximation.approximate_gradient(solution)
+eta = tria.cell_diameters() ** 2 * grad_norm
+d.GridRefinement.refine_and_coarsen_fixed_number(
+    tria, eta, refine_fraction=0.3, coarsen_fraction=0.1
+)
+tria.execute_coarsening_and_refinement()
+```
 
 ## Exact error norms
 

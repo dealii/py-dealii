@@ -15,7 +15,11 @@ class DerivativeApproximation:
 
     @staticmethod
     def approximate_gradient(solution, *, component=0, mapping=None):
-        """Return the unscaled gradient norm of a constraint-distributed field."""
+        """Return an unscaled, cellwise gradient reconstruction.
+
+        Use a constraint-distributed field for continuous elements. Scalar DG
+        fields contribute their own midpoint values on each active cell.
+        """
         _check_dimensions("DerivativeApproximation.approximate_gradient", solution, mapping)
         if not isinstance(solution, Function):
             raise TypeError("DerivativeApproximation expects a dealii Function")
