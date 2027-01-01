@@ -47,7 +47,8 @@ for (components, adaptive, n_dofs), group in groupby(
                 coefficients[i] = 123.
         coefficients = np.asarray(native.apply_constraints(constraints, coefficients.tolist()))
 
-    actual = native._point_values(
+    actual, _ = native._point_values(
         layout, mapping, points, coefficients, tria.generation, layout.layout_generation,
+        None, "",
     )
     np.testing.assert_allclose(actual, reference, rtol=0, atol=1e-12)
