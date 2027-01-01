@@ -26,6 +26,7 @@ _NATIVE_EXPORTS = {
 
 _SHARED_EXPORTS = {
     "ComponentMask": "kelly_estimator",
+    "IndexSet": "index_set",
     "ConvergenceTable": "convergence_table",
     "TableHandler": "convergence_table",
     "DynamicSparsityPattern": "_native",
@@ -78,6 +79,7 @@ _PLANNED_OPERATIONS = {
 _NAMESPACES = {
     "DoFRenumbering": {"Cuthill_McKee"},
     "DoFTools": {
+        "extract_boundary_dofs",
         "make_hanging_node_constraints",
         "make_sparsity_pattern",
         "map_dofs_to_support_points",

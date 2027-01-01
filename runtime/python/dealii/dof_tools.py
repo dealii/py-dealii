@@ -1,12 +1,42 @@
 """Operations on distributed DoF layouts."""
 
+from numbers import Integral
+
+import numpy as np
+
 from .affine_constraints import _add_hanging_nodes
 from .dimensions import _check_dimensions
+from .index_set import IndexSet
 from .model.objects import DoFHandler, _native
 
 
 class DoFTools:
     """Operations on a current DoF layout."""
+
+    @staticmethod
+    def extract_boundary_dofs(dh, *, boundary_ids=None):
+        """Return an owned IndexSet of all components on selected boundaries.
+
+        Omit `boundary_ids` or pass None for the entire boundary. An explicit
+        empty iterable selects no DoFs. Repeated IDs and shared corner DoFs
+        are deduplicated. A valid ID absent from the mesh contributes no DoFs.
+        Use `if ids:` before reading the first index with `ids[0]`.
+        """
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        _check_dimensions("DoFTools.extract_boundary_dofs", dh)
+
+        selected = None
+        if boundary_ids is not None:
+            selected = []
+            for value in boundary_ids:
+                if isinstance(value, bool) or not isinstance(value, Integral):
+                    raise TypeError("boundary_ids must contain integers")
+                if not 0 <= value < np.iinfo(np.uintc).max:
+                    raise ValueError("boundary ID is outside the native boundary ID range")
+                selected.append(int(value))
+
+        return IndexSet._from_layout(_native()._extract_boundary_dofs(dh._handle, selected), dh)
 
     @staticmethod
     def make_hanging_node_constraints(dh, constraints):
