@@ -5,12 +5,7 @@ from importlib import import_module
 import sys
 
 
-class _InheritCommunicator:
-    def __repr__(self):
-        return "inherit"
-
-
-_UNSPECIFIED_COMM = _InheritCommunicator()
+_UNSPECIFIED_COMM = Ellipsis
 _ACTIVE_COMM = ContextVar("dealii_communicator", default=None)
 
 
