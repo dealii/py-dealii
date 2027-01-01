@@ -196,6 +196,7 @@ namespace py_dealii
           }
         cell = std::move(next);
         mapping_revision = next_mapping_revision;
+        geometry_revision = cell->triangulation()->geometry_generation();
       }
 
       std::size_t
@@ -394,6 +395,8 @@ namespace py_dealii
         if (cache_revision_for(*cell) != mapping_revision)
           throw std::invalid_argument("reinit FEValues after refreshing MappingQCache");
         cell->native();
+        if (geometry_revision != cell->triangulation()->geometry_generation())
+          throw std::invalid_argument("reinit FEValues after changing mesh geometry");
         if ((flags & required) != required)
           throw std::runtime_error("the requested FEValues quantity requires its update flag");
       }
@@ -421,6 +424,7 @@ namespace py_dealii
       std::uint64_t layout_generation;
       std::uint64_t reinit_generation = 0;
       std::optional<std::uint64_t> mapping_revision;
+      std::uint64_t geometry_revision = 0;
       const QuadratureRule rule;
       UpdateFlags flags;
       bool vector;

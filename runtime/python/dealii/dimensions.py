@@ -78,6 +78,7 @@ _PLANNED_OPERATIONS = {
 }
 
 _NAMESPACES = {
+    "GridTools": {"move"},
     "FETools": {"interpolate", "interpolation_difference"},
     "DoFRenumbering": {"Cuthill_McKee"},
     "DoFTools": {
@@ -210,6 +211,9 @@ def _lookup_namespace_member(pair, namespace_name, operation):
         native_type = getattr(backend, "Triangulation", None)
         if hasattr(native_type, operation):
             return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "GridTools" and operation == "move":
+        if hasattr(_native_backend(pair), "_displaced_vertices"):
+            return _in_dimensions(namespace.move, pair)
     elif namespace_name == "DoFTools" and hasattr(_native_backend(pair), f"_{operation}"):
         return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "VectorTools":

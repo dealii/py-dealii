@@ -128,6 +128,14 @@ namespace py_dealii
       return manifold_generation;
     }
 
+    std::vector<std::array<double, spacedim>>
+    used_vertex_coordinates() const;
+
+    void
+    commit_vertex_coordinates(const std::vector<std::array<double, spacedim>> &coordinates,
+                              std::uint64_t expected_topology,
+                              std::uint64_t expected_geometry);
+
     void
     read_vtk(std::istream &input);
 

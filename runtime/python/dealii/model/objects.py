@@ -159,6 +159,28 @@ class Triangulation:
         """Return a restartable traversal including inactive parent cells."""
         return _native_operation(self._handle, "cells")()
 
+    @property
+    def geometry_generation(self):
+        """Return the revision of the vertex coordinates and manifold metadata."""
+        from .._mesh_motion import _motion_backend
+
+        return _motion_backend(self)._geometry_generation(self._handle)
+
+    def edit_vertices(self):
+        """Edit a NumPy copy of the used vertices in ascending native vertex index.
+
+        Values commit on successful exit after validating the linear cell
+        Jacobians at the reference vertices and at the two-point tensor Gauss
+        rule for quadrilaterals and hexahedra. Unused vertices are left alone.
+        The working array does not alias the mesh after the edit. Reinitialize
+        FEValues and MappingQCache and rebuild explicit DataOut patches to
+        sample the new geometry. Previously returned arrays and built patches
+        remain snapshots of the old geometry.
+        """
+        from .._mesh_motion import _edit_vertices
+
+        return _edit_vertices(self)
+
     def plot(self, ax=None, *, mapping=None):
         """Draw active edges and return axes, optionally sampling a planar quadrilateral map."""
         from .._plotting import plot_triangulation
