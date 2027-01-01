@@ -15,6 +15,7 @@ from ufl.corealg.traversal import unique_pre_traversal
 from ufl.domain import extract_domains
 
 from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
+from ..particles import ParticleSamples, _particle_property_space
 
 
 class FormLoweringError(ValueError):
@@ -32,6 +33,7 @@ class IntegralGroup:
 
     pointwise: PointwiseForm
     estimated_polynomial_degree: Degree | None
+    particle_samples: ParticleSamples | None = None
 
 
 @dataclass(frozen=True)
@@ -47,7 +49,7 @@ class LoweredForm:
     def _cell_group(self):
         if len(self.groups) == 1 and self.groups[0].pointwise.integral_type == "cell":
             return self.groups[0]
-        raise FormLoweringError("Forms with facet integrals require dispatch through groups")
+        raise FormLoweringError("Forms with non-cell integrals require dispatch through groups")
 
     @property
     def pointwise(self) -> PointwiseForm:
@@ -144,13 +146,14 @@ _COMPARISONS = {
 class _Factorization:
     def __init__(self, arguments, coefficients, constants, geometric_dimension, *,
                  exterior_facet=False, interior_facet=False, cell_integral=False,
-                 cell_hessians=False):
+                 cell_hessians=False, particle_properties=()):
         self.geometric_dimension = geometric_dimension
         self.arguments = arguments
         self.exterior_facet = exterior_facet
         self.interior_facet = interior_facet
         self.cell_integral = cell_integral
         self.cell_hessians = cell_hessians
+        self.particle_numbers = {value: i for i, value in enumerate(particle_properties)}
         self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
         self.constant_numbers = {value: i for i, value in enumerate(constants)}
         self.inputs = {}
@@ -180,6 +183,15 @@ class _Factorization:
                 component, axis = component[:-1], component[-1]
                 axes.append(axis)
             (terminal,) = terminal.ufl_operands
+
+        if isinstance(terminal, classes.Coefficient):
+            space = _particle_property_space(terminal)
+            if space is not None:
+                if axes:
+                    raise FormLoweringError("Spatial derivatives of particle properties are unsupported")
+                return self._input(
+                    "particle_property", self.particle_numbers[space.property], Slot("value", component)
+                )
 
         if len(axes) == 2:
             if (
@@ -336,6 +348,7 @@ class _Factorization:
             integral_type=integral_type,
             subdomain_id=subdomain_id,
             quadrature_degree=quadrature_degree,
+            particle_properties=tuple(self.particle_numbers),
         )
 
     def _field_slots(self, number):
@@ -429,6 +442,8 @@ def _reference_cell(domain):
 
 def _check_fields(fields, *, allow_scalar_dg=False):
     for field in fields:
+        if _particle_property_space(field) is not None:
+            raise FormLoweringError("Particle properties are samples on ParticleMeasure")
         element = field.ufl_function_space().ufl_element()
         supported_space = element.sobolev_space == ufl.H1 or (
             allow_scalar_dg and not field.ufl_shape and element.sobolev_space == ufl.L2
@@ -467,13 +482,21 @@ def _check_integral(integral, domain, arguments):
             raise FormLoweringError("Unsupported interior_facet selector; expected everywhere")
         if any(arg.ufl_shape for arg in arguments):
             raise FormLoweringError("interior_facet requires scalar form arguments")
+    elif kind == "custom" and isinstance(integral.subdomain_data(), ParticleSamples):
+        if len(arguments) > 1:
+            raise FormLoweringError("ParticleMeasure supports only scalar functionals and rank-one loads")
+        if selector != "everywhere" or integral.metadata():
+            raise FormLoweringError("ParticleMeasure takes no subdomain selectors or quadrature metadata")
+        if integral.subdomain_data().domain != domain:
+            raise FormLoweringError("ParticleMeasure references a foreign UFL mesh domain")
+        kind = "particle"
     else:
         raise FormLoweringError(
             f"Unsupported integral type {kind}; expected cell (dx), exterior facet (ds)"
             " or interior facet (dS)"
         )
 
-    if integral.subdomain_data() is not None:
+    if kind != "particle" and integral.subdomain_data() is not None:
         raise FormLoweringError(f"Marker data on {kind} integrals are not supported")
     integrand = integral.integrand()
     if integral.extra_domain_integral_type_map() or any(
@@ -486,7 +509,13 @@ def _check_integral(integral, domain, arguments):
             raise FormLoweringError("Restrictions, jumps and averages are not supported")
         if kind == "interior_facet" and isinstance(node, classes.Coefficient) and node.ufl_shape:
             raise FormLoweringError("interior_facet requires scalar coefficient fields")
-        if kind == "cell" and isinstance(node, classes.FacetNormal):
+        if isinstance(node, classes.Coefficient):
+            property_space = _particle_property_space(node)
+            if property_space is not None and (
+                kind != "particle" or property_space.source is not integral.subdomain_data()
+            ):
+                raise FormLoweringError("A particle property requires ParticleMeasure on its own source")
+        if kind in {"cell", "particle"} and isinstance(node, classes.FacetNormal):
             raise FormLoweringError("FacetNormal values are supported only on exterior facets")
 
     metadata = integral.metadata()
@@ -498,7 +527,8 @@ def _check_integral(integral, domain, arguments):
     return kind, selector, degree
 
 
-def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients, constants):
+def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients, constants,
+                 *, particle_samples=None, particle_properties=()):
     kind, selector, degree = key
     cell_hessians = (
         kind == "cell" and not arguments and reference_cell == "quadrilateral"
@@ -510,6 +540,7 @@ def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients
         interior_facet=kind == "interior_facet",
         cell_integral=kind == "cell",
         cell_hessians=cell_hessians,
+        particle_properties=particle_properties,
     )
     polynomial = {}
     estimated_degrees = []
@@ -519,7 +550,7 @@ def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients
         if estimate is not None:
             estimated_degrees.append(estimate)
     estimated = None
-    if (not factorization.has_conditional and estimated_degrees
+    if (kind != "particle" and not factorization.has_conditional and estimated_degrees
             and len(estimated_degrees) == len(integrals)):
         if all(isinstance(d, int) for d in estimated_degrees):
             estimated = max(estimated_degrees)
@@ -534,14 +565,16 @@ def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients
             integral_type=kind, subdomain_id=selector, quadrature_degree=degree,
         ),
         estimated,
+        particle_samples,
     )
 
 
 def lower_form(form):
     """Lower one pointwise kernel per integration kind, selector and quadrature degree.
 
-    Input numbers refer to the original form operands across all groups. Each
-    group has its own test/trial slots, with values before physical gradients
+    Field inputs index the form coefficients or constants across groups. Particle
+    inputs index the pointwise particle property descriptors. Each group has its
+    own test/trial slots, with values before physical gradients
     in component-major order. Interior facets repeat that layout for the plus
     and minus sides. The kernels do not apply quadrature weights.
     """
@@ -559,7 +592,26 @@ def lower_form(form):
     cell_keys = [key for key in keys if key[0] == "cell"]
     if len(cell_keys) > 1:
         raise FormLoweringError("Cell integrals must use consistent quadrature metadata")
-    coefficients, constants = tuple(form.coefficients()), tuple(form.constants())
+    # UFL integral normalization drops subdomain_data. Capture the typed
+    # particle source only after validating the original integrals.
+    particle_sources = {
+        integral.subdomain_data() for integral in form.integrals()
+        if integral.integral_type() == "custom"
+    }
+    if len(particle_sources) > 1:
+        raise FormLoweringError("A form can reference only one ParticleMeasure source")
+    particle_samples = next(iter(particle_sources), None)
+    if particle_samples is not None:
+        properties = {
+            space.property
+            for coefficient in form.coefficients()
+            if (space := _particle_property_space(coefficient)) is not None
+        }
+        particle_properties = tuple(sorted(properties, key=lambda prop: prop.name))
+    else:
+        particle_properties = ()
+    coefficients = tuple(c for c in form.coefficients() if _particle_property_space(c) is None)
+    constants = tuple(form.constants())
     _check_fields(arguments + coefficients, allow_scalar_dg=True)
     try:
         data = compute_form_data(
@@ -586,15 +638,20 @@ def lower_form(form):
         # UFL can combine distinct selectors with identical integrands into
         # one tuple. Each must still have its own runtime dispatch entry.
         for selector in integral.subdomain_id():
+            kind = integral.integral_type()
             key = (
-                integral.integral_type(),
+                "particle" if kind == "custom" else kind,
                 "everywhere" if selector == "otherwise" else int(selector),
                 integral.metadata().get("quadrature_degree"),
             )
             groups.setdefault(key, []).append(integral)
     return LoweredForm(
         tuple(
-            _lower_group(key, terms, domain, reference_cell, arguments, coefficients, constants)
+            _lower_group(
+                key, terms, domain, reference_cell, arguments, coefficients, constants,
+                particle_samples=particle_samples if key[0] == "particle" else None,
+                particle_properties=particle_properties if key[0] == "particle" else (),
+            )
             for key, terms in groups.items()
         ),
         domain, coefficients, constants, len(arguments),

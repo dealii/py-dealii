@@ -176,7 +176,12 @@ def compile_kernel(
             test_slots=[_slot_layout(slot) for slot in form.test_slots],
             trial_slots=[_slot_layout(slot) for slot in form.trial_slots],
         )
-        if form.integral_type != "cell":
+        if form.integral_type == "particle":
+            layout.update(
+                version=8, integral="particle", sample_layout="cell-grouped-particle",
+                particle_properties=[asdict(prop) for prop in form.particle_properties],
+            )
+        elif form.integral_type != "cell":
             layout.update(
                 version=6 if form.integral_type == "interior_facet" else 5,
                 integral=form.integral_type, subdomain_id=form.subdomain_id,

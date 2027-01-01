@@ -19,7 +19,7 @@ the integration kind, selector, explicit quadrature degree, rank,
 reference cell, topological and geometric dimensions, ordered inputs,
 test/trial slots and output expressions. A pure `dx` form also exposes
 `pointwise`, `quadrature_degree` and `estimated_polynomial_degree`
-directly on the lowered form. For forms with facets, use `groups`.
+directly on the lowered form. Use `groups` to dispatch facet or particle integrals.
 
 A `dealii_ufl.forms.FormLoweringError` signals an unsupported expression,
 domain or integral. The compiler supports real single-domain H¹ and scalar
@@ -29,6 +29,56 @@ triangles, intervals embedded in two or three dimensions, and triangular
 and quadrilateral surfaces in three dimensions. The caller supplies coordinates and field
 gradients expressed in physical axes, including for embedded cells. Geometry terminals such as `CellNormal` remain
 outside the supported subset.
+
+### Particle point sums
+
+The standalone compiler accepts a synthetic `ParticleSamples` source with
+named scalar, vector and tensor properties on a UFL mesh. A concrete particle
+handler can construct that source from its schema and retain it across calls.
+
+```python
+import basix.ufl
+import ufl
+from dealii_ufl.forms import ParticleMeasure, ParticleSamples, lower_form
+
+mesh = ufl.Mesh(basix.ufl.element("Lagrange", "quadrilateral", 1, shape=(2,)))
+space = ufl.FunctionSpace(mesh, basix.ufl.element("Lagrange", "quadrilateral", 1))
+particles = ParticleSamples(mesh, {"charge": (), "force": (2,), "stress": (3, 2)})
+dp = ParticleMeasure(particles)
+q = particles.coefficient("charge")
+lowered = lower_form(q * ufl.TestFunction(space) * dp)
+(group,) = lowered.groups
+assert group.particle_samples is particles
+assert group.pointwise.integral_type == "particle"
+```
+
+A particle group describes a scalar functional or a rank-one scalar or vector
+load. For example, use `ufl.inner(particles.coefficient("force"), v_vector) * dp`
+with a compatible vector test space. An integrand can combine named properties
+with finite element coefficients sampled on the same cell, constants and
+physical coordinates. Tensor components use their UFL multi-index.
+Particle properties require their own source's measure. A form can use one
+particle source alongside ordinary integration groups. Spatial derivatives
+of particle properties and quadrature metadata on `dp` are unsupported.
+
+For each active particle, pack one sample-major row in the pointwise input
+order. A `particle_property` input's number indexes
+`pointwise.particle_properties`, a tuple of name and shape descriptors.
+Its slot selects the scalar component. The positions of regular coefficients
+still index `lowered.coefficients`. Contract the kernel output with the
+test basis at that particle when there are test slots, then sum each
+contribution once. An empty cell batch contributes zero. The caller owns
+cell grouping and particle traversal. There is no cell volume, face area or
+physical `JxW` factor. Add any particle weight to the integrand explicitly.
+
+In pinned UFL 2026.3.0, the measure uses the built-in `custom` integration
+kind and typed subdomain data. The compiler retains source identity from the
+original measure because UFL's integral preprocessing discards its
+subdomain data. Property names and shapes live on the symbolic spaces, so
+replacing a coefficient with one on the same space preserves the descriptor.
+The generated manifest records structural property descriptors. Numerical
+values, point coordinates, particle counts, IDs and source identities are
+supplied or bound by the caller independently of the compiled artifact.
 
 ### Exterior facet dispatch
 
