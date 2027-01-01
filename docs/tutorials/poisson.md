@@ -144,13 +144,13 @@ script when running outside the repository. The default run adds a
 Use `--json` to record the full-precision values and package versions.
 Specify `--compiler` to use a C++ compiler wrapper and `--cache-dir` to
 retain the generated kernels. The example uses UMFPACK. The runtime
-also supports selecting `backend="gmres"` in the solve API. For a
-symmetric positive definite Poisson system, use `backend="cg"`. These
+also supports selecting `solver="gmres"` in the solve API. For a
+symmetric positive definite Poisson system, use `solver="cg"`. These
 options match step-6. To use the step-3 or step-4 identity preconditioner,
 set `preconditioner="identity"` and omit `omega`.
 
 ```python
-options = dict(backend="cg", preconditioner="ssor", omega=1.2,
+options = dict(solver="cg", preconditioner="ssor", omega=1.2,
                rtol=1e-6, atol=0.0, max_iterations=1000)
 system = d.assemble_system(a, L, [bc])
 report = d.solve(system, uh, **options)

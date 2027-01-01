@@ -16,7 +16,7 @@ import ufl
 import dealii as d
 
 
-CG_OPTIONS = dict(backend="cg", preconditioner="ssor", omega=1.2,
+CG_OPTIONS = dict(solver="cg", preconditioner="ssor", omega=1.2,
                   rtol=1e-6, atol=0., max_iterations=1000)
 
 

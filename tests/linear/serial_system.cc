@@ -319,7 +319,7 @@ namespace
                 unavailable_backend_rejected =
                   error.report.termination == LinearTermination::backend_unavailable &&
                   !error.report.residual_norm &&
-                  message.find("backend=\"gmres\"") != std::string::npos &&
+                  message.find("solver=\"gmres\"") != std::string::npos &&
                   message.find("DEAL_II_WITH_UMFPACK=ON") != std::string::npos;
               }
             require(unavailable_backend_rejected && solution == accepted,

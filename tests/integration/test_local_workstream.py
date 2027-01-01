@@ -94,7 +94,7 @@ def run_workstream_cases(cache_dir):
     compare_systems(first, d.assemble_system(a, L, bcs=[d.DirichletBC(space, exact, 0)], **opts))
     first_rhs = first.rhs.copy()
     result = d.Function(space)
-    report = d.solve(first, result, backend="cg", rtol=1e-14, atol=1e-14)
+    report = d.solve(first, result, solver="cg", rtol=1e-14, atol=1e-14)
     assert report.converged
     close(result.snapshot()[1], expected)
 
@@ -106,7 +106,7 @@ def run_workstream_cases(cache_dir):
     assert not boundary_calls
     assert np.linalg.norm(updated.rhs - first_rhs) > 1e-3
     compare_systems(updated, d.assemble_system(a, L, bcs=[d.DirichletBC(space, exact, 0)], **opts))
-    assert d.solve(updated, result, backend="cg", rtol=1e-14, atol=1e-14).converged
+    assert d.solve(updated, result, solver="cg", rtol=1e-14, atol=1e-14).converged
     close(result.snapshot()[1], expected)
 
     # A worker-domain exception must unwind after joining. Both the target and

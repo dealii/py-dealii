@@ -121,7 +121,7 @@ def test_interval_poisson(interval, degree, tmp_path):
                                    atol=TOL, rtol=0)
         np.testing.assert_allclose(system.rhs[order][1:-1], expected_load[1:-1], atol=TOL, rtol=0)
         u = interval.Function(space)
-        report = interval.solve(system, u, backend="gmres")
+        report = interval.solve(system, u, solver="gmres")
         assert report.converged
         np.testing.assert_allclose(u.snapshot()[1], points * (1 - points), atol=TOL, rtol=0)
 
@@ -139,7 +139,7 @@ def test_interval_poisson(interval, degree, tmp_path):
         updated = interval.update_constraints(constraints, prescribed, np.ones(space.n_dofs),
                                               step=0.5)
         np.testing.assert_allclose(updated[order][[0, -1]], [1., 3.], atol=TOL, rtol=0)
-        report = interval.solve(a == load, u, bcs, backend="gmres", **options)
+        report = interval.solve(a == load, u, bcs, solver="gmres", **options)
         assert report.converged
         np.testing.assert_allclose(u.snapshot()[1], 1 + 2 * points + points * (1 - points),
                                    atol=TOL, rtol=0)
@@ -157,7 +157,7 @@ def test_q1_refinement_alternates_with_default_square_solve(interval, tmp_path):
         a = ufl.inner(ufl.grad(trial), ufl.grad(test)) * ufl.dx
         u = d.Function(space)
         bc = d.DirichletBC(space, 0., "on_boundary")
-        assert d.solve(a == test * ufl.dx, u, [bc], backend="gmres",
+        assert d.solve(a == test * ufl.dx, u, [bc], solver="gmres",
                        cache_dir=tmp_path).converged
         np.testing.assert_allclose(np.sort(u.snapshot()[1]), [0.] * 8 + [3 / 32],
                                    atol=TOL, rtol=0)
@@ -172,7 +172,7 @@ def test_q1_refinement_alternates_with_default_square_solve(interval, tmp_path):
         a, load = _poisson_forms(space)
         u = interval.Function(space)
         bc = interval.DirichletBC(space, 0., "on_boundary")
-        assert interval.solve(a == load, u, [bc], backend="gmres", cache_dir=tmp_path).converged
+        assert interval.solve(a == load, u, [bc], solver="gmres", cache_dir=tmp_path).converged
         x = ufl.SpatialCoordinate(tria)[0]
         error = u - x * (1 - x)
         dx = ufl.dx(domain=tria)
@@ -207,7 +207,7 @@ def test_singleton_vector_and_dimension_diagnostics(interval, tmp_path):
         interval.DirichletBC(vector, 1., "on_boundary")
     bc = interval.DirichletBC(vector, [1.], "on_boundary")
     load = test[0] * ufl.dx
-    assert interval.solve(a == load, u, [bc], backend="gmres", cache_dir=tmp_path).converged
+    assert interval.solve(a == load, u, [bc], solver="gmres", cache_dir=tmp_path).converged
     np.testing.assert_allclose(u.snapshot()[1], 1., atol=TOL, rtol=0)
 
     with pytest.raises(NotImplementedError, match=r"FEFaceValues.*\(1, 1\)"):
@@ -337,7 +337,7 @@ def test_embedded_interval_reaction_diffusion_and_reversal(curve, degree, tmp_pa
                 free_solution = np.linalg.solve(matrix[1:-1, 1:-1], free_rhs)
                 reference = np.r_[endpoints[0], free_solution, endpoints[1]]
                 solution = api.Function(space)
-                assert api.solve(system, solution, backend="gmres").converged
+                assert api.solve(system, solution, solver="gmres").converged
                 np.testing.assert_allclose(solution.snapshot()[1][order], reference, atol=TOL, rtol=0)
 
 

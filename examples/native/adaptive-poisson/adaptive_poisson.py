@@ -52,7 +52,7 @@ for cycle in range(cycles):
     k = ufl.conditional(ufl.lt(ufl.dot(x, x), 0.25), 20.0, 1.0)
     a = k * ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
     report = d.solve(a == v * ufl.dx, u, bcs=[d.DirichletBC(V, 0.0, 0)], quadrature=d.QGauss(3),
-                     backend="cg", preconditioner="ssor", omega=1.2, rtol=1e-6,
+                     solver="cg", preconditioner="ssor", omega=1.2, rtol=1e-6,
                      atol=0.0, max_iterations=1000, **start)
     if transferred is not None:
         warm_iterations = report.iterations

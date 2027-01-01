@@ -22,7 +22,7 @@ f = 2 * (x * (1 - x) + y * (1 - y))
 u = d.Function(V)
 _ = d.solve(
     a == f * v * ufl.dx, u, bcs=[d.DirichletBC(V, 0.0, 0)],
-    quadrature=d.QGauss(3), backend="cg", rtol=1e-12,
+    quadrature=d.QGauss(3), solver="cg", rtol=1e-12,
 )
 
 # %% [markdown] id="plot-note"

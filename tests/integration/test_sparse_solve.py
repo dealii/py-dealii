@@ -33,12 +33,12 @@ def spd_problem():
     return matrix, entries, space
 
 
-@pytest.mark.parametrize("backend,controls", [
+@pytest.mark.parametrize("solver,controls", [
     ("cg", {"preconditioner": "identity", "rtol": 1e-12}),
     ("cg", {"preconditioner": "ssor", "rtol": 1e-12}),
     ("gmres", {}),
 ])
-def test_solve_sparse_matrix_matches_dense_reference(backend, controls):
+def test_solve_sparse_matrix_matches_dense_reference(solver, controls):
     matrix, entries, space = spd_problem()
     # Raw solve can read a strided, immutable NumPy view.
     rhs = np.arange(8, dtype=np.int16)[1::2]
@@ -48,10 +48,10 @@ def test_solve_sparse_matrix_matches_dense_reference(backend, controls):
     u = d.Function(space)
     u.assign(exact)
     revision, _ = u.snapshot()
-    report = d.Dimensions(2).solve(matrix, u, rhs, backend=backend, **controls)
+    report = d.Dimensions(2).solve(matrix, u, rhs, solver=solver, **controls)
     after_revision, after = u.snapshot()
     assert report.converged and report.iterations > 0
-    if backend == "cg":
+    if solver == "cg":
         assert report.iterations <= space.n_dofs
     assert after_revision == revision + 1
     np.testing.assert_allclose(after, exact, rtol=0, atol=1e-12)
@@ -60,7 +60,7 @@ def test_solve_sparse_matrix_matches_dense_reference(backend, controls):
     )
     assert report.free_residual_norm == report.algebraic_residual_norm
     assert report.algebraic_residual_norm <= report.residual_tolerance
-    if backend == "cg":
+    if solver == "cg":
         assert report.initial_algebraic_residual_norm == pytest.approx(np.linalg.norm(rhs))
     np.testing.assert_array_equal(matrix_entries(matrix), entries)
     np.testing.assert_array_equal(rhs, old_rhs)
@@ -71,7 +71,7 @@ def test_zero_rhs_uses_a_zero_start():
     u = d.Function(space)
     u.assign(np.ones(space.n_dofs))
     rhs = np.zeros(space.n_dofs)
-    report = d.solve(matrix, u, rhs, backend="cg", preconditioner="identity")
+    report = d.solve(matrix, u, rhs, solver="cg", preconditioner="identity")
     assert report.converged and report.iterations == 0
     assert report.algebraic_residual_norm == report.free_residual_norm == 0.
     np.testing.assert_array_equal(u.snapshot()[1], rhs)
@@ -97,7 +97,7 @@ def test_matrix_tools_boundary_values_survive_failure_and_solution():
     revision, prescribed_state = u.snapshot()
 
     with pytest.raises(d.LinearSolveError) as failed:
-        d.solve(matrix, u, rhs, backend="cg", preconditioner="identity",
+        d.solve(matrix, u, rhs, solver="cg", preconditioner="identity",
                 rtol=0., atol=0., max_iterations=1)
     report = failed.value.report
     assert not report.converged
@@ -111,7 +111,7 @@ def test_matrix_tools_boundary_values_survive_failure_and_solution():
     np.testing.assert_array_equal(matrix_entries(matrix), eliminated)
     np.testing.assert_array_equal(rhs, before_rhs)
 
-    report = d.solve(matrix, u, rhs, backend="cg", preconditioner="identity", rtol=1e-13)
+    report = d.solve(matrix, u, rhs, solver="cg", preconditioner="identity", rtol=1e-13)
     assert report.converged
     assert u.snapshot()[0] == revision + 1
     solution = u.snapshot()[1]
@@ -130,7 +130,7 @@ def test_bad_arguments_and_active_edit_do_not_write(tmp_path):
     u.assign(np.linspace(-4, 1, n))
     revision, before = u.snapshot()
     rhs = np.ones(n)
-    options = dict(backend="cg", preconditioner="identity")
+    options = dict(solver="cg", preconditioner="identity")
     for invalid, error, message in (
         (list(rhs), TypeError, "real NumPy"),
         (rhs.astype(complex), TypeError, "real NumPy"),
@@ -167,12 +167,12 @@ def test_raw_solve_rejects_foreign_and_stale_layouts():
     rhs = np.ones(space.n_dofs)
     foreign = d.Function(new_space())
     with pytest.raises(ValueError, match="same DoF handler"):
-        d.solve(matrix, foreign, rhs, backend="cg")
+        d.solve(matrix, foreign, rhs, solver="cg")
     assert foreign.snapshot()[0] == 0
 
     dh = space.dof_handler
     d.DoFRenumbering.Cuthill_McKee(dh)
     current = d.Function(d.FunctionSpace(space.triangulation, dh.finite_element, dh))
     with pytest.raises(ValueError, match="matrix.*stale"):
-        d.solve(matrix, current, rhs, backend="cg")
+        d.solve(matrix, current, rhs, solver="cg")
     assert current.snapshot()[0] == 0

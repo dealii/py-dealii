@@ -61,7 +61,7 @@ for cycle in range(8):
     bc = s.DirichletBC(V, (0.0, 0.0), "on_boundary")
     solution = s.Function(V)
     report = s.solve(a == L, solution, bcs=[bc], quadrature=s.QGauss(2),
-                     backend="cg", preconditioner="ssor", omega=1.2,
+                     solver="cg", preconditioner="ssor", omega=1.2,
                      rtol=1e-6, atol=0.0, max_iterations=1000)
     print(f"{cycle:5d} {mesh.n_active_cells():8d} {V.n_dofs:8d} {report.iterations:8d}")
     if cycle < 7:

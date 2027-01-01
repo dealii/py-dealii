@@ -101,7 +101,7 @@ ownership and scratch reuse are the responsibility of those callbacks.
 | --- | --- |
 | `residual` | `residual(x) -> vector` assembles the global residual, with the same full size as `x`. |
 | `tangent` | `tangent(x) -> matrix` assembles the tangent at an accepted state. |
-| `linear_solve` | `linear_solve(matrix, rhs) -> full_size_increment` solves the Newton equation with `rhs = -residual`. The default is dense `numpy.linalg.solve`, suitable for small equations. A native adapter must explicitly supply UMFPACK or another selected backend; this component does not select native solvers. |
+| `linear_solve` | `linear_solve(matrix, rhs) -> full_size_increment` solves the Newton equation with `rhs = -residual`. The default is dense `numpy.linalg.solve`, suitable for small equations. A native adapter must explicitly supply UMFPACK or another selected solver; this component does not select native solvers. |
 | `constrain_state` | `constrain_state(x) -> full_size_state` restores prescribed values and affine relations, initially and on every trial before admissibility. Default: identity. |
 | `constrain_increment` | `constrain_increment(x, delta) -> full_size_increment` enforces homogeneous increment constraints after the linear solve and before scaling. Default: identity. |
 | `residual_norm` | `residual_norm(r) -> nonnegative_float` measures the free residual, excluding constrained reactions. Default: Euclidean norm of the entire vector. |

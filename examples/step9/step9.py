@@ -60,7 +60,7 @@ for cycle in range(3):
     V = d.FunctionSpace(tria, "Q", 5)
     a, L = advection_forms(V)
     solution = d.Function(V)
-    d.solve(a == L, solution, quadrature=rule, backend="gmres", preconditioner="jacobi",
+    d.solve(a == L, solution, quadrature=rule, solver="gmres", preconditioner="jacobi",
             omega=1.0, rtol=1e-10, atol=0.0, max_iterations=max(1000, V.n_dofs // 10))
     if cycle < 2:
         grad_norm = d.DerivativeApproximation.approximate_gradient(solution)

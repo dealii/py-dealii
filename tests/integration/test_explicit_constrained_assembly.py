@@ -170,9 +170,9 @@ def test_assembled_system_solves_with_lifting_once(tmp_path):
     np.testing.assert_allclose(expected_rhs, ref.rhs, rtol=0, atol=2e-13)
 
     target, expected = d.Function(space), d.Function(space)
-    report = d.solve(d.AssembledSystem(matrix, rhs, constraints), target, backend="gmres")
+    report = d.solve(d.AssembledSystem(matrix, rhs, constraints), target, solver="gmres")
     assert report.converged
-    assert d.solve(ref, expected, backend="gmres").converged
+    assert d.solve(ref, expected, solver="gmres").converged
     np.testing.assert_allclose(target.snapshot()[1], expected.snapshot()[1], rtol=0, atol=2e-12)
     values = d.VectorTools.interpolate_boundary_values(dh, 2, boundary)
     with pytest.raises(ValueError, match="assembled through the constrained path"):

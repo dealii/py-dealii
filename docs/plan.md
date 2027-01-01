@@ -22,7 +22,7 @@ These decisions define the target behavior. The [verification plan](verification
 | D2 — Build and distribution | Ship a pure Python compiler and a separately installable runtime. Use nanobind for the runtime extension. | P00, P03, P04, P11 |
 | D3 — Kernel generation | Emit a reusable header templated on the numeric type. Provide scalar and batched evaluation from the outset. Generate the full pointwise tangent or its directional action on request. | P02, P03, P06, P10 |
 | D4 — Integration and constraints | Choose quadrature automatically for polynomial integrands on affine cells. Document the fallback and always allow an explicit rule. Use numeric boundary IDs and `"on_boundary"`. Retain the full system size with accessible constraints. | P04, P07, P08 |
-| D5 — Solution | Default to serial UMFPACK, allow an explicitly requested `"gmres"` backend without automatic fallback, and use Newton with residual backtracking for intrinsic 2D hyperelasticity. Update the supplied field and return a `SolveReport`. Raise an exception carrying the report on failure by default. | P08, P09, P11 |
+| D5 — Solution | Default to serial UMFPACK, allow an explicitly requested `"gmres"` solver without automatic fallback, and use Newton with residual backtracking for intrinsic 2D hyperelasticity. Update the supplied field and return a `SolveReport`. Raise an exception carrying the report on failure by default. | P08, P09, P11 |
 
 ### D2 binding library decision
 

@@ -84,7 +84,7 @@ a = ufl.inner(ufl.grad(p), ufl.grad(v)) * dx
 load = s.Constant(mesh, 0.0) * v * dx
 solution = s.Function(space)
 bcs = [s.DirichletBC(space, 1.0, left), s.DirichletBC(space, 2.0, right)]
-report = s.solve(a == load, solution, bcs=bcs, backend="cg", rtol=1e-13, atol=1e-14)
+report = s.solve(a == load, solution, bcs=bcs, solver="cg", rtol=1e-13, atol=1e-14)
 
 # %% [markdown] id="result-notes"
 # ## View the solution on the imported triangles

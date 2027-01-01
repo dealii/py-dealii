@@ -69,7 +69,7 @@ def solve_level(tria, cycle, k, omega):
                 rtol=2e-13, atol=1e-13,
             )
 
-    opts = dict(backend="cg", rtol=1e-6, atol=0.0, max_iterations=1000)
+    opts = dict(solver="cg", rtol=1e-6, atol=0.0, max_iterations=1000)
     u, u_plain, u_ufl = (s.Function(V) for _ in range(3))
     ssor = s.solve(system, u, preconditioner="ssor", omega=omega, **opts)
     identity = s.solve(system, u_plain, preconditioner="identity", **opts)

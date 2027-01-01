@@ -31,7 +31,7 @@ def test_gmres_keywords_and_explicit_objects_share_absolute_target(nonsymmetric,
     target = 1e-12 * float(np.linalg.norm(rhs))
     solver = d.SolverGMRES(d.SolverControl(20, target))
     preconditioner = None
-    options = dict(backend="gmres", rtol=1e-12, atol=0., max_iterations=20)
+    options = dict(solver="gmres", rtol=1e-12, atol=0., max_iterations=20)
     if omega is not None:
         preconditioner = d.PreconditionJacobi()
         preconditioner.initialize(matrix, omega=omega)
@@ -72,7 +72,7 @@ def test_gmres_equation_and_assembled_system_reconstruct_constraints(tmp_path):
     system = d.assemble_system(a, L, bcs, cache_dir=tmp_path)
     solution = d.Function(space)
     points = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
-    options = dict(backend="gmres", preconditioner="jacobi", omega=1.0,
+    options = dict(solver="gmres", preconditioner="jacobi", omega=1.0,
                    rtol=1e-12, atol=1e-14, max_iterations=100)
 
     for equation in (False, True):
@@ -109,7 +109,7 @@ def test_gmres_exhaustion_and_invalid_preconditioner_leave_field_unchanged(nonsy
     with pytest.raises(ValueError, match="omega"):
         jacobi.initialize(matrix, omega=float("inf"))
     with pytest.raises(ValueError, match="omega"):
-        d.solve(matrix, solution, rhs, backend="gmres", omega=1.0)
+        d.solve(matrix, solution, rhs, solver="gmres", omega=1.0)
     jacobi.initialize(matrix)
     with pytest.raises(d.LinearSolveError) as failed:
         solver.solve(matrix, solution, rhs, jacobi)
@@ -117,7 +117,7 @@ def test_gmres_exhaustion_and_invalid_preconditioner_leave_field_unchanged(nonsy
     assert failed.value.report.iterations == 1
     assert failed.value.report.algebraic_residual_norm > 1e-15
     with pytest.raises(d.LinearSolveError, match="convergence") as high_failed:
-        d.solve(matrix, solution, rhs, backend="gmres", preconditioner="jacobi", rtol=0,
+        d.solve(matrix, solution, rhs, solver="gmres", preconditioner="jacobi", rtol=0,
                 atol=1e-15, max_iterations=1)
     assert high_failed.value.report.termination_reason == failed.value.report.termination_reason
     assert solution.snapshot()[0] == revision

@@ -14,7 +14,7 @@ import ufl
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "examples/step3/step3.py"
-CG = {"backend": "cg", "preconditioner": "identity", "rtol": 1e-6,
+CG = {"solver": "cg", "preconditioner": "identity", "rtol": 1e-6,
       "atol": 0.0, "max_iterations": 1000}
 
 

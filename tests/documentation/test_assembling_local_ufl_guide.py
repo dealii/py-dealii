@@ -36,8 +36,8 @@ def test_local_ufl_guide_matches_global_assembly_and_applies_lifting_once(tmp_pa
     zero_boundary = [d.DirichletBC(space, 0.0, "on_boundary")]
     homogeneous = d.assemble_system(guide["a"], guide["L"], zero_boundary, **options)
     actual, zero_solution = d.Function(space), d.Function(space)
-    assert d.solve(system, actual, backend="cg", rtol=1e-12).converged
-    assert d.solve(homogeneous, zero_solution, backend="cg", rtol=1e-12).converged
+    assert d.solve(system, actual, solver="cg", rtol=1e-12).converged
+    assert d.solve(homogeneous, zero_solution, solver="cg", rtol=1e-12).converged
 
     # The affine trace extends to a discrete harmonic Q1 function. Its
     # interior values must be added once to the homogeneous solution.

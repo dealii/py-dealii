@@ -195,7 +195,7 @@ def test_snapshot_two_models_and_solve_after_teardown(gmsh, tmp_path, monkeypatc
         bcs = [d.DirichletBC(space, exact, tag) for tag in tria.boundary_ids()]
         constraints = s.prepare_constraints(space, bcs)
         assert any(not constraints.is_constrained(i) for i in range(space.n_dofs))
-        assert s.solve(a == load, solution, bcs, backend="gmres", cache_dir=tmp_path).converged
+        assert s.solve(a == load, solution, bcs, solver="gmres", cache_dir=tmp_path).converged
         dof_x, dof_y = s.DoFTools.map_dofs_to_support_points(space.dof_handler).T
         np.testing.assert_allclose(solution.snapshot()[1], 1 + dof_x - 2*dof_y, atol=1e-10, rtol=0)
 

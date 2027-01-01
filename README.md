@@ -260,6 +260,10 @@ To supply the layout explicitly, create `fe = d.FE_Q(2)`, `dh = d.DoFHandler(tri
 call `dh.distribute_dofs(fe)` and construct `d.FunctionSpace(tria, fe, dh)`.
 Updating a field with `u.assign(u_new)` preserves existing forms.
 
+For solver selection, replace `backend=` with `solver=` or `linear_solver=`.
+For a nonlinear residual, the selector still chooses the inner linear solver.
+The outer method defaults to Newton and can be selected with `nonlinear_solver="newton"`.
+
 See the [Poisson tutorial](docs/tutorials/poisson.md) for wheel installation, migration to Triangulation and an independent convergence check. The [compiler tutorial](docs/tutorials/compiler.md) runs the UFL compiler on its own and builds a C++ consumer for the generated header.
 
 ## Hyperelasticity and operator actions

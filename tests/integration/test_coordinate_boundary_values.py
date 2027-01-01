@@ -52,7 +52,7 @@ def test_coordinate_trace_and_lifting(tmp_path, monkeypatch, degree):
 
     u = s.Function(V)
     bc = s.DirichletBC(V, g, "on_boundary")
-    assert s.solve(a == L, u, [bc], backend="gmres", **options).converged
+    assert s.solve(a == L, u, [bc], solver="gmres", **options).converged
     nodes = np.linspace(0, 1, 2 * degree + 1)
     exact = (nodes[:, None]**2 + nodes**2).ravel()
     np.testing.assert_allclose(np.sort(u.snapshot()[1]), np.sort(exact), atol=1e-11, rtol=0)
@@ -112,7 +112,7 @@ def test_shared_trace_by_global_dof(tmp_path, family, degree):
     np.testing.assert_allclose(system.rhs[free], lifted_rhs[free], atol=1e-12, rtol=0)
 
     u = s.Function(V)
-    assert s.solve(a == L, u, [bc], backend="gmres", **options).converged
+    assert s.solve(a == L, u, [bc], solver="gmres", **options).converged
     reconstructed = u.snapshot()[1]
     np.testing.assert_allclose(reconstructed[fixed], expected[fixed], atol=1e-14, rtol=0)
     residual = raw_matrix.vmult(reconstructed) - raw_rhs

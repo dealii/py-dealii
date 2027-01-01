@@ -35,7 +35,7 @@ L = v * ufl.dx
 bc = s.DirichletBC(V, 0.0, 0)
 system = s.assemble_system(a, L, [bc], quadrature=s.QGauss(2))
 solution = s.Function(V)
-s.solve(system, solution, backend="cg", preconditioner="ssor", omega=1.2, rtol=1e-6)
+s.solve(system, solution, solver="cg", preconditioner="ssor", omega=1.2, rtol=1e-6)
 
 fig, ax = plt.subplots()
 ax.imshow(solution.plot(title="Diffusion on the imported disk"))

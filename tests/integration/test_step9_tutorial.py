@@ -22,7 +22,7 @@ def chapter(tmp_path_factory):
     def observe_solve(equation, field, **options):
         space = field.function_space
         sizes.append((space.triangulation.n_active_cells(), space.n_dofs))
-        assert options["backend"] == "gmres" and options["preconditioner"] == "jacobi"
+        assert options["solver"] == "gmres" and options["preconditioner"] == "jacobi"
         assert options["rtol"] == 1e-10 and options["atol"] == 0.
         assert "bcs" not in options
         result = original_solve(equation, field, cache_dir=cache, **options)

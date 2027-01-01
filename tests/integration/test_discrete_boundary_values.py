@@ -110,7 +110,7 @@ def test_adaptive_lifting_reconstruction_and_reassembly(tmp_path, degree):
         atol=1e-12, rtol=0,
     )
     solution = d.Function(V)
-    assert d.solve(a == L, solution, [bc], backend="gmres", **options).converged
+    assert d.solve(a == L, solution, [bc], solver="gmres", **options).converged
     np.testing.assert_allclose(solution.snapshot()[1], exact, atol=1e-11, rtol=0)
 
     old_rhs = system.rhs.copy()
@@ -126,7 +126,7 @@ def test_adaptive_lifting_reconstruction_and_reassembly(tmp_path, degree):
     for assembled, prescribed in [(system, exact), (updated, exact + 3.)]:
         state = s.apply_constraints(assembled.constraints, np.zeros(V.n_dofs))
         np.testing.assert_allclose(state[exterior], prescribed[exterior], atol=1e-14, rtol=0)
-    assert d.solve(a == L, solution, [bc], backend="gmres", **options).converged
+    assert d.solve(a == L, solution, [bc], solver="gmres", **options).converged
     np.testing.assert_allclose(solution.snapshot()[1], exact + 3., atol=1e-11, rtol=0)
 
 

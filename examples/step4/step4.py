@@ -42,7 +42,7 @@ def solve_poisson(s, refinements=4):
 
     system = assembler.finalize()
     u = s.Function(V)
-    report = s.solve(system, u, backend="cg", preconditioner="identity", rtol=0.0, atol=1e-12)
+    report = s.solve(system, u, solver="cg", preconditioner="identity", rtol=0.0, atol=1e-12)
     return u, system, report
 
 # %% [markdown] id="visualization-explanation"

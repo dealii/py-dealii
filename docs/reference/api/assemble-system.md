@@ -25,7 +25,7 @@ L = (1 + x[0]) * v * ufl.dx + 5 * v * ufl.ds(1)
 bc = s.DirichletBC(V, 1.0, 0)
 system = s.assemble_system(a, L, bcs=[bc], quadrature=s.QGauss(2))
 u = s.Function(V)
-s.solve(system, u, backend="cg", rtol=1e-12)
+s.solve(system, u, solver="cg", rtol=1e-12)
 points = s.DoFTools.map_dofs_to_support_points(V.dof_handler)
 np.testing.assert_allclose(u.snapshot()[1], 1 + points[:, 0], rtol=0, atol=1e-11)
 ```

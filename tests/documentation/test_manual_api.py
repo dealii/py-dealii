@@ -99,8 +99,13 @@ def test_runtime_reference(tmp_path):
     assert "SparseMatrix" in solve[0] and "np.ndarray" in solve[0] and "bcs=" not in solve[0]
     assert "AssembledSystem" in solve[1] and "initial_guess=" in solve[1]
     assert "Equation" in solve[2] and "bcs=" in solve[2] and "J=None" in solve[2]
-    assert inspect.signature(runtime.solve).parameters["backend"].default == "umfpack"
-    assert all("backend='umfpack'" in overload for overload in solve)
+    parameters = inspect.signature(runtime.solve).parameters
+    assert "backend" not in parameters
+    assert all(name in parameters for name in ("solver", "linear_solver", "nonlinear_solver"))
+    assert all(" solver=Ellipsis" in overload and " linear_solver=Ellipsis" in overload
+               for overload in solve)
+    assert " nonlinear_solver=Ellipsis" in solve[2]
+    assert all("nonlinear_solver=" not in overload for overload in solve[:2])
 
     subprocess.run([sys.executable, "-c",
                     "import dealii, sys; assert 'dealii._native' not in sys.modules; "

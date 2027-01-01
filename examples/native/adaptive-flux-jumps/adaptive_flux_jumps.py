@@ -25,7 +25,7 @@ L = (1 + x) * v * ufl.dx
 solution = d.Function(V)
 rule = d.QGauss(3)
 report = d.solve(a == L, solution, bcs=[d.DirichletBC(V, 0.0, "on_boundary")],
-                 quadrature=rule, backend="cg", rtol=1e-10, atol=0.0)
+                 quadrature=rule, solver="cg", rtol=1e-10, atol=0.0)
 
 # %% [markdown] id="hanging-segments"
 # ## Count each hanging segment once

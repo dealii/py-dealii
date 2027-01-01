@@ -33,7 +33,7 @@ bc = surface.DirichletBC(V, f, "on_boundary")
 rule = surface.QGauss(3)
 system = surface.assemble_system(a, f * v * dx, [bc], quadrature=rule)
 solution = surface.Function(V)
-report = surface.solve(system, solution, backend="gmres")
+report = surface.solve(system, solution, solver="gmres")
 
 # %% [markdown] id="surface-result"
 # The patch has area $\sqrt{2}$. Its center is at $(0.5, 0.5, 0.5)$,

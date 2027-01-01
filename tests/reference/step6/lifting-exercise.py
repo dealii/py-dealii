@@ -12,7 +12,7 @@ def solve_with_boundary(value):
         builder.add(cell, *integrate(cell))
     system = builder.finalize()
     field = d.Function(space)
-    d.solve(system, field, backend="cg", rtol=1e-12)
+    d.solve(system, field, solver="cg", rtol=1e-12)
     return system, field.snapshot()[1]
 
 zero_system, zero_values = solve_with_boundary(0.0)

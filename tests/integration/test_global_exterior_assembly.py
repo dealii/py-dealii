@@ -179,7 +179,7 @@ def test_affine_solution_with_hanging_and_dirichlet_constraints(tmp_path, robin)
     close(system.rhs, reference.rhs)
 
     result = s.Function(V)
-    report = s.solve(a == L, result, bcs=[bc], backend="gmres", **opts)
+    report = s.solve(a == L, result, bcs=[bc], solver="gmres", **opts)
     assert report.converged
     assert report.free_residual_norm < ATOL
     values = result.snapshot()[1]
@@ -260,7 +260,7 @@ def test_exterior_validation_and_unsupported_paths(tmp_path):
             d.apply(a, d.Function(V), method=method, **opts)
     with pytest.raises(NotImplementedError, match="nonlinear solve.*exterior integrals"):
         state = d.Function(V)
-        d.solve(state * v * ufl.ds == 0, state, backend="gmres", **opts)
+        d.solve(state * v * ufl.ds == 0, state, solver="gmres", **opts)
 
     s = d.Dimensions(3)
     tria = s.Triangulation()

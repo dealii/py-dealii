@@ -62,7 +62,7 @@ for cell in V.active_cells():
 u = d.Function(V)
 boundary = d.VectorTools.interpolate_boundary_values(dofs, 0, 0.0)
 d.MatrixTools.apply_boundary_values(boundary, matrix, u, load)
-report = d.solve(matrix, u, load, backend="cg", preconditioner="identity", rtol=1e-6)
+report = d.solve(matrix, u, load, solver="cg", preconditioner="identity", rtol=1e-6)
 print(f"{mesh.n_active_cells()} cells, {V.n_dofs} DoFs, {report.iterations} CG iterations")
 
 # %% [markdown] id="output-notes"

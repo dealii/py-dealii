@@ -39,7 +39,7 @@ def python_study(forms, cycles, directory):
             system = d.assemble_system(a, L, quadrature=rule, cache_dir=directory / "kernels")
             solution = d.Function(space)
             report = d.solve(
-                system, solution, backend="gmres", preconditioner="jacobi", omega=1.,
+                system, solution, solver="gmres", preconditioner="jacobi", omega=1.,
                 rtol=1e-10, atol=0., max_iterations=max(1000, space.n_dofs // 10),
             )
             values = solution.snapshot()[1]

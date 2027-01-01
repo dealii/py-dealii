@@ -125,7 +125,7 @@ def test_matrix_type_and_provenance_in_public_solve(tmp_path):
     constraints = prepare_constraints(space)
     system = d.AssembledSystem(matrix, rhs, constraints)
     target = d.Function(space)
-    assert d.solve(system, target, backend="cg", preconditioner="identity").converged
+    assert d.solve(system, target, solver="cg", preconditioner="identity").converged
     np.testing.assert_allclose(target.snapshot()[1], rhs / 2)
 
     foreign = d.Function(new_space(1))
