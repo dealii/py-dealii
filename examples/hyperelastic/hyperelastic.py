@@ -1,6 +1,6 @@
 """Intrinsic 2D serial neo-Hookean verification; run with --help."""
 import argparse
-from dataclasses import asdict
+from dataclasses import fields
 import json
 from pathlib import Path
 
@@ -29,6 +29,17 @@ def accept(metrics):
               "stress_variation_difference": 1e-11}
     for key, limit in limits.items():
         require(metrics[key] < limit, f"{key}={metrics[key]:.6g} >= {limit}")
+
+
+def _report_data(report):
+    """Export numerical report fields without copying native solver settings."""
+    data = {
+        field.name: getattr(report, field.name)
+        for field in fields(report)
+        if not field.name.startswith("_") and field.name != "linear_reports"
+    }
+    data["linear_reports"] = [_report_data(inner) for inner in report.linear_reports]
+    return data
 
 
 def finite_strain_fields(u):
@@ -121,7 +132,7 @@ def solve_and_verify(cells=16, degree=2, quadrature=6, cache_dir=None, compiler=
             "jacobian_solution_difference": 0.,
         }
         accept(metrics)
-        results[name] = dict(report=asdict(report), energies=energies, metrics=metrics)
+        results[name] = dict(report=_report_data(report), energies=energies, metrics=metrics)
         solutions.append(final)
     difference = float(np.max(np.abs(solutions[0]-solutions[1])))
     for result in results.values():
