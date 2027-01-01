@@ -161,7 +161,9 @@ class _Factorization:
         return {(): Expr("input", value=index)}
 
     def _restriction_side(self, node, side):
-        if not self.interior_facet or side is not None:
+        if not self.interior_facet:
+            raise FormLoweringError("Unsupported trace restriction outside an interior facet integral")
+        if side is not None:
             raise FormLoweringError("Expected one + or - trace restriction on an interior facet")
         return node.side()
 
