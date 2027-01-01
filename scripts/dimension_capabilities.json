@@ -27,6 +27,7 @@
     "FE_SimplexP": {"n_dofs_per_cell": null},
     "FE_SimplexDGP": {"n_dofs_per_cell": null},
     "FESystem": {"n_dofs_per_cell": null},
+    "PointEvaluation": {"evaluate": null, "found": null},
     "FunctionSpace": {"active_cells": "DoFCell", "interior_faces": "InteriorFace", "dof_handler": null, "triangulation": null, "ufl_domain": null},
     "Function": {"assign": null, "edit": null, "snapshot": null, "plot": "DataOut", "at": "VectorTools.point_value", "gradient_at": "evaluate", "hessian_at": "evaluate"},
     "Constant": {"assign": null, "snapshot": null},
@@ -42,6 +43,7 @@
   },
   "evidence": [
     {"operations": ["FEPointEvaluation", "FEPointEvaluation.reinit", "FEPointEvaluation.evaluate", "FEPointEvaluation.evaluate_local", "FEPointEvaluation.values", "FEPointEvaluation.gradients"], "tested": ["quad"], "unsupported": ["triangle"]},
+    {"operations": ["PointEvaluation", "PointEvaluation.evaluate", "PointEvaluation.found"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["BlockFunctionSpace", "BlockFunctionSpace.spaces", "BlockFunctionSpace.dof_handlers", "BlockFunctionSpace.domains", "BlockFunctionSpace.block_sizes", "BlockFunctionSpace.block_offsets", "BlockFunctionSpace.n_dofs"], "tested": ["quad", "volume"]},
     {"operations": ["MGConstrainedDoFs", "MGConstrainedDoFs.initialize", "MGConstrainedDoFs.clear", "MGConstrainedDoFs.make_zero_boundary_constraints", "MGConstrainedDoFs.get_boundary_indices", "MGConstrainedDoFs.get_refinement_edge_indices", "MGConstrainedDoFs.is_interface_matrix_entry", "MGConstrainedDoFs.level_constraints", "MGTools", "MGTools.make_sparsity_pattern", "MGTools.make_interface_sparsity_pattern"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["interpolate", "FETools", "FETools.interpolate", "FETools.interpolation_difference"], "tested": ["interval", "curve2", "curve3", "quad", "surface", "volume"], "unsupported": ["triangle"]},

@@ -51,14 +51,13 @@ namespace py_dealii::point_evaluation
     return std::pair{cell, reference_point};
   }
 
-  template <int dim, int spacedim, typename Grid>
+  template <int dim, int spacedim, typename Grid, typename Location>
   auto
-  locate_all(const dealii::Mapping<dim, spacedim> &mapping,
-             const Grid &grid,
-             const dealii::Point<spacedim> &physical_point)
+  locate_incident(const dealii::Mapping<dim, spacedim> &mapping,
+                  const Grid &grid,
+                  const dealii::Point<spacedim> &physical_point,
+                  const Location &first)
   {
-    auto first = locate(mapping, grid, physical_point);
-    using Location = decltype(first);
     if (first.first.state() != dealii::IteratorState::valid || !first.first->is_locally_owned())
       return std::vector<Location>{};
 
@@ -85,6 +84,15 @@ namespace py_dealii::point_evaluation
       });
     candidates.erase(duplicates, candidates.end());
     return candidates;
+  }
+
+  template <int dim, int spacedim, typename Grid>
+  auto
+  locate_all(const dealii::Mapping<dim, spacedim> &mapping,
+             const Grid &grid,
+             const dealii::Point<spacedim> &physical_point)
+  {
+    return locate_incident(mapping, grid, physical_point, locate(mapping, grid, physical_point));
   }
 
   template <int dim, int spacedim, typename Cell>
