@@ -21,7 +21,7 @@ const localURL = (slug, target = '') => sitePath(`${slug}/${target ? `#${target}
 
 function assertEntry(symbol, names) {
   if (!fullName.test(symbol.name) || names.has(symbol.name) ||
-      !['function', 'method', 'class', 'property', 'constant', 'attribute'].includes(symbol.kind) ||
+      !['function', 'method', 'class', 'property', 'constant', 'attribute', 'namespace'].includes(symbol.kind) ||
       typeof symbol.doc !== 'string' || !Array.isArray(symbol.members) || !Array.isArray(symbol.signatures) ||
       symbol.signatures.some(({ text, doc }) => typeof text !== 'string' || typeof doc !== 'string' ||
         !text.startsWith(symbol.name + '(')) ||

@@ -96,7 +96,13 @@ def prose(value):
 
 def entry(name, value, *, owner=None):
     record = {"name": name, "kind": "function", "doc": prose(value), "signatures": [], "members": []}
-    if inspect.isclass(value):
+    if inspect.ismodule(value) and hasattr(value, "__all__"):
+        record["kind"] = "namespace"
+        record["members"] = [
+            entry(f"{name}.{member}", getattr(value, member))
+            for member in sorted(value.__all__)
+        ]
+    elif inspect.isclass(value):
         record["kind"] = "class"
         native = native_signatures(value.__init__, name, drop_receiver=True)
         if native:

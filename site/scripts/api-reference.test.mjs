@@ -65,6 +65,24 @@ test('a newly installed method updates one generated page and preserves canonica
   assert.throws(() => referencePages([runtime, compiler], notes), /fragment targets a symbol absent/)
 })
 
+test('loads and renders a nested runtime namespace', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'dealii-api-'))
+  try {
+    const extended = structuredClone(runtime)
+    extended.modules[0].exports.push({
+      ...symbol('dealii.hp', 'namespace', [symbol('dealii.hp.FECollection', 'class')]),
+      signatures: [],
+    })
+    await write(folder, extended)
+    await write(folder, compiler)
+    const artifacts = await apiArtifacts(folder, revision)
+    const page = referencePages(artifacts, new Map()).pages.get('reference/python/hp')
+    assert.match(page.body, /dealii\.hp\.FECollection\(value=None\)/)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
 test('renders the same dimension capability matrix for the reference and verification', () => {
   const described = structuredClone(runtime)
   described.modules[0].exports.push(symbol('dealii.Dimensions', 'class'))

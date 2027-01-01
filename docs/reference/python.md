@@ -287,6 +287,35 @@ tria.prepare_coarsening_and_refinement()
 tria.execute_coarsening_and_refinement()
 ```
 
+### hp collections
+
+```python
+elements = d.hp.FECollection([d.FE_Q(degree) for degree in range(2, 8)])
+rules = d.hp.QCollection([d.QGauss(degree + 1) for degree in range(2, 8)])
+mappings = d.hp.MappingCollection([d.MappingQ1()])
+```
+
+These are planar collections, also available under `d.Dimensions(2).hp`.
+Start with an empty collection, or supply entries in order at construction.
+Use `append` or `push_back`, `len(collection)`, integer indices and
+iteration. Negative indices count from the end. Finite elements with equal
+degrees retain distinct indices, including elements from different families.
+Use a common component count throughout a finite element collection.
+
+`next_in_hierarchy(i)` and `previous_in_hierarchy(i)` follow the native
+default hierarchy in insertion order. Each returns `i` when it is already
+at the corresponding end. Appending preserves retrieved entries and
+iterators. Native consumers can pin the earlier collection snapshot.
+Retrieved mappings are independent copies of the stored mappings.
+
+A quadrature collection stores prescriptions in the given order.
+`QGauss(n)` resolves to the corresponding cell or face rule when a
+consumer selects the reference entity. Explicit quadrature entries in one
+collection share an integration dimension. The finite element index
+selects the corresponding rule and mapping, or the sole entry of a
+singleton collection. A collection with multiple entries must cover the
+finite element indices required by the consumer.
+
 ### Multigrid level DoFs
 
 For a planar scalar `FE_Q(1)` space on a serial quadrilateral mesh, call

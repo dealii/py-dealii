@@ -27,6 +27,7 @@
     "DoFCell": {"dof_indices": null, "get_dof_values": null, "triangulation_cell": null},
     "FE_RaviartThomas": {"n_dofs_per_cell": null, "order": null},
     "FE_Q": {"n_dofs_per_cell": null},
+    "hp": {"FECollection": null, "QCollection": null, "MappingCollection": null},
     "FE_SimplexP": {"n_dofs_per_cell": null},
     "FE_SimplexDGP": {"n_dofs_per_cell": null},
     "FESystem": {"n_dofs_per_cell": null},
@@ -92,6 +93,7 @@
     {"operations": ["evaluate", "Function.gradient_at"], "tested": ["curve3"]},
     {"operations": ["VectorTools.point_value", "Function.at", "VectorTools.create_point_source_vector"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
     {"operations": ["VectorTools.interpolate_boundary_values", "Triangulation.boundary_ids"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
+    {"operations": ["hp", "hp.FECollection", "hp.QCollection", "hp.MappingCollection"], "tested": ["quad"]},
     {"operations": ["assemble_residual", "assemble_tangent", "assemble_nonlinear_system", "newton_solve", "Function.assign", "Function.edit", "Constant", "Constant.assign", "Constant.snapshot", "prepare_constraints", "apply_constraints", "update_constraints"], "tested": ["quad"]},
     {"operations": ["Function.swap"], "tested": ["quad"]}
   ],
