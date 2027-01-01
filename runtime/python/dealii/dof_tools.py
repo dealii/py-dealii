@@ -58,6 +58,21 @@ class DoFTools:
         )
 
     @staticmethod
+    def make_flux_sparsity_pattern(dh, dsp=None, constraints=None, *, keep_constrained_dofs=True):
+        """Include cell couplings and couplings in both directions across interior faces.
+
+        Return a compressed pattern or replace a supplied dynamic pattern.
+        Active fine cells contribute across hanging faces. Closed constraints
+        expand couplings to their masters.
+        """
+        if not isinstance(dh, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
+        _check_dimensions("DoFTools.make_flux_sparsity_pattern", dh, constraints)
+        return _native()._make_flux_sparsity_pattern(
+            dh._handle, dsp, constraints, keep_constrained_dofs,
+        )
+
+    @staticmethod
     def map_dofs_to_support_points(dh, *, mapping=None):
         """Return a read-only array of physical support points in global DoF order."""
         if not isinstance(dh, DoFHandler):

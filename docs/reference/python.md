@@ -2757,6 +2757,7 @@ layouts and evaluation data.
 
 ```text wrap
 d.DoFTools.make_sparsity_pattern(dh, dsp=None, constraints=None, *, keep_constrained_dofs=True)
+d.DoFTools.make_flux_sparsity_pattern(dh, dsp=None, constraints=None, *, keep_constrained_dofs=True)
 d.DynamicSparsityPattern(rows, columns)
 d.SparsityPattern()
 d.SparsityPattern.to_csr(self)
@@ -2782,6 +2783,15 @@ expansion. With `keep_constrained_dofs=False`, constrained DoFs occupy only
 their diagonal slots. The
 [explicit assembly example](../../examples/step6/explicit_assembly.md)
 shows how to build either pattern and scatter a cell matrix and load together.
+
+For a planar interface operator, use
+`d.DoFTools.make_flux_sparsity_pattern(dh)` before constructing its sparse
+matrix. It includes the cell graph and adds couplings in both directions
+across interior faces. On a hanging interface, the coarse cell couples
+to the active fine neighbors. For manual assembly, scatter the directed
+blocks required by the flux into the corresponding row and column
+indices. The flux builder also accepts a dynamic output pattern and
+closed constraints, using the same replacement and master expansion rules.
 
 Both types expose `shape`, `n_nonzero_elements()`, `exists(row, column)`
 and `bandwidth()`. The count includes all stored positions. Bandwidth is

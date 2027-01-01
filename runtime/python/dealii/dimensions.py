@@ -82,6 +82,7 @@ _NAMESPACES = {
     "DoFRenumbering": {"Cuthill_McKee"},
     "DoFTools": {
         "extract_boundary_dofs",
+        "make_flux_sparsity_pattern",
         "make_hanging_node_constraints",
         "make_sparsity_pattern",
         "map_dofs_to_support_points",
