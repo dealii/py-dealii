@@ -569,6 +569,12 @@ class FunctionSpace(ufl.FunctionSpace):
         self.validate_layout()
         return self._n_dofs
 
+    def dual(self):
+        """Return the dual of this space, retaining its native layout."""
+        from .duals import _DualSpace
+
+        return _DualSpace(self)
+
     def active_cells(self):
         """Return the DoF handler's active cells for this space's current layout."""
         self.validate_layout()

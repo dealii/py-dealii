@@ -34,7 +34,7 @@ from .nonlinear import SolveReport
 from .point_evaluation import PointEvaluation
 from .system_assembler import SystemAssembler
 from .model import (
-    Constant, DoFHandler, Function, FunctionSpace, GridGenerator, TensorFunctionSpace, Triangulation,
+    Cofunction, Constant, DoFHandler, Function, FunctionSpace, GridGenerator, TensorFunctionSpace, Triangulation,
     VectorFunctionSpace,
 )
 from .point_evaluation import evaluate
@@ -55,6 +55,7 @@ __all__ = [
     "AssembledSystem",
     "BlockFunctionSpace",
     "CellData",
+    "Cofunction",
     "Constant",
     "ConvergenceTable",
     "DataOut",
