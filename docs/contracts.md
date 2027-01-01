@@ -127,6 +127,23 @@ The point function reads field samples, constants and requested coordinates. Ext
 
 ## 4. Numerical runtime
 
+### Coefficient layouts on a common mesh
+
+Cell and exterior groups can read scalar Q and DGQ coefficients from
+independent current DoF handlers of the identical mesh. The test and trial
+layout determines the local tensor and scatter. Each coefficient snapshot
+retains its ordered vector and handler generation. Native sampling maps the
+integration cell to the coefficient handler by mesh identity, level and
+cell index, then resolves local DoF indices in that handler. Auxiliary
+FEValues use the same mapping and reference quadrature as the test and
+trial evaluation. Coefficient order continues to follow the compiler's
+operand numbering.
+
+For paired interior traces, a future consumer can resolve each side's
+coefficient cell from that side's geometry, including the selected
+coarse cell or fine neighbor. The face/subface quadrature and ordering
+belong to the paired integration consumer.
+
 ### Point-source loads
 
 `VectorTools.create_point_source_vector(W, x0)` returns the raw global

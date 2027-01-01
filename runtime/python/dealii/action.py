@@ -25,8 +25,9 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     Cell forms on scalar P1/P2 triangles and scalar or one- or two-component
     FE_Q quadrilaterals are supported. Physical state coefficients must
     already carry their prescribed boundary values.
-    MatrixFree accepts QGauss rules. FEValues also accepts other compatible
-    quadrature prescriptions.
+    MatrixFree requires a common DoF handler for all field inputs and
+    accepts QGauss rules. FEValues also accepts other compatible quadrature
+    prescriptions.
     """
     bcs = tuple(bcs)
     _check_dimensions("apply", form, direction, bcs, mapping)

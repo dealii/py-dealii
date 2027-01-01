@@ -231,14 +231,19 @@ def _reference_space(bound):
     return FunctionSpace(bound.triangulation, "Lagrange", 1)
 
 
-def _check_spaces(prepared, reference_space, *, allow_vector=False):
+def _check_spaces(prepared, reference_space, *, allow_vector=False, allow_distinct_coefficients=False):
     if prepared.triangulation is not reference_space.triangulation:
         raise ValueError("All forms must be defined on the same triangulation")
     if not allow_vector and reference_space.ufl_element().reference_value_shape:
         raise ValueError("Constrained assembly currently supports only scalar Q spaces")
-    spaces = [prepared.test_space, prepared.trial_space, *(c.space for c in prepared.coefficients)]
-    for space in spaces:
+    for space in (prepared.test_space, prepared.trial_space):
         if space is not None and space.dof_handler is not reference_space.dof_handler:
+            raise ValueError("All form arguments must use the same DoF handler")
+    for coefficient in prepared.coefficients:
+        space = coefficient.space
+        if space.triangulation is not reference_space.triangulation:
+            raise ValueError("Coefficient fields must use the exact same triangulation")
+        if not allow_distinct_coefficients and space.dof_handler is not reference_space.dof_handler:
             raise ValueError("All fields and form arguments must use the same DoF handler")
 
 
@@ -289,7 +294,7 @@ def _mapping_for_forms(*forms, mapping, allow_curved=False):
     return _resolve_mapping(triangulation, mapping, allow_curved=allow_curved)
 
 
-def _native_kernel(prepared, *, component_aware=False):
+def _native_kernel(prepared, *, component_aware=False, reference_space=None):
     pointwise = prepared.pointwise
 
     def basis_slot(slot):
@@ -322,6 +327,12 @@ def _native_kernel(prepared, *, component_aware=False):
     kernel_type = _native().KernelForm
     constructor = kernel_type.from_components if component_aware else kernel_type
     describe_slot = component_slot if component_aware else basis_slot
+    coefficient_layouts = []
+    if reference_space is not None and any(
+            coeff.space.dof_handler is not reference_space.dof_handler
+            for coeff in prepared.coefficients):
+        coefficient_layouts = [(coeff.space.dof_handler._handle, coeff.space._layout_generation)
+                               for coeff in prepared.coefficients]
     return constructor(
         str(prepared.kernel.path),
         pointwise.rank,
@@ -330,6 +341,7 @@ def _native_kernel(prepared, *, component_aware=False):
         inputs,
         prepared.constant_inputs.tolist(),
         [c.values.tolist() for c in prepared.coefficients],
+        coefficient_layouts,
     )
 
 
@@ -384,11 +396,11 @@ def _native_integral_batches(prepared, rules_by_form, space):
     for index, (groups, rules) in enumerate(zip(prepared, rules_by_form)):
         for form, rule in zip(groups, rules):
             if space is not None:
-                _check_spaces(form, space, allow_vector=True)
+                _check_spaces(form, space, allow_vector=True, allow_distinct_coefficients=True)
             pointwise = form.pointwise
             batch = volume if pointwise.integral_type == "cell" else exterior
             marker = None if pointwise.subdomain_id == "everywhere" else pointwise.subdomain_id
-            kernel = _native_kernel(form, component_aware=component_aware)
+            kernel = _native_kernel(form, component_aware=component_aware, reference_space=space)
             batch.setdefault(rule, []).append((index, marker, kernel))
 
     return list(volume.items()), list(exterior.items())
@@ -435,10 +447,11 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
         )
     else:
         prepared = bound.prepare()
-        _check_spaces(prepared, space, allow_vector=True)
+        _check_spaces(prepared, space, allow_vector=True, allow_distinct_coefficients=True)
         rule = _cell_assembly_rule((bound,), space, quadrature, mapping_degree=mapping_degree)
         kernel = _native_kernel(
             prepared, component_aware=bool(space.ufl_element().reference_value_shape),
+            reference_space=space,
         )
         prepared.validate_layout()
         result = native.assemble_form(space.dof_handler._handle, mapping, rule, kernel)
@@ -495,11 +508,14 @@ def assemble_system(a, L, bcs=(), *, constraints=None, mapping=None, quadrature=
     else:
         prepared = tuple(form.prepare() for form in forms)
         for form in prepared:
-            _check_spaces(form, space, allow_vector=True)
+            _check_spaces(form, space, allow_vector=True, allow_distinct_coefficients=True)
         rule = _cell_assembly_rule(forms, space, quadrature, mapping_degree=mapping_degree)
         conditions, sampled_geometry = _boundary_values(space, bcs, mapping)
         a_kernel, L_kernel = (
-            _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
+            _native_kernel(
+                form, component_aware=bool(space.ufl_element().reference_value_shape),
+                reference_space=space,
+            )
             for form in prepared
         )
         for form in prepared:
@@ -579,9 +595,10 @@ def _assemble_constrained(form, constraints, rank, quadrature, cache_dir, compil
         raise ValueError(f"Expected a rank-{rank} form")
     space = _reference_space(bound)
     prepared = bound.prepare()
-    _check_spaces(prepared, space, allow_vector=True)
+    _check_spaces(prepared, space, allow_vector=True, allow_distinct_coefficients=True)
     kernel = _native_kernel(
-        prepared, component_aware=bool(space.ufl_element().reference_value_shape)
+        prepared, component_aware=bool(space.ufl_element().reference_value_shape),
+        reference_space=space,
     )
     rule = _cell_assembly_rule((bound,), space, quadrature)
     prepared.validate_layout()
@@ -617,7 +634,7 @@ def assemble_nonlinear_system(tangent, residual, constraints, *, mapping=None, q
     _require_cell_integrals("assemble_nonlinear_system", tangent, residual)
     space = _reference_space(tangent)
     for bound in (tangent, residual):
-        _check_spaces(bound.prepare(), space, allow_vector=True)
+        _check_spaces(bound.prepare(), space, allow_vector=True, allow_distinct_coefficients=True)
     rule = _common_cell_quadrature((tangent, residual), space, quadrature)
     options = dict(mapping=mapping, quadrature=rule, cache_dir=cache_dir, compiler=compiler)
     matrix = assemble_tangent(tangent, constraints, **options)
