@@ -118,17 +118,17 @@ def _require_cell_integrals(operation, *forms):
         raise NotImplementedError(f"{operation} does not support exterior integrals (ds)")
 
 
-def _common_cell_quadrature(forms, reference_space, quadrature):
+def _common_cell_quadrature(forms, reference_space, quadrature, *, mapping_degree=None):
     """Keep the supplied prescription, or choose the same Gauss rule for a pair."""
     if quadrature is not None:
         return quadrature
 
-    affine = reference_space.triangulation._handle.has_affine_cells()
+    affine = mapping_degree is None and reference_space.triangulation._handle.has_affine_cells()
 
     return QGauss(max(
-        _group_quadrature_order(
+        _mapping_quadrature_order(
             form.lowered.pointwise, form.lowered.coefficients,
-            reference_space.finite_element.degree, affine,
+            reference_space.finite_element.degree, affine, mapping_degree,
         )
         for form in forms
     ))
@@ -159,8 +159,8 @@ def _native_assembly_rule(forms, triangulation, quadrature):
         raise TypeError("Expected a quadrature prescription such as QGauss") from error
 
 
-def _cell_assembly_rule(forms, space, quadrature):
-    rule = _common_cell_quadrature(forms, space, quadrature)
+def _cell_assembly_rule(forms, space, quadrature, *, mapping_degree=None):
+    rule = _common_cell_quadrature(forms, space, quadrature, mapping_degree=mapping_degree)
     return (rule.n if isinstance(rule, QGauss)
             else _native_assembly_rule(forms, space.triangulation, rule))
 
@@ -234,12 +234,26 @@ def _check_spaces(prepared, reference_space, *, allow_vector=False):
             raise ValueError("All fields and form arguments must use the same DoF handler")
 
 
+def _curved_mapping_degree(mapping):
+    if isinstance(mapping, _native().MappingQ) and mapping.degree > 1:
+        return mapping.degree
+    return None
+
+
+def _check_curved_field_space(space, mapping_degree):
+    if mapping_degree is not None and (
+        not isinstance(space.finite_element, _native().FE_Q) or
+        space.finite_element.degree != 1
+    ):
+        raise ValueError("Curved MappingQ requires a scalar FE_Q field of degree one")
+
+
 def _resolve_mapping(triangulation, mapping=None, *, allow_curved=False):
     if mapping is None:
         mapping = triangulation.get_default_mapping()
     if not isinstance(mapping, _native().Mapping):
         raise TypeError("Expected a dealii Mapping")
-    if allow_curved:
+    if allow_curved and _curved_mapping_degree(mapping) is not None:
         triangulation._handle.validate_mapping_compatibility(mapping)
     else:
         triangulation._handle.validate_mapping(mapping)
@@ -260,11 +274,11 @@ def _form_triangulation(form):
     return domain._triangulation
 
 
-def _mapping_for_forms(*forms, mapping):
+def _mapping_for_forms(*forms, mapping, allow_curved=False):
     triangulation = _form_triangulation(forms[0])
     if any(_form_triangulation(form) is not triangulation for form in forms[1:]):
         raise ValueError("All forms must be defined on the same triangulation")
-    return _resolve_mapping(triangulation, mapping)
+    return _resolve_mapping(triangulation, mapping, allow_curved=allow_curved)
 
 
 def _native_kernel(prepared, *, component_aware=False):
@@ -307,6 +321,15 @@ def _native_kernel(prepared, *, component_aware=False):
     )
 
 
+def _mapping_quadrature_order(pointwise, coefficients, element_degree, affine, mapping_degree):
+    order = _group_quadrature_order(pointwise, coefficients, element_degree, affine)
+    # Metadata still sets the requested rule. The geometry-dependent floor is
+    # a default, not an exactness guarantee on curved cells.
+    if mapping_degree is not None and pointwise.quadrature_degree is None:
+        order = max(order, mapping_degree + 2)
+    return order
+
+
 def _integration_rules(forms, space, quadrature, *, mapping_degree=None):
     """Choose one volume rule for the pair and resolve exterior rules per group."""
     triangulation = forms[0].triangulation
@@ -317,20 +340,11 @@ def _integration_rules(forms, space, quadrature, *, mapping_degree=None):
     affine = mapping_degree is None and triangulation._handle.has_affine_cells()
     element_degree = space.finite_element.degree if space is not None else 0
     orders = tuple(
-        tuple(_group_quadrature_order(group.pointwise, form.lowered.coefficients,
-                                      element_degree, affine)
+        tuple(_mapping_quadrature_order(group.pointwise, form.lowered.coefficients,
+                                        element_degree, affine, mapping_degree)
               for group in form.lowered.groups)
         for form in forms
     )
-    if mapping_degree is not None:
-        # Metadata still sets the requested rule per group. Otherwise use a
-        # geometry-dependent floor without claiming exactness on curved cells.
-        orders = tuple(
-            tuple(order if group.pointwise.quadrature_degree is not None
-                  else max(order, mapping_degree + 2)
-                  for group, order in zip(form.lowered.groups, form_orders))
-            for form, form_orders in zip(forms, orders)
-        )
     volume_order = max(
         (order for form, form_orders in zip(forms, orders)
          for group, order in zip(form.lowered.groups, form_orders)
@@ -376,28 +390,25 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     Automatic exterior rules are chosen per group,
     using metadata, polynomial bounds or the highest element degree plus two.
 
-    Curved MappingQ on the serial 2D path supports functionals without finite
-    element fields. An automatic rule uses at least degree + 2 Gauss points
-    per direction unless integral metadata supplies an order.
+    On planar quadrilaterals, curved MappingQ supports geometry-only
+    functionals and forms on a scalar Q1 space. An automatic rule uses at
+    least mapping degree + 2 Gauss points per direction unless integral
+    metadata supplies an order.
     """
     _check_dimensions("assemble", form, mapping)
     native = _native()
-    if (hasattr(native, "_integrate_geometry") and isinstance(mapping, native.MappingQ)
-            and mapping.degree > 1):
-        triangulation = _form_triangulation(form)
-        mapping = _resolve_mapping(triangulation, mapping, allow_curved=True)
-        bound = _bind(form, cache_dir, compiler)
-        if bound.lowered.rank != 0 or bound.lowered.coefficients:
-            raise ValueError(
-                "The UFL coordinate element requires a degree-one mapping for forms with fields",
-            )
-        rules = _integration_rules((bound,), None, quadrature, mapping_degree=mapping.degree)
-        volume, exterior = _native_integral_batches((bound.prepare_groups(),), rules, None)
-        return native._integrate_geometry(triangulation._handle, mapping, volume, exterior)
-
-    mapping = _mapping_for_forms(form, mapping=mapping)
+    mapping = _mapping_for_forms(
+        form, mapping=mapping, allow_curved=hasattr(native, "_integrate_geometry"),
+    )
+    mapping_degree = _curved_mapping_degree(mapping)
     bound = _bind(form, cache_dir, compiler)
+    if mapping_degree is not None and bound.lowered.rank == 0 and not bound.lowered.coefficients:
+        rules = _integration_rules((bound,), None, quadrature, mapping_degree=mapping_degree)
+        volume, exterior = _native_integral_batches((bound.prepare_groups(),), rules, None)
+        return native._integrate_geometry(bound.triangulation._handle, mapping, volume, exterior)
+
     space = _reference_space(bound)
+    _check_curved_field_space(space, mapping_degree)
     rank = bound.lowered.rank
     if _has_exterior_integrals(bound):
         if not hasattr(native, "_assemble_grouped_form"):
@@ -405,7 +416,7 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
                 "assemble for this dimension pair does not support exterior integrals (ds)",
             )
         prepared = (bound.prepare_groups(),)
-        rules = _integration_rules((bound,), space, quadrature)
+        rules = _integration_rules((bound,), space, quadrature, mapping_degree=mapping_degree)
         volume, exterior = _native_integral_batches(prepared, rules, space)
         result = native._assemble_grouped_form(
             space.dof_handler._handle, mapping, rank, volume, exterior,
@@ -413,7 +424,7 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     else:
         prepared = bound.prepare()
         _check_spaces(prepared, space, allow_vector=True)
-        rule = _cell_assembly_rule((bound,), space, quadrature)
+        rule = _cell_assembly_rule((bound,), space, quadrature, mapping_degree=mapping_degree)
         kernel = _native_kernel(
             prepared, component_aware=bool(space.ufl_element().reference_value_shape),
         )
@@ -426,19 +437,23 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
     """Jointly assemble the full operator and lifted RHS on one geometry."""
     bcs = tuple(bcs)
     _check_dimensions("assemble_system", a, L, bcs, mapping)
-    mapping = _mapping_for_forms(a, L, mapping=mapping)
+    native = _native()
+    mapping = _mapping_for_forms(
+        a, L, mapping=mapping, allow_curved=hasattr(native, "_assemble_grouped_system"),
+    )
+    mapping_degree = _curved_mapping_degree(mapping)
     forms = tuple(_bind(form, cache_dir, compiler) for form in (a, L))
     if tuple(form.lowered.rank for form in forms) != (2, 1):
         raise ValueError("assemble_system expects a bilinear form and a linear form")
     space = forms[0].test_space
-    native = _native()
+    _check_curved_field_space(space, mapping_degree)
     if any(_has_exterior_integrals(form) for form in forms):
         if not hasattr(native, "_assemble_grouped_system"):
             raise NotImplementedError(
                 "assemble_system for this dimension pair does not support exterior integrals (ds)",
             )
         groups = tuple(form.prepare_groups() for form in forms)
-        rules = _integration_rules(forms, space, quadrature)
+        rules = _integration_rules(forms, space, quadrature, mapping_degree=mapping_degree)
         volume, exterior = _native_integral_batches(groups, rules, space)
         conditions = _boundary_values(space, bcs, mapping)
         for group in groups:
@@ -451,7 +466,7 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
         prepared = tuple(form.prepare() for form in forms)
         for form in prepared:
             _check_spaces(form, space, allow_vector=True)
-        rule = _cell_assembly_rule(forms, space, quadrature)
+        rule = _cell_assembly_rule(forms, space, quadrature, mapping_degree=mapping_degree)
         conditions = _boundary_values(space, bcs, mapping)
         a_kernel, L_kernel = (
             _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))

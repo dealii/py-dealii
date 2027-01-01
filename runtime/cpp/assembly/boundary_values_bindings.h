@@ -2,6 +2,7 @@
 #define PY_DEALII_BOUNDARY_VALUES_BINDINGS_H
 
 #include "boundary_trace.h"
+#include "field_mapping.h"
 #include "discretization/native_types.h"
 
 #include <deal.II/fe/fe_q.h>
@@ -31,7 +32,7 @@ namespace py_dealii::assembly
       throw std::invalid_argument(
         "boundary interpolation requires a scalar FE_Q element or a triangular P1 or P2 element");
 
-    layout.triangulation()->validate_mapping(mapping);
+    validate_field_mapping(layout, mapping);
     return dofs;
   }
 

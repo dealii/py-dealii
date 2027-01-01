@@ -33,7 +33,7 @@ def samples(scope, tria, mapping):
     return area, length, np.asarray(radii)
 
 
-def test_mapping_q_accepts_integral_degrees_and_guards_curved_assembly(tmp_path):
+def test_mapping_q_accepts_integral_degrees_and_guards_unsupported_fields(tmp_path):
     scope = d.Dimensions(2, 2)
     tria = scope.Triangulation()
     scope.GridGenerator.hyper_cube(tria)
@@ -48,9 +48,9 @@ def test_mapping_q_accepts_integral_degrees_and_guards_curved_assembly(tmp_path)
         with pytest.raises((TypeError, ValueError, OverflowError)):
             d.MappingQ(invalid)
     assert d.MappingQ1().degree == 1
-    space = d.FunctionSpace(tria, "Q", 1)
+    space = d.FunctionSpace(tria, "Q", 2)
     test = ufl.TestFunction(space)
-    with pytest.raises(ValueError, match="degree-one"):
+    with pytest.raises(ValueError, match="scalar FE_Q field of degree one"):
         d.assemble(test * ufl.dx, mapping=d.MappingQ(2), cache_dir=tmp_path)
     with pytest.raises((ValueError, TypeError), match="dimensions|Mapping"):
         d.FEValues(space, d.QGauss(2), mapping=d.Dimensions(3).MappingQ(2))

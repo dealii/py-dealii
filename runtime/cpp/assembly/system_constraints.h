@@ -3,6 +3,7 @@
 
 #include "assembly/boundary_constraints.h"
 #include "assembly/constrained_scatter.h"
+#include "assembly/field_mapping.h"
 
 #include <cstdint>
 #include <memory>
@@ -29,10 +30,22 @@ namespace py_dealii::assembly
             const std::shared_ptr<const Mapping> &mapping,
             const BoundaryConditions<spacedim> &conditions)
     {
+      return prepare_with_mapping(layout, mapping, conditions, /*allow_curved=*/false);
+    }
+
+    static std::shared_ptr<LayoutConstraints>
+    prepare_with_mapping(const std::shared_ptr<Layout> &layout,
+                         const std::shared_ptr<const Mapping> &mapping,
+                         const BoundaryConditions<spacedim> &conditions,
+                         const bool allow_curved)
+    {
       if (!mapping)
         throw std::invalid_argument("a mapping is required to prepare constraints");
       const auto &dofs = layout->native();
-      layout->triangulation()->validate_mapping(*mapping);
+      if (allow_curved)
+        validate_field_mapping(*layout, *mapping);
+      else
+        layout->triangulation()->validate_mapping(*mapping);
       auto result = std::make_shared<LayoutConstraints>();
       result->size = dofs.n_dofs();
       result->layout = layout;

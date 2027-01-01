@@ -11,7 +11,7 @@ from ._boundary_callback import evaluate_boundary_callback
 from ._boundary_expression import CoordinateBoundaryValue
 from ._boundary_function import gather_function_boundary_values
 from .affine_constraints import _add_boundary_values, _check_boundary_population
-from .assembly import _resolve_mapping
+from .assembly import _check_curved_field_space, _curved_mapping_degree, _resolve_mapping
 from .cell_data import CellData
 from .dimensions import _check_dimensions
 from .model.objects import DoFHandler, Function, Triangulation, _native, _real_scalar
@@ -55,7 +55,8 @@ def _error_integration_inputs(operation, u, exact, quadrature, mapping, *, defau
     if (space.ufl_element().reference_value_shape or
             not isinstance(space.finite_element, _native().FE_Q)):
         raise NotImplementedError("Error integration requires a scalar FE_Q field")
-    mapping = _resolve_mapping(tria, mapping)
+    mapping = _resolve_mapping(tria, mapping, allow_curved=True)
+    _check_curved_field_space(space, _curved_mapping_degree(mapping))
     if quadrature is not None or not defaults:
         quadrature = _native_quadrature(quadrature)
     _, values = u.snapshot()
