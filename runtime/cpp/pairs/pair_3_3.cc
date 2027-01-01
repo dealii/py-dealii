@@ -17,6 +17,10 @@ namespace py_dealii
     auto [triangulation, handler] = register_discretization<3, 3>(module);
     triangulation
       .def("has_affine_cells", &Volume::has_affine_cells)
+      .def("cylinder_shell", &Volume::cylinder_shell,
+           nb::arg("length"), nb::arg("inner_radius"), nb::arg("outer_radius"),
+           nb::arg("n_radial_cells") = 0, nb::arg("n_axial_cells") = 0, nb::kw_only(),
+           nb::arg("colorize") = false)
       .def("hyper_cube", [](Volume &grid, double left, double right, bool colorize) {
         if (!(left < right) || !std::isfinite(right - left))
           throw std::invalid_argument("hyper_cube needs finite bounds with left < right");

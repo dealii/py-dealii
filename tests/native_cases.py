@@ -116,6 +116,7 @@ CASES = {
         "native_matrix_tools": ("_native", "test_reference_matrix_tools"),
         "native_assembly": ("_native", "test_point_rank0", "test_point_rank1", "test_point_rank2",
                             "test_point_moment", "test_reference_cells"),
+        "native_cylinder_shell": ("_native", "test_reference_cylinder_shell"),
         "native_hexahedron": ("test_native_hexahedron",),
         "native_boundary_marking": ("_native", "test_reference_boundary_marking"),
         "native_grid_vtk": ("_native", "test_vtk_reference"),

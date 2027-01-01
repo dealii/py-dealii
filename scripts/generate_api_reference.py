@@ -201,9 +201,14 @@ def owner_operations(context, backend, available, owners):
         for member, requirement in members.items():
             # Some Python methods exist on every owner but delegate to a
             # native operation registered on only some dimension pairs.
-            if requirement == "native" and not hasattr(getattr(backend, owner), member):
-                continue
-            if requirement and requirement != "native" and requirement not in available:
+            if requirement == "native":
+                if not hasattr(getattr(backend, owner), member):
+                    continue
+            elif requirement and requirement.startswith("native:"):
+                native_owner, native_member = requirement.removeprefix("native:").split(".", 1)
+                if not hasattr(getattr(backend, native_owner, None), native_member):
+                    continue
+            elif requirement and requirement not in available:
                 continue
             if not hasattr(public, member):
                 raise ValueError(f"Unknown context member {owner}.{member}")

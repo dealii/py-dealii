@@ -47,16 +47,18 @@ namespace py_dealii
                      "boundary_id is outside the native boundary ID range");
     }
 
+    template <int dim>
     void
-    set_manifold_id(const TriangulationFace &face, const nb::handle id)
+    set_manifold_id(const TriangulationFaceHandle<dim> &face, const nb::handle id)
     {
       face.set_manifold_id(face_id(id,
                                    "manifold_id must be an integer",
                                    "manifold_id is outside the native manifold ID range"));
     }
 
+    template <int dim>
     void
-    set_boundary_id(const TriangulationFace &face, const nb::handle id)
+    set_boundary_id(const TriangulationFaceHandle<dim> &face, const nb::handle id)
     {
       face.set_boundary_id(boundary_id(id));
     }
@@ -205,15 +207,17 @@ namespace py_dealii
     using Cursor = CellCursor<dim>;
     using Range = CellRange<dim>;
 
+    using Face = TriangulationFaceHandle<dim>;
+    nb::class_<Face> face(module, "TriangulationFace");
+    face
+      .def_prop_ro("center", &Face::center)
+      .def_prop_ro("at_boundary", &Face::at_boundary)
+      .def_prop_ro("n_children", &Face::n_children)
+      .def_prop_rw("boundary_id", &Face::boundary_id, &set_boundary_id<dim>)
+      .def("set_boundary_id", &set_boundary_id<dim>, nb::arg("boundary_id"));
     if constexpr (dim == 2)
-      nb::class_<TriangulationFace>(module, "TriangulationFace")
-        .def_prop_ro("center", &TriangulationFace::center)
-        .def_prop_ro("at_boundary", &TriangulationFace::at_boundary)
-        .def_prop_ro("n_children", &TriangulationFace::n_children)
-        .def_prop_rw("boundary_id", &TriangulationFace::boundary_id, &set_boundary_id)
-        .def("set_boundary_id", &set_boundary_id, nb::arg("boundary_id"))
-        .def_prop_rw("manifold_id", &TriangulationFace::manifold_id, &set_manifold_id)
-        .def("set_manifold_id", &set_manifold_id, nb::arg("manifold_id"));
+      face.def_prop_rw("manifold_id", &Face::manifold_id, &set_manifold_id<dim>)
+        .def("set_manifold_id", &set_manifold_id<dim>, nb::arg("manifold_id"));
 
     nb::class_<Cell> cell(module, "TriangulationCell");
     cell.def_prop_ro("dim", [](const Cell &) { return dim; })
@@ -227,12 +231,12 @@ namespace py_dealii
       .def_prop_ro("measure", &Cell::measure)
       .def_prop_ro("material_id", &Cell::material_id)
       .def_prop_ro("has_children", &Cell::has_children)
-      .def("children", &Cell::children);
+      .def("children", &Cell::children)
+      .def("faces", &Cell::faces)
+      .def("face", &Cell::face, nb::arg("f"));
 
     if constexpr (dim == 2)
-      cell.def("faces", &Cell::faces)
-        .def("face", &Cell::face, nb::arg("f"))
-        .def("neighbor", &Cell::neighbor, nb::arg("f"))
+      cell.def("neighbor", &Cell::neighbor, nb::arg("f"))
         .def("neighbor_is_coarser", &Cell::neighbor_is_coarser, nb::arg("f"))
         .def("neighbor_face_no", &Cell::neighbor_face_no, nb::arg("f"))
         .def("neighbor_of_coarser_neighbor", &Cell::neighbor_of_coarser_neighbor,

@@ -27,14 +27,19 @@ namespace py_dealii
   checked_subface(const NativeTriangulation::cell_iterator &cell,
                   unsigned int face, std::int64_t subface);
 
-  class TriangulationFace
+  template <int dim>
+  class TriangulationFaceHandle
   {
   public:
-    TriangulationFace(std::shared_ptr<Mesh> owner,
-                      const NativeTriangulation::face_iterator &face,
-                      std::uint64_t generation);
+    using Owner = TriangulationHandle<dim, dim>;
+    using Iterator = typename dealii::Triangulation<dim>::face_iterator;
+    using Coordinates = std::array<double, dim>;
 
-    CellPoint center() const;
+    TriangulationFaceHandle(std::shared_ptr<Owner> owner,
+                            const Iterator &face,
+                            std::uint64_t generation);
+
+    Coordinates center() const;
     bool at_boundary() const;
     unsigned int n_children() const;
     dealii::types::boundary_id boundary_id() const;
@@ -42,19 +47,26 @@ namespace py_dealii
     dealii::types::manifold_id manifold_id() const;
     void set_manifold_id(std::uint64_t manifold_id) const;
 
-    static void mark_boundary(const std::shared_ptr<Mesh> &owner,
-                              const std::function<bool(const CellPoint &)> &predicate,
+    static void mark_boundary(const std::shared_ptr<Owner> &owner,
+                              const std::function<bool(const Coordinates &)> &predicate,
                               std::uint64_t boundary_id);
 
   private:
     friend class FaceDataLayout;
 
-    const NativeTriangulation::face_iterator &native() const;
+    const Iterator &native() const;
 
-    std::shared_ptr<Mesh> owner;
-    NativeTriangulation::face_iterator face;
+    std::shared_ptr<Owner> owner;
+    Iterator face;
     std::uint64_t generation;
   };
+
+  using TriangulationFace = TriangulationFaceHandle<2>;
+
+  template <>
+  void TriangulationFace::mark_boundary(const std::shared_ptr<Mesh> &owner,
+                                      const std::function<bool(const CellPoint &)> &predicate,
+                                      std::uint64_t boundary_id);
 
   template <int dim>
   class TriangulationCellHandle
@@ -82,8 +94,8 @@ namespace py_dealii
     bool has_children() const;
     std::vector<TriangulationCellHandle> children() const;
 
-    std::vector<TriangulationFace> faces() const;
-    TriangulationFace face(std::int64_t index) const;
+    std::vector<TriangulationFaceHandle<dim>> faces() const;
+    TriangulationFaceHandle<dim> face(std::int64_t index) const;
     std::optional<TriangulationCellHandle> neighbor(std::int64_t index) const;
     bool neighbor_is_coarser(std::int64_t index) const;
     unsigned int neighbor_face_no(std::int64_t index) const;
@@ -110,10 +122,6 @@ namespace py_dealii
     std::uint64_t generation;
   };
 
-  template <>
-  std::vector<TriangulationFace> TriangulationCellHandle<2>::faces() const;
-  template <>
-  TriangulationFace TriangulationCellHandle<2>::face(std::int64_t index) const;
   template <>
   TriangulationCellHandle<2>
   TriangulationCellHandle<2>::neighbor_child_on_subface(std::int64_t face,

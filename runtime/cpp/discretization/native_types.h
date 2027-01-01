@@ -66,6 +66,10 @@ namespace py_dealii
                 unsigned int n_cells, bool colorize);
 
     void
+    cylinder_shell(double length, double inner_radius, double outer_radius,
+                   unsigned int n_radial_cells, unsigned int n_axial_cells, bool colorize);
+
+    void
     parallelogram(const std::array<double, spacedim> &origin,
                   const std::array<double, spacedim> &edge_u,
                   const std::array<double, spacedim> &edge_v);
@@ -166,7 +170,8 @@ namespace py_dealii
 
   private:
     friend class CellData;
-    friend class TriangulationFace;
+    template <int>
+    friend class TriangulationFaceHandle;
 
     void
     validate_local_adaptation() const;
@@ -296,6 +301,10 @@ namespace py_dealii
   void TriangulationHandle<2, 2>::create_triangulation_with_removed_cells(
     const TriangulationHandle<2, 2> &,
     const std::set<dealii::Triangulation<2>::active_cell_iterator> &);
+
+  template <>
+  void TriangulationHandle<3, 3>::cylinder_shell(double, double, double,
+                                               unsigned int, unsigned int, bool);
 
   template <>
   bool TriangulationHandle<2, 2>::has_affine_cells() const;

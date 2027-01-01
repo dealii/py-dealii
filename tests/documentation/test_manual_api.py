@@ -139,6 +139,7 @@ def test_dimension_capabilities_match_generator_invocation_and_member_scopes():
             "line_segment": ((zero, first_axis), {(1, 2), (1, 3)}),
             "parallelogram": (((0., 0., 0.), (1., 0., 1.), (0., 1., 0.)), {(2, 3)}),
             "hyper_sphere": ((), {(2, 3)}),
+            "cylinder_shell": ((3., .8, 1., 8, 2), {(3, 3)}),
         }
         for name, (args, supported) in generators.items():
             tria = context.Triangulation()
@@ -162,7 +163,10 @@ def test_dimension_capabilities_match_generator_invocation_and_member_scopes():
     surface = "(2, 3) quadrilateral"
     quad, triangle = "(2, 2) quadrilateral", "(2, 2) triangle"
     assert operations["Triangulation.active_cells"][volume] == "Tested"
-    assert operations["TriangulationCell.faces"][volume] == "Unsupported"
+    assert operations["TriangulationCell.faces"][volume] == "Tested"
+    assert operations["TriangulationCell.neighbor"][volume] == "Unsupported"
+    assert operations["Triangulation.plot"][volume] == "Unsupported"
+    assert operations["DoFHandler.plot"][volume] == "Unsupported"
     assert operations["Triangulation · local coarsening"][triangle] == "Unsupported"
     assert operations["SystemAssembler.add"][volume] == "Tested"
     assert operations["DoFTools.make_flux_sparsity_pattern"][quad] == "Tested"
