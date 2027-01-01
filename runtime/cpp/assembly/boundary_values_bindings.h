@@ -103,6 +103,16 @@ namespace py_dealii::assembly
                    layout, boundary, [value](const auto &) { return value; }, mapping);
                },
                nb::arg("layout"), nb::arg("boundary_id"), nb::arg("value"), nb::arg("mapping"));
+    module.def("_interpolate_vector_boundary_values",
+               [](const Layout &layout, const std::optional<dealii::types::boundary_id> boundary,
+                  const std::vector<double> &value, const Mapping &mapping,
+                  const std::vector<bool> &selection) {
+                 validate_field_mapping(layout, mapping);
+                 return interpolate_constant_vector_trace(layout.native(), mapping, boundary,
+                                                          value, selection);
+               },
+               nb::arg("layout"), nb::arg("boundary_id").none(), nb::arg("value"),
+               nb::arg("mapping"), nb::arg("selection"));
     module.def("_interpolate_coordinate_boundary_values",
                &interpolate_boundary_values<dim, spacedim>,
                nb::arg("layout"), nb::arg("boundary_id"), nb::arg("value"), nb::arg("mapping"));

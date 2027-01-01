@@ -1,6 +1,7 @@
 #ifndef PY_DEALII_BOUNDARY_TRACE_H
 #define PY_DEALII_BOUNDARY_TRACE_H
 
+#include <deal.II/base/function_lib.h>
 #include <deal.II/fe/fe_values.h>
 #include <deal.II/numerics/vector_tools_boundary.h>
 
@@ -106,13 +107,35 @@ namespace py_dealii::assembly
 
   template <int dim, int spacedim>
   BoundaryValueMap
-  interpolate_boundary_trace(const dealii::DoFHandler<dim, spacedim> &dofs,
-                             const dealii::Mapping<dim, spacedim> &mapping,
-                             const dealii::types::boundary_id boundary,
-                             const dealii::Function<spacedim> &function)
+  interpolate_constant_vector_trace(
+    const dealii::DoFHandler<dim, spacedim> &dofs,
+    const dealii::Mapping<dim, spacedim> &mapping,
+    const std::optional<dealii::types::boundary_id> boundary,
+    const std::vector<double> &components,
+    const std::vector<bool> &selection = {})
   {
+    const auto &element = dofs.get_fe();
+    if (element.conforms(dealii::FiniteElementData<dim>::L2))
+      throw std::invalid_argument("Strong boundary interpolation requires a continuous space");
+    if (components.size() != element.n_components())
+      throw std::invalid_argument("Dirichlet value shape does not match the element");
+    for (const auto component : components)
+      if (!std::isfinite(component))
+        throw std::invalid_argument("a Dirichlet value must be finite");
+    if (!selection.empty() &&
+        (selection.size() != element.n_components() ||
+         std::find(selection.begin(), selection.end(), true) == selection.end()))
+      throw std::invalid_argument("Invalid boundary component mask");
+
+    const auto available = dofs.get_triangulation().get_boundary_ids();
+    if (boundary)
+      check_dirichlet_boundary_id(available, *boundary);
+    const dealii::Functions::ConstantFunction<spacedim> function(components);
+    const dealii::ComponentMask mask(selection);
     BoundaryValueMap values;
-    dealii::VectorTools::interpolate_boundary_values(mapping, dofs, boundary, function, values);
+    for (const auto id : available)
+      if (!boundary || *boundary == id)
+        dealii::VectorTools::interpolate_boundary_values(mapping, dofs, id, function, values, mask);
     return values;
   }
 } // namespace py_dealii::assembly

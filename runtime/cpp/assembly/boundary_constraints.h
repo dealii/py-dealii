@@ -75,22 +75,8 @@ namespace py_dealii::assembly
               dofs, mapping, index, [scalar](const auto &) { return *scalar; }));
           }
         else
-          {
-            const auto &components = std::get<std::vector<double>>(value);
-            if (components.size() != element.n_components())
-              throw std::invalid_argument("Dirichlet value shape does not match the element");
-            for (const auto component : components)
-              if (!std::isfinite(component))
-                throw std::invalid_argument("a Dirichlet value must be finite");
-
-            const auto available = dofs.get_triangulation().get_boundary_ids();
-            if (index)
-              check_dirichlet_boundary_id(available, *index);
-            const dealii::Functions::ConstantFunction<spacedim> function(components);
-            for (const auto boundary : available)
-              if (!index || *index == boundary)
-                merge(interpolate_boundary_trace(dofs, mapping, boundary, function));
-          }
+          merge(interpolate_constant_vector_trace(dofs, mapping, index,
+                                                  std::get<std::vector<double>>(value)));
       }
 
     add_prescribed_boundary_values(constraints, prescribed);
