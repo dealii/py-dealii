@@ -336,6 +336,45 @@ namespace py_dealii::detail
       return matrix;
     }
 
+    static std::shared_ptr<SystemConstraints>
+    snapshot_assembly_constraints(const std::shared_ptr<DofLayout> &layout,
+                                  const std::shared_ptr<const Mapping> &mapping,
+                                  const std::shared_ptr<SystemConstraints> &source)
+    {
+      if (!source || !mapping)
+        throw std::invalid_argument("explicit assembly requires constraints and a mapping");
+      source->validate_for(*layout);
+      validate_field_mapping(*layout, *mapping);
+      if (source->geometry_mapping && source->geometry_mapping.get() != mapping.get())
+        throw std::invalid_argument("geometry-dependent constraints must use the assembly mapping");
+      if (source->system_owned && source->mapping.get() == mapping.get())
+        return source;
+
+      auto snapshot = source->system_snapshot();
+      snapshot->mapping = mapping;
+      return snapshot;
+    }
+
+    static std::shared_ptr<SystemConstraints>
+    prepare_assembly_constraints(const std::shared_ptr<DofLayout> &layout,
+                                 const std::shared_ptr<const Mapping> &mapping,
+                                 const BoundaryValues &conditions,
+                                 const std::shared_ptr<SystemConstraints> &supplied,
+                                 const bool sampled_geometry)
+    {
+      if (supplied)
+        {
+          if (!conditions.empty())
+            throw std::invalid_argument(
+              "explicit constraints replace bcs; populate them before assembly");
+          return snapshot_assembly_constraints(layout, mapping, supplied);
+        }
+      auto constraints = SystemConstraints::prepare_with_mapping(
+        layout, mapping, conditions, /*allow_curved=*/true, sampled_geometry);
+      constraints->system_owned = true;
+      return constraints;
+    }
+
     template <typename Evaluate>
     static auto
     assemble_joint(const std::shared_ptr<DofLayout> &layout,
@@ -385,7 +424,9 @@ namespace py_dealii::detail
                     const CellRule &rule,
                     const KernelForm &bilinear,
                     const KernelForm &linear,
-                    const BoundaryValues &conditions)
+                    const BoundaryValues &conditions,
+                    const std::shared_ptr<SystemConstraints> &supplied,
+                    const bool sampled_geometry)
     {
       const auto &dofs = layout->native();
       if (dofs.get_fe().n_components() != 1 &&
@@ -397,8 +438,8 @@ namespace py_dealii::detail
       assembly::detail::validate_components(linear.layout, dofs.get_fe().n_components());
       const auto quadrature =
         resolve_cell_rule(layout->triangulation()->native_reference_cell(), rule);
-      const auto constraints = SystemConstraints::prepare_with_mapping(
-        layout, mapping, conditions, /*allow_curved=*/true);
+      const auto constraints =
+        prepare_assembly_constraints(layout, mapping, conditions, supplied, sampled_geometry);
       CellKernel evaluate_matrix(bilinear, dofs);
       CellKernel evaluate_rhs(linear, dofs);
       dealii::FEValues<dim, spacedim> values(*mapping, dofs.get_fe(), quadrature,
@@ -450,10 +491,12 @@ namespace py_dealii::detail
                             const std::shared_ptr<const Mapping> &mapping,
                             typename GroupedIntegrals::VolumeRules volume,
                             typename GroupedIntegrals::ExteriorRules exterior,
-                            const BoundaryValues &conditions)
+                            const BoundaryValues &conditions,
+                            const std::shared_ptr<SystemConstraints> &supplied,
+                            const bool sampled_geometry)
     {
-      const auto constraints = SystemConstraints::prepare_with_mapping(
-        layout, mapping, conditions, /*allow_curved=*/true);
+      const auto constraints =
+        prepare_assembly_constraints(layout, mapping, conditions, supplied, sampled_geometry);
       GroupedIntegrals evaluate(layout->native(), *mapping, {2, 1},
                                 std::move(volume), std::move(exterior));
       return assemble_joint(layout, constraints, [&](const auto &cell) {
@@ -753,7 +796,8 @@ namespace py_dealii::detail
         });
       register_affine_constraints(module, &apply_constraints);
       register_boundary_values<dim, spacedim>(module);
-      module.def("prepare_constraints", &SystemConstraints::prepare, "layout"_a, "mapping"_a, "bcs"_a);
+      module.def("prepare_constraints", &SystemConstraints::prepare,
+                 "layout"_a, "mapping"_a, "bcs"_a, "sampled_geometry"_a = false);
       if constexpr (dim == 2 && spacedim == 2)
         module.def("apply_matrix_free", &apply_matrix_free, "layout"_a, "mapping"_a,
                    "quadrature_points_per_axis"_a, "form"_a, "constraints"_a,
@@ -778,8 +822,11 @@ namespace py_dealii::detail
         }
       module.def("assemble_form", &assemble_form, "layout"_a, "mapping"_a,
                  "quadrature_points_per_axis"_a, "form"_a);
+      module.def("_snapshot_assembly_constraints", &snapshot_assembly_constraints,
+                 "layout"_a, "mapping"_a, "constraints"_a);
       module.def("assemble_system", &assemble_system, "layout"_a, "mapping"_a,
-                 "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a);
+                 "quadrature_points_per_axis"_a, "bilinear"_a, "linear"_a, "bcs"_a,
+                 "constraints"_a.none() = nb::none(), "sampled_geometry"_a = false);
       module.def("solve_serial", &solve_assembled, "matrix"_a, "rhs"_a,
                  "constraints"_a, "backend"_a);
       module.def("_solve_serial_report", &solve_assembled_report, "matrix"_a, "rhs"_a,
@@ -802,7 +849,8 @@ namespace py_dealii::detail
           module.def("_assemble_grouped_form", &assemble_grouped_form, "layout"_a,
                      "mapping"_a, "rank"_a, "volume"_a, "exterior"_a);
           module.def("_assemble_grouped_system", &assemble_grouped_system, "layout"_a,
-                     "mapping"_a, "volume"_a, "exterior"_a, "bcs"_a);
+                     "mapping"_a, "volume"_a, "exterior"_a, "bcs"_a,
+                     "constraints"_a.none() = nb::none(), "sampled_geometry"_a = false);
           using LocalCellAssembly = LocalCellEvaluator<KernelForm>;
           nb::class_<LocalCellAssembly>(module, "_LocalCellAssembly")
             .def(nb::init<std::shared_ptr<DofLayout>, std::shared_ptr<const Mapping>,

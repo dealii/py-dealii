@@ -1848,7 +1848,7 @@ d.QIterated(base, repeats)
 d.Quadrature(points, weights)
 d.DirichletBC(space, value, boundary)
 d.assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
-d.assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
+d.assemble_system(a, L, bcs=(), *, constraints=None, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 dealii.assembly.assemble_residual(form, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 dealii.assembly.assemble_tangent(form, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
 dealii.assembly.assemble_nonlinear_system(tangent, residual, constraints, *, mapping=None, quadrature=None, cache_dir=None, compiler="c++")
@@ -1911,13 +1911,14 @@ The [Kelly estimator](#kelly-error-indicators) accepts `QGauss`.
 
 Pass `mapping=` to choose a map compatible with the triangulation's reference
 cell. The defaults are Q1 on quadrilaterals and linear simplex geometry on
-triangles. Form-based solves and assembly with finite element fields require
-a degree-one map and use it for integration and prescribed boundary values.
+triangles. The selected mapping determines the integration geometry and
+the points used for prescribed boundary values.
 
 On a serial 2D quadrilateral mesh, `assemble` accepts curved `MappingQ`
 for rank-zero forms without discrete fields and for scalar Q1 forms.
 `assemble_system` and linear `solve` use the same mapping for scalar Q1
-forms and Dirichlet interpolation. Cell and exterior integrals use
+forms and Dirichlet interpolation. Use a degree-one mapping for other
+finite element field assembly and solve paths. Cell and exterior integrals use
 physical points, gradients, outward normals and `JxW` from the supplied
 geometry. Geometry-only forms need no function space or DoF handler.
 A named rule such as `QGauss(4)` can serve cell and face terms in the
@@ -1967,6 +1968,33 @@ rule = d.QGauss(V.finite_element.degree + 1)
 system = d.assemble_system(a, L, bcs=[bc], quadrature=rule)
 report = d.solve(a == L, u, bcs=[bc], quadrature=rule)
 ```
+
+Pass a complete closed [`AffineConstraints`](#affine-constraints) object
+on the current DoF layout to `assemble_system(..., constraints=c)` or to
+the linear equation overload `solve(a == L, u, constraints=c)`. Include
+any required hanging-node rows on adaptive meshes and populate essential
+boundary values on the same object before closing. Here `i` is a DoF with
+no hanging or essential relation and `j` and `k` are its masters.
+
+```python
+dh = V.dof_handler
+c = d.AffineConstraints(dh)
+d.DoFTools.make_hanging_node_constraints(dh, c)
+d.VectorTools.interpolate_boundary_values(dh, 0, prescribed_value, c)
+c.add_constraint(i, [(j, 0.5), (k, 0.5)])
+c.close()
+system = d.assemble_system(a, L, constraints=c, quadrature=rule)
+report = d.solve(system, u)
+```
+
+A closed empty object requests unconstrained assembly. Omitting
+`constraints` or passing `None` uses automatic hanging-node relations
+and the supplied `bcs`. To combine a custom row with essential values,
+populate them on the explicit object as shown above. If you evaluate a
+coordinate expression or callback for boundary values, use the same
+mapping instance for assembly. When `mapping` is omitted, assembly
+reuses that instance. The system keeps a snapshot of the rows used to
+expand its matrix, lift its load and reconstruct the solved field.
 
 With an explicit prescription, every integral in the form or form pair
 uses that prescription. Named and iterated rules resolve on each

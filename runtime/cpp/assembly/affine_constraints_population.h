@@ -107,7 +107,8 @@ namespace py_dealii::assembly
   populate_boundary_constraints(LayoutConstraints<Layout, dim, spacedim> &state,
                                 const std::shared_ptr<Layout> &layout,
                                 const std::uint64_t generation,
-                                const BoundaryValueMap &values)
+                                const BoundaryValueMap &values,
+                                const std::shared_ptr<const dealii::Mapping<dim, spacedim>> &mapping)
   {
     const auto &dofs = check_constraint_population(state, *layout);
     if (layout->layout_generation() != generation)
@@ -122,9 +123,14 @@ namespace py_dealii::assembly
           throw std::invalid_argument("a Dirichlet value must be finite");
       }
 
+    if (mapping && state.geometry_mapping && mapping.get() != state.geometry_mapping.get())
+      throw std::invalid_argument("geometry-dependent constraints must use the same mapping");
+
     auto prescribed = state.prescribed;
     merge_prescribed_boundary_values(prescribed, values);
     state.prescribed.swap(prescribed);
+    if (mapping)
+      state.geometry_mapping = mapping;
     state.size = dofs.n_dofs();
     state.generation = generation;
     state.layout = layout;

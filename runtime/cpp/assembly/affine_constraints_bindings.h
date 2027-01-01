@@ -127,6 +127,7 @@ namespace py_dealii::assembly
       .def_prop_ro("dim", [](const State &) { return dim; })
       .def_prop_ro("spacedim", [](const State &) { return spacedim; })
       .def_prop_ro("_mapping", [](const State &state) { return state.mapping; })
+      .def_prop_ro("_geometry_mapping", [](const State &state) { return state.geometry_mapping; })
       .def("is_constrained", [](const State &state, nb::handle i) {
         state.validate();
         return state.constraints.is_constrained(constraint_index(i, state.size));
@@ -153,7 +154,9 @@ namespace py_dealii::assembly
       }, "values"_a)
       .def("homogeneous", &State::homogeneous)
       .def("_validate_for", &State::validate_for, "layout"_a)
-      .def("_system_snapshot", &State::system_snapshot);
+      .def("_system_snapshot", [](const std::shared_ptr<State> &state) {
+        return state->system_owned ? state : state->system_snapshot();
+      });
 
     if constexpr (dim == 2 && spacedim == 2)
       {
@@ -200,7 +203,7 @@ namespace py_dealii::assembly
           .def("_populate_hanging", &populate_hanging_constraints<Layout, dim, spacedim>,
                "layout"_a)
           .def("_populate_boundary", &populate_boundary_constraints<Layout, dim, spacedim>,
-               "layout"_a, "generation"_a, "values"_a);
+               "layout"_a, "generation"_a, "values"_a, "mapping"_a.none() = nb::none());
       }
   }
 } // namespace py_dealii::assembly

@@ -210,19 +210,21 @@ def solve(equation: AssembledSystem, u: Function, *, solver=..., linear_solver=.
 
 
 @overload
-def solve(equation: Equation, u: Function, rhs_or_bcs=..., *, bcs=..., mapping=None,
-          quadrature=None, solver=..., linear_solver=..., nonlinear_solver=...,
+def solve(equation: Equation, u: Function, rhs_or_bcs=..., *, bcs=..., constraints=None,
+          mapping=None, quadrature=None, solver=..., linear_solver=..., nonlinear_solver=...,
           cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options) -> SolveReport: ...
 
 
-def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None,
-          solver=_UNSET, linear_solver=_UNSET, nonlinear_solver=_UNSET,
+def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=None,
+          quadrature=None, solver=_UNSET, linear_solver=_UNSET, nonlinear_solver=_UNSET,
           cache_dir=None, compiler="c++", J=None, initial_guess=_UNSET, **solver_options):
     """Solve a matrix and RHS, assembled system, linear equation, or nonlinear residual.
 
     With a SparseMatrix, the third positional argument is the numerical NumPy
     RHS. Iterative solves start from zero and use the provided algebraic system.
     Pass boundary conditions positionally or with bcs for UFL equations.
+    On a linear UFL equation, constraints can supply the complete closed set
+    in place of automatic hanging and boundary constraints.
 
     For CG on a symmetric positive definite system, the linear entry points
     accept preconditioner ("ssor" or "identity"), omega (SSOR only), rtol,
@@ -248,7 +250,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
     solver = _select_linear_solver(solver, linear_solver, solver_options)
     if not isinstance(u, Function):
         raise TypeError("Expected a deal.II Function as the solution")
-    _check_dimensions("solve", equation, u, J, mapping)
+    _check_dimensions("solve", equation, u, J, mapping, constraints)
     is_residual = (
         isinstance(equation, Equation) and isinstance(equation.lhs, ufl.Form)
         and isinstance(equation.rhs, (int, float)) and equation.rhs == 0
@@ -259,6 +261,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
     if not isinstance(equation, (Equation, AssembledSystem)):
         if not isinstance(equation, _native().SparseMatrix):
             raise TypeError("Expected a UFL equation, an AssembledSystem or a SparseMatrix")
+        if constraints is not None:
+            raise TypeError("constraints requires a linear UFL equation")
         if (bcs is not ... or mapping is not None or quadrature is not None
                 or cache_dir is not None or compiler != "c++" or J is not None):
             raise TypeError("Assembly, boundary and Newton options require a UFL equation")
@@ -274,6 +278,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
     _check_dimensions("solve", bcs)
 
     if isinstance(equation, AssembledSystem):
+        if constraints is not None:
+            raise TypeError("An AssembledSystem already has its constraints")
         if bcs or mapping is not None or quadrature is not None:
             raise TypeError("Pass boundary conditions, mapping and quadrature when assembling the system")
         if cache_dir is not None or compiler != "c++" or J is not None:
@@ -291,6 +297,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
     else:
         a, L = equation.lhs, equation.rhs
         if is_residual:
+            if constraints is not None:
+                raise TypeError("constraints requires a linear UFL equation")
             if initial_guess is not _UNSET:
                 raise TypeError("initial_guess requires solver='cg' on a linear system")
             pair = _current_dimensions()
@@ -319,7 +327,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
     initial_field = None if initial_guess is _UNSET else u.snapshot()[1].tolist()
     if system is None:
         system = assemble_system(
-            a, L, bcs, mapping=mapping, quadrature=quadrature, cache_dir=cache_dir, compiler=compiler,
+            a, L, bcs, constraints=constraints, mapping=mapping, quadrature=quadrature,
+            cache_dir=cache_dir, compiler=compiler,
         )
     result = _native()._solve_serial_report(
         system.matrix, system.rhs.tolist(), system.constraints, solver,

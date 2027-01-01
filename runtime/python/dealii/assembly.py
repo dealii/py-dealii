@@ -441,11 +441,24 @@ def assemble(form, *, mapping=None, quadrature=None, cache_dir=None, compiler="c
     return np.asarray(result) if rank == 1 else result
 
 
-def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=None, compiler="c++"):
-    """Jointly assemble the full operator and lifted RHS on one geometry."""
+def assemble_system(a, L, bcs=(), *, constraints=None, mapping=None, quadrature=None,
+                    cache_dir=None, compiler="c++"):
+    """Jointly assemble the full operator and lifted RHS on one geometry.
+
+    With constraints, pass the complete closed set on the current DoF layout.
+    It replaces automatic hanging and Dirichlet constraints, even if empty.
+    The returned system owns a snapshot of the rows it uses to reconstruct fields.
+    """
     bcs = tuple(bcs)
-    _check_dimensions("assemble_system", a, L, bcs, mapping)
+    _check_dimensions("assemble_system", a, L, bcs, constraints, mapping)
     native = _native()
+    if constraints is not None:
+        if bcs:
+            raise ValueError("Explicit constraints replace bcs. Populate them before assembly.")
+        if not isinstance(constraints, native.AffineConstraints):
+            raise TypeError("Expected dealii AffineConstraints")
+        if mapping is None:
+            mapping = constraints._geometry_mapping
     mapping = _mapping_for_forms(
         a, L, mapping=mapping, allow_curved=hasattr(native, "_assemble_grouped_system"),
     )
@@ -455,6 +468,10 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
         raise ValueError("assemble_system expects a bilinear form and a linear form")
     space = forms[0].test_space
     _check_curved_field_space(space, mapping_degree)
+    if constraints is not None:
+        constraints = native._snapshot_assembly_constraints(
+            space.dof_handler._handle, mapping, constraints,
+        )
     if any(_has_exterior_integrals(form) for form in forms):
         if not hasattr(native, "_assemble_grouped_system"):
             raise NotImplementedError(
@@ -463,19 +480,20 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
         groups = tuple(form.prepare_groups() for form in forms)
         rules = _integration_rules(forms, space, quadrature, mapping_degree=mapping_degree)
         volume, exterior = _native_integral_batches(groups, rules, space)
-        conditions = _boundary_values(space, bcs, mapping)
+        conditions, sampled_geometry = _boundary_values(space, bcs, mapping)
         for group in groups:
             for prepared in group:
                 prepared.validate_layout()
         matrix, rhs, affine_constraints = native._assemble_grouped_system(
-            space.dof_handler._handle, mapping, volume, exterior, conditions,
+            space.dof_handler._handle, mapping, volume, exterior, conditions, constraints,
+            sampled_geometry,
         )
     else:
         prepared = tuple(form.prepare() for form in forms)
         for form in prepared:
             _check_spaces(form, space, allow_vector=True)
         rule = _cell_assembly_rule(forms, space, quadrature, mapping_degree=mapping_degree)
-        conditions = _boundary_values(space, bcs, mapping)
+        conditions, sampled_geometry = _boundary_values(space, bcs, mapping)
         a_kernel, L_kernel = (
             _native_kernel(form, component_aware=bool(space.ufl_element().reference_value_shape))
             for form in prepared
@@ -483,7 +501,8 @@ def assemble_system(a, L, bcs=(), *, mapping=None, quadrature=None, cache_dir=No
         for form in prepared:
             form.validate_layout()
         matrix, rhs, affine_constraints = native.assemble_system(
-            space.dof_handler._handle, mapping, rule, a_kernel, L_kernel, conditions,
+            space.dof_handler._handle, mapping, rule, a_kernel, L_kernel, conditions, constraints,
+            sampled_geometry,
         )
     space.validate_layout()
     return AssembledSystem._from_space(matrix, np.asarray(rhs), affine_constraints, space)
@@ -516,7 +535,7 @@ def _boundary_values(space, bcs, mapping):
         values = evaluate_boundary_callback(space.dof_handler, boundary, callback, mapping)
         space.validate_layout()
         conditions[position] = (boundary, values)
-    return conditions
+    return conditions, bool(callback_conditions)
 
 
 def prepare_constraints(space, bcs=(), *, mapping=None):
@@ -524,8 +543,10 @@ def prepare_constraints(space, bcs=(), *, mapping=None):
     bcs = tuple(bcs)
     _check_dimensions("prepare_constraints", space, bcs, mapping)
     mapping = _resolve_mapping(space.triangulation, mapping)
-    conditions = _boundary_values(space, bcs, mapping)
-    constraints = _native().prepare_constraints(space.dof_handler._handle, mapping, conditions)
+    conditions, sampled_geometry = _boundary_values(space, bcs, mapping)
+    constraints = _native().prepare_constraints(
+        space.dof_handler._handle, mapping, conditions, sampled_geometry,
+    )
     space.validate_layout()
     return constraints
 
