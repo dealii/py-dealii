@@ -12,6 +12,7 @@
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/mapping_q1.h>
+#include <deal.II/grid/grid_tools_geometry.h>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
@@ -72,6 +73,12 @@ namespace py_dealii
           diameters[cell->active_cell_index()] = cell->diameter();
         return diameters;
       })
+      .def("_minimal_cell_diameter", [](const Mesh &mesh, const Mapping &mapping) {
+        return dealii::GridTools::minimal_cell_diameter(mesh.native(), mapping);
+      }, nb::arg("mapping"))
+      .def("_maximal_cell_diameter", [](const Mesh &mesh, const Mapping &mapping) {
+        return dealii::GridTools::maximal_cell_diameter(mesh.native(), mapping);
+      }, nb::arg("mapping"))
       .def("boundary_ids", &Mesh::boundary_ids);
 
     if constexpr (dim == spacedim)
