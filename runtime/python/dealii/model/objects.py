@@ -475,6 +475,16 @@ class FunctionSpace(ufl.FunctionSpace):
         return tuple(_FunctionSpaceLevel(self, level, generation)
                      for level in range(self.triangulation.n_levels()))
 
+    def interior_faces(self):
+        """Iterate physical interior faces and subfaces once on the current layout.
+
+        On conforming faces the smaller active cell index is plus. At hanging
+        interfaces the coarse cell is plus and has a subface number. None
+        denotes a whole face. Repeating the traversal starts a fresh iterator.
+        """
+        self.validate_layout()
+        return _native_operation(self.dof_handler._handle, "interior_faces")()
+
     def validate_layout(self):
         """Reject reads and writes after mesh changes or DoF layout changes."""
         if self.triangulation.generation != self._triangulation_generation:

@@ -255,6 +255,31 @@ checks succeed. Missing UMFPACK and numerical failures raise
 
 Useful native starting points include deal.II [step-4](https://github.com/dealii/dealii/blob/master/examples/step-4/step-4.cc), [step-15](https://github.com/dealii/dealii/blob/master/examples/step-15/step-15.cc), [step-22](https://github.com/dealii/dealii/blob/master/examples/step-22/step-22.cc) and [step-66](https://github.com/dealii/dealii/blob/master/examples/step-66/step-66.cc). Check names against the selected installed release.
 
+### Interior face and trace evaluation
+
+Use `space.interior_faces()` for a restartable traversal of physical
+interior faces. A conforming face has the smaller active cell index on its
+plus side. On a hanging interface, each fine face contributes one record and
+the coarse cell is plus. A subface number is an index on the coarse face.
+`None` means a whole face. For an explicit orientation, pass the two
+`(cell, face, subface)` triples to `reinit` in the desired order.
+
+```python
+interface_values = d.FEInterfaceValues(space, d.QGauss(2))
+for interface in space.interior_faces():
+    interface_values.reinit(interface)
+    trace_jump = interface_values.get_jump_in_function_values(u)
+    points = interface_values.plus.quadrature_points
+    weights = interface_values.plus.JxW
+```
+
+The two scalar traces use the same physical quadrature order, with outward
+normals on their respective sides. Joint indices deduplicate shared
+continuous DoFs. Indices missing from a side are marked `None` in the
+joint-to-local map. The traversal and side views check their layout.
+Reinitialization retires previous side views, while returned arrays remain
+independent read-only snapshots.
+
 ## 5. Dimension contexts
 
 The [proposed dimension context API](dimensions-contract.md) specifies how
