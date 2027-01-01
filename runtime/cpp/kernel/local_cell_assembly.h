@@ -7,6 +7,7 @@
 
 #include <nanobind/ndarray.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
@@ -43,9 +44,14 @@ namespace py_dealii::assembly
       , exterior_rules(std::move(exterior_rules))
     {
       const auto &dofs = this->layout->native();
-      this->layout->triangulation()->validate_mapping(*this->mapping);
+      const auto &mesh = *this->layout->triangulation();
+      mesh.validate_mapping(*this->mapping);
+      const bool affine_hessians = std::any_of(this->volume_rules.begin(),
+                                                this->volume_rules.end(),
+                                                &Volume::needs_hessian_samples) &&
+                                    mesh.has_affine_cells();
       for (const auto &rule : this->volume_rules)
-        volume.emplace_back(dofs, *this->mapping, *element, rule);
+        volume.emplace_back(dofs, *this->mapping, *element, rule, affine_hessians);
       for (const auto &rule : this->exterior_rules)
         exterior.emplace_back(dofs, *this->mapping, *element, rule);
     }

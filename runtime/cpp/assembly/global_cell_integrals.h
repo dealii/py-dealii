@@ -3,6 +3,7 @@
 
 #include "kernel/integral_batch.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace py_dealii::assembly
@@ -21,16 +22,24 @@ namespace py_dealii::assembly
     using VolumeRules = std::vector<typename Volume::Description>;
     using ExteriorRules = std::vector<typename Exterior::Description>;
 
+    static bool
+    needs_hessian_samples(const VolumeRules &rules)
+    {
+      return std::any_of(rules.begin(), rules.end(), &Volume::needs_hessian_samples);
+    }
+
     GlobalCellIntegrals(const Dofs &dofs, const Mapping &mapping,
                         std::vector<unsigned int> ranks,
-                        VolumeRules volume_rules, ExteriorRules exterior_rules)
+                        VolumeRules volume_rules, ExteriorRules exterior_rules,
+                        const bool affine_hessians = false)
       : GlobalCellIntegrals(&dofs, mapping, dofs.get_fe(), std::move(ranks),
-                            std::move(volume_rules), std::move(exterior_rules))
+                            std::move(volume_rules), std::move(exterior_rules), affine_hessians)
     {}
 
     GlobalCellIntegrals(const Dofs *dofs, const Mapping &mapping, const Element &element,
                         std::vector<unsigned int> ranks,
-                        VolumeRules volume_rules, ExteriorRules exterior_rules)
+                        VolumeRules volume_rules, ExteriorRules exterior_rules,
+                        const bool affine_hessians = false)
       : ranks(std::move(ranks))
       , totals(this->ranks.size())
     {
@@ -41,7 +50,7 @@ namespace py_dealii::assembly
         else if (this->ranks[i] == 2)
           totals[i].matrix.reinit(n_dofs, n_dofs);
 
-      const auto add_batches = [&](auto &rules, auto &batches) {
+      const auto add_batches = [&](auto &rules, auto &batches, const bool affine_cell) {
         for (auto &rule : rules)
           {
             for (const auto &[index, marker, kernel] : rule.second)
@@ -53,11 +62,11 @@ namespace py_dealii::assembly
                   throw std::invalid_argument("vector assembly requires component-aware kernels");
                 detail::validate_components(kernel->layout, element.n_components());
               }
-            batches.emplace_back(dofs, mapping, element, std::move(rule));
+            batches.emplace_back(dofs, mapping, element, std::move(rule), affine_cell);
           }
       };
-      add_batches(volume_rules, volume);
-      add_batches(exterior_rules, exterior);
+      add_batches(volume_rules, volume, affine_hessians);
+      add_batches(exterior_rules, exterior, false);
     }
 
     template <typename Cell>

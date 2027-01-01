@@ -129,6 +129,8 @@ def _slot_layout(slot):
     fields = asdict(slot)
     if slot.side is None:
         del fields["side"]
+    if slot.second_axis is None:
+        del fields["second_axis"]
     return fields
 
 
@@ -180,6 +182,8 @@ def compile_kernel(
                 integral=form.integral_type, subdomain_id=form.subdomain_id,
                 quadrature_degree=form.quadrature_degree,
             )
+    if any(field.slot.second_axis is not None for field in form.inputs):
+        layout["version"] = 7
     manifest = json.dumps(layout, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(
         repr((manifest, header, _WRAPPER, executable, version, flags, platform.platform())).encode()

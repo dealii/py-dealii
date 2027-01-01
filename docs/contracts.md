@@ -66,7 +66,12 @@ from `FEValues` sampling on a cell's quadrature points.
 
 1. Read the actual UFL domain, arguments, coefficients, constants and integral metadata. Check rank 0, 1 or 2, test argument 0 and trial argument 1 where present. Reject unsupported integrals, mixed domains, complex data and unsupported elements with a diagnostic identifying the offending form or terminal.
 2. Expand derivatives and tensor algebra in real mode. Keep gradients in physical coordinates on the integration domain. For hyperelasticity these are reference-body coordinates. Leave geometric pullbacks and integration weights to deal.II. Isolate version-sensitive [UFL processing](https://docs.fenicsproject.org/ufl/main/_modules/ufl/algorithms/compute_form_data.html) in one adapter.
-3. Produce an ordered list of required inputs. Each entry describes source, symbolic operand number, value or gradient, shape and scalar offset. Record coordinates only where used. Preserve a deterministic map back to the original operands after UFL renumbering.
+3. Produce an ordered list of required inputs. Each entry describes source,
+   symbolic operand number, sampled quantity, shape and scalar offset.
+   Physical gradients record one axis. Coefficient Hessians record the inner
+   and outer physical axes in that order. Record coordinates only where used.
+   Preserve a deterministic map back to the original operands after UFL
+   renumbering.
 4. Factor test and trial components out of the expression graph. Propagate sums and products by argument dependence. Verify linearity separately in each argument. Denominators and nonlinear functions may depend on coefficients. Reject nonlinear dependence on a form argument. Report unsupported nodes instead of silently evaluating them in Python.
 5. Produce scalar expression graphs for the outputs. Share common subexpressions within each kernel. Preserve the full logical output layout even when expressions vanish. Keep a readable dump of terminal mappings, required flags and generated expressions.
 
