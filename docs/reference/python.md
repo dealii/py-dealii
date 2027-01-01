@@ -1911,6 +1911,41 @@ grid = s.DataOut(solution=u, error=local_l2).to_pyvista()
 grid.plot(scalars="error", preference="cell", show_edges=True)
 ```
 
+## Quadrature extrema
+
+```text wrap
+d.quadrature_max(expression, *, quadrature, mapping=None)
+d.quadrature_min(expression, *, quadrature, mapping=None)
+d.cell_max(expression, *, quadrature, mapping=None)
+d.cell_min(expression, *, quadrature, mapping=None)
+```
+
+On a serial planar mesh, use the module or `d.Dimensions(2)` to reduce
+samples of a real scalar UFL expression. The expression supplies the
+triangulation and any discrete operands. Fields in an expression share a
+current DoF handler. Coordinates, constants, and scalar expressions of
+field values and physical gradients also work. In this example `u` is a
+vector-valued discrete field.
+
+```python
+speed = ufl.sqrt(ufl.inner(u, u))
+maximum_speed = d.quadrature_max(speed, quadrature=d.QGauss(2))
+cell_speed = d.cell_max(speed, quadrature=d.QGauss(2))
+```
+
+The named or explicit quadrature resolves on each cell's reference entity.
+`mapping=` selects the physical sample points and gradient transformation.
+The operations discard quadrature weights and JxW. The largest or smallest
+sample depends on the selected points and may differ from a continuous
+extremum between those points. For manual evaluation, use `FEValues` with
+that same rule and apply NumPy's reduction to the samples.
+
+The global operations return floats. The cellwise operations return
+`CellData` ordered by current active-cell index, usable with either a cell
+or an integer index. Sampling uses one committed operand snapshot.
+An empty mesh selection, nonfinite sample or stale layout raises an error.
+Mesh refinement or coarsening invalidates previously returned `CellData`.
+
 ## Quadrature, constraints and assembly
 
 ```text wrap

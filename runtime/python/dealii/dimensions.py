@@ -65,6 +65,10 @@ _SUBMODULE_OPERATIONS = {
     "assemble_tangent": "assembly",
     "assemble_nonlinear_system": "assembly",
     "solve_nonlinear": "nonlinear.variational",
+    "cell_max": "quadrature_extrema",
+    "cell_min": "quadrature_extrema",
+    "quadrature_max": "quadrature_extrema",
+    "quadrature_min": "quadrature_extrema",
 }
 
 _LINEAR_OPERATIONS = {
