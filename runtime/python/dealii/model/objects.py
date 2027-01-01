@@ -125,6 +125,22 @@ class Triangulation:
         """Return the deal.II default linear mapping for the populated grid."""
         return self._handle.get_default_mapping()
 
+    def copy_triangulation(self, source):
+        """Populate this empty planar grid with an independent native copy."""
+        if not isinstance(source, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        _check_dimensions("Triangulation.copy_triangulation", source,
+                          expected=(self.dim, self.spacedim))
+        _native_operation(self._handle, "copy_triangulation")(source._handle)
+
+    def copy(self):
+        """Return a new triangulation with this grid's native geometry and hierarchy."""
+        from ..dimensions import Dimensions
+
+        result = Dimensions(self.dim, self.spacedim).Triangulation()
+        result.copy_triangulation(self)
+        return result
+
     def n_active_cells(self):
         return self._handle.n_active_cells()
 

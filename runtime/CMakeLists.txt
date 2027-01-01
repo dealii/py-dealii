@@ -121,7 +121,8 @@ if(BUILD_TESTING)
     cpp/pairs/types_2_2.cc
     cpp/pairs/types_3_3.cc
     cpp/discretization/triangulation_cells.cc
-    cpp/discretization/dof_cells.cc)
+    cpp/discretization/dof_cells.cc
+    cpp/discretization/step_one_grids.cc)
   target_include_directories(test_native_cells PRIVATE cpp)
   target_link_libraries(test_native_cells PRIVATE dealii::dealii)
   add_test(NAME native_cells COMMAND test_native_cells)

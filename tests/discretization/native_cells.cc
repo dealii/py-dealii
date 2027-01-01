@@ -57,6 +57,44 @@ namespace
   }
 
   void
+  check_mesh_copy()
+  {
+    auto source = std::make_shared<Mesh>();
+    source->generate_unit_square(2, 2, true);
+    auto first = source->native().begin_active();
+    first->set_material_id(9);
+    first->set_user_flag();
+    first->set_user_index(37);
+    TriangulationCell(source, first, source->generation()).set_refine_flag();
+
+    Mesh destination;
+    destination.copy_triangulation(*source);
+    dealii::Triangulation<2> reference;
+    reference.copy_triangulation(source->native());
+    const auto &actual = destination.native();
+
+    check(actual.n_active_cells() == reference.n_active_cells(), "copied cell count differs");
+    check(actual.get_boundary_ids() == reference.get_boundary_ids(), "copied boundary IDs differ");
+    const auto copied = actual.begin_active();
+    const auto expected = reference.begin_active();
+    check(copied->material_id() == expected->material_id() && copied->material_id() == 9,
+          "copy must keep the cell material ID");
+    check(copied->user_flag_set() && copied->user_index() == 37,
+          "copy must keep native cell flags and user indices");
+    check(copied->refine_flag_set() == expected->refine_flag_set() && copied->refine_flag_set(),
+          "copy must keep pending refinement flags");
+
+    source->execute_coarsening_and_refinement();
+    check(source->native().n_active_cells() > actual.n_active_cells(), "source refinement did not run");
+    check(actual.n_active_cells() == 4 && copied->refine_flag_set(), "copy changed with source");
+    source.reset();
+    destination.execute_coarsening_and_refinement();
+    reference.execute_coarsening_and_refinement();
+    check(actual.n_active_cells() == reference.n_active_cells(),
+          "copied grid changed its refinement after source release");
+  }
+
+  void
   check_coarse_fine_neighbors()
   {
     auto owner = std::make_shared<Mesh>();
@@ -171,6 +209,7 @@ main()
   try
     {
       check_coarse_fine_neighbors();
+      check_mesh_copy();
       check_triangle_geometry();
       check_dof_layouts();
       return 0;
