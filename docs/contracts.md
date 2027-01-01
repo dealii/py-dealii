@@ -352,6 +352,31 @@ joint-to-local map. The traversal and side views check their layout.
 Reinitialization retires previous side views, while returned arrays remain
 independent read-only snapshots.
 
+### Serial iterative stopping
+
+`SolverControl(max_iterations, tolerance)` uses an absolute residual
+target. `ReductionControl(max_iterations, tolerance, reduction)` also
+accepts a residual at or below the requested fraction of the initial norm.
+`IterationNumberControl(max_iterations, tolerance)` can accept a finite
+iterate at its cap and reports `accepted_iteration_limit` when the residual
+target is still unmet. A normal tolerance check may stop it earlier.
+A standard control still reports exhaustion as failure.
+
+Pass a control to `SolverCG` or `SolverGMRES`, or use `control=` on the
+serial `solve` route. The keyword form
+`max_iterations=30, accept_max_iterations=True` selects cap acceptance.
+Do not combine a control object with explicit tolerance, reduction, cap
+or history keywords. Algorithm-specific settings remain in
+`AdditionalData`.
+
+Set `record_residual_history=True` to capture a detached tuple of the
+native solver's monitored norms, including its initial sample. This norm
+depends on the solver's residual and preconditioning settings. The
+reported algebraic and free residual norms are recomputed independently
+from the assembled equations. Each application starts with fresh history.
+Set the option to false for an empty history. Omitting it retains the
+existing standalone report containing only the final algebraic norm.
+
 ## 5. Dimension contexts
 
 The [proposed dimension context API](dimensions-contract.md) specifies how

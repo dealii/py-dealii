@@ -2,6 +2,7 @@
 #define PY_DEALII_SERIAL_SYSTEM_H
 
 #include "linear/block_ssor.h"
+#include "iteration_control.h"
 #include "linear/solver_data.h"
 
 #include <deal.II/base/config.h>
@@ -27,6 +28,7 @@ namespace py_dealii::linear
   enum class LinearTermination
   {
     solved,
+    accepted_iteration_limit,
     backend_unavailable,
     factorization_failed,
     solve_failed,
@@ -62,6 +64,7 @@ namespace py_dealii::linear
     std::optional<GMRESOptions> gmres = std::nullopt;
     std::optional<SolverData> additional_data = std::nullopt;
     std::optional<unsigned int> max_basis_size = std::nullopt;
+    IterationPolicy iteration_policy;
   };
 
   struct LinearSolveReport
@@ -75,6 +78,7 @@ namespace py_dealii::linear
     std::optional<double> initial_algebraic_residual_norm;
     std::optional<SolverData> additional_data;
     std::optional<BlockSSORData> preconditioner_additional_data;
+    std::optional<std::vector<double>> residual_history;
   };
 
   class LinearSolveError : public std::runtime_error
@@ -288,7 +292,14 @@ namespace py_dealii::linear
     report.additional_data = effective_solver_data(options);
     const auto cg_options = options.cg.value_or(CGOptions{});
     const auto gmres_options = options.gmres.value_or(GMRESOptions{});
-    std::optional<dealii::SolverControl> control;
+    std::unique_ptr<dealii::SolverControl> control;
+    const auto &policy = options.iteration_policy;
+    const auto cap = cg ? cg_options.max_iterations : gmres_options.max_iterations;
+    if (!cg && !gmres && (policy.reduction || policy.accept_max_iterations ||
+                        policy.record_history.has_value()))
+      throw std::invalid_argument("iteration policies require CG or GMRES");
+    if (policy.record_history.has_value())
+      report.residual_history.emplace();
     if (cg || gmres)
       {
         const double rhs_norm = rhs.l2_norm();
@@ -319,8 +330,8 @@ namespace py_dealii::linear
                 throw LinearSolveError("GMRES requires a finite RHS norm and residual tolerance", report);
               }
           }
-        control.emplace(cg ? cg_options.max_iterations : gmres_options.max_iterations,
-                        *report.residual_tolerance, false, false);
+        report.initial_algebraic_residual_norm = rhs_norm;
+        control = detail::make_iteration_control(cap, *report.residual_tolerance, policy);
       }
 
     // Work privately until the reconstructed result has passed all checks.
@@ -349,6 +360,11 @@ namespace py_dealii::linear
           const double value = control->last_value();
           if (std::isfinite(value))
             report.monitored_residual_norm = value;
+          if (policy.record_history.value_or(false))
+            report.residual_history = control->get_history_data();
+          if (policy.reduction)
+            report.residual_tolerance = std::max(*report.residual_tolerance,
+                                                *policy.reduction * *report.initial_algebraic_residual_norm);
         }
     };
     const auto record_residual = [&]() {
@@ -443,7 +459,14 @@ namespace py_dealii::linear
         throw LinearSolveError("The linear solve produced a non-finite algebraic residual", report);
       }
 
-    if (control && *report.residual_norm > *report.residual_tolerance)
+    if (policy.accept_max_iterations && !report.monitored_residual_norm)
+      {
+        report.termination = LinearTermination::non_finite_result;
+        throw LinearSolveError("The iteration control did not report a finite residual", report);
+      }
+    const bool accepted_cap = policy.accept_max_iterations && report.iterations >= cap &&
+                              *report.residual_norm > *report.residual_tolerance;
+    if (control && !accepted_cap && *report.residual_norm > *report.residual_tolerance)
       {
         if (cg || options.gmres)
           report.termination = LinearTermination::residual_tolerance_not_met;
@@ -483,7 +506,7 @@ namespace py_dealii::linear
         throw LinearSolveError("The reconstructed solution has a non-finite free residual", report);
       }
     report.free_residual_norm = free_norm;
-    if ((cg || options.gmres) && free_norm > *report.residual_tolerance)
+    if ((cg || options.gmres) && !accepted_cap && free_norm > *report.residual_tolerance)
       {
         report.termination = LinearTermination::residual_tolerance_not_met;
         throw LinearSolveError(cg ? "CG did not meet the reconstructed free residual tolerance" :
@@ -491,7 +514,8 @@ namespace py_dealii::linear
       }
 
     solution.swap(candidate);
-    report.termination = LinearTermination::solved;
+    report.termination = accepted_cap ? LinearTermination::accepted_iteration_limit :
+                                       LinearTermination::solved;
     return report;
   }
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from inspect import signature
 import math
 from numbers import Integral, Real
@@ -112,10 +112,32 @@ class SolverControl:
 
     max_iterations: int
     tolerance: float
+    record_residual_history: bool | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         object.__setattr__(self, "max_iterations", _iteration_limit("SolverControl", self.max_iterations))
         object.__setattr__(self, "tolerance", _absolute_control("SolverControl", "tolerance", self.tolerance))
+        if self.record_residual_history is not None and not isinstance(self.record_residual_history, bool):
+            raise TypeError("record_residual_history must be a bool")
+
+
+@dataclass(frozen=True, slots=True)
+class ReductionControl(SolverControl):
+    """Stop when the absolute tolerance or a fraction of the initial norm is reached."""
+
+    reduction: float = 1e-2
+
+    def __post_init__(self):
+        SolverControl.__post_init__(self)
+        reduction = _absolute_control("ReductionControl", "reduction", self.reduction)
+        if not 0 < reduction < 1:
+            raise ValueError("reduction must be in (0, 1)")
+        object.__setattr__(self, "reduction", reduction)
+
+
+@dataclass(frozen=True, slots=True)
+class IterationNumberControl(SolverControl):
+    """Accept the requested iteration cap, or stop earlier at the residual tolerance."""
 
 
 class PreconditionJacobi:
@@ -283,8 +305,7 @@ class SolverGMRES:
             data = data._copy()
             data.use_default_residual = False
         options["additional_data"] = data
-        return solve(matrix, solution, rhs, solver="gmres", rtol=0.0, atol=self._control.tolerance,
-                     max_iterations=self._control.max_iterations, **options)
+        return solve(matrix, solution, rhs, solver="gmres", control=self._control, **options)
 
 
 class SolverCG:
@@ -303,9 +324,8 @@ class SolverCG:
         if not isinstance(matrix, _native().SparseMatrix):
             raise TypeError("SolverCG expects a raw SparseMatrix")
         options = {} if omega is _UNSET else {"omega": omega}
-        return solve(matrix, solution, rhs, solver="cg", rtol=0.0, atol=self._control.tolerance,
-                     max_iterations=self._control.max_iterations, preconditioner=preconditioner,
-                     additional_data=self.additional_data, **options)
+        return solve(matrix, solution, rhs, solver="cg", control=self._control,
+                     preconditioner=preconditioner, additional_data=self.additional_data, **options)
 
 
 class SparseDirectUMFPACK:
@@ -342,6 +362,42 @@ def _solver_data_options(solver, options):
     return {}
 
 
+def _iteration_options(solver, options):
+    control = options.pop("control", None)
+    reduction = options.pop("reduction", None)
+    accept_cap = options.pop("accept_max_iterations", None)
+    history = options.pop("record_residual_history", None)
+    if all(value is None for value in (control, reduction, accept_cap, history)):
+        return {}
+    if solver not in {"cg", "gmres"}:
+        raise TypeError("Iteration controls require solver='cg' or 'gmres'")
+    if control is not None:
+        if not isinstance(control, SolverControl):
+            raise TypeError("control must be a SolverControl")
+        if reduction is not None or accept_cap is not None or history is not None or (
+            {"rtol", "atol", "max_iterations"} & options.keys()
+        ):
+            raise TypeError("control cannot be combined with explicit iteration options")
+        options.update(rtol=0.0, atol=control.tolerance, max_iterations=control.max_iterations)
+        reduction = control.reduction if isinstance(control, ReductionControl) else None
+        accept_cap = isinstance(control, IterationNumberControl)
+        history = control.record_residual_history
+    if history is not None and not isinstance(history, bool):
+        raise TypeError("record_residual_history must be a bool")
+    if accept_cap is not None and not isinstance(accept_cap, bool):
+        raise TypeError("accept_max_iterations must be a bool")
+    if accept_cap and "max_iterations" not in options:
+        raise TypeError("accept_max_iterations requires an explicit max_iterations")
+    if reduction is not None:
+        reduction = _absolute_control("solve", "reduction", reduction)
+        if not 0 < reduction < 1:
+            raise ValueError("reduction must be in (0, 1)")
+        if accept_cap:
+            raise TypeError("reduction and accept_max_iterations are mutually exclusive")
+    return {"reduction": reduction, "accept_max_iterations": bool(accept_cap),
+            "record_residual_history": history}
+
+
 def _linear_options(solver, initial_guess, options):
     if initial_guess is not _UNSET:
         if not isinstance(initial_guess, str) or initial_guess != "current":
@@ -349,7 +405,7 @@ def _linear_options(solver, initial_guess, options):
         if solver != "cg":
             raise TypeError("initial_guess requires solver='cg' on a linear system")
     options = dict(options)
-    native_data = _solver_data_options(solver, options)
+    native_data = _solver_data_options(solver, options) | _iteration_options(solver, options)
     if solver == "cg":
         return _cg_options(**options) | native_data
     if solver == "gmres":
@@ -358,10 +414,6 @@ def _linear_options(solver, initial_guess, options):
         raise TypeError("Linear solver controls require solver='cg' or 'gmres'. "
                         "Newton controls require a UFL equation R == 0")
     return native_data
-
-
-def _control_options(control):
-    return {"rtol": 0.0, "atol": control.tolerance, "max_iterations": control.max_iterations}
 
 
 def _native_solver_options(solver, matrix, options):
@@ -378,7 +430,10 @@ def _native_solver_options(solver, matrix, options):
 
     if isinstance(solver, str):
         return solver, options
-    if options.keys() & {"additional_data", "max_basis_size", "rtol", "atol", "max_iterations"}:
+    if options.keys() & {
+        "additional_data", "max_basis_size", "rtol", "atol", "max_iterations",
+        "control", "reduction", "accept_max_iterations", "record_residual_history",
+    }:
         raise TypeError("Do not override controls or AdditionalData of a configured solver")
     if isinstance(solver, SparseDirectUMFPACK):
         return "umfpack", options | {"additional_data": solver.additional_data}
@@ -392,7 +447,7 @@ def _native_solver_options(solver, matrix, options):
             data.use_default_residual = False
     else:
         name = "cg"
-    return name, options | _control_options(solver._control) | {"additional_data": data}
+    return name, options | {"control": solver._control, "additional_data": data}
 
 
 class _IdentityPreconditioner:
@@ -726,11 +781,14 @@ def _linear_solution(status, values, diagnostics, message):
     diagnostics = dict(diagnostics)
     additional_data = diagnostics.pop("_additional_data", None)
     preconditioner_additional_data = diagnostics.pop("_preconditioner_additional_data", None)
-    converged = status == "solved"
+    history = diagnostics.pop("_residual_history", None)
+    converged = status in {"solved", "accepted_iteration_limit"}
     residual = diagnostics["algebraic_residual_norm"]
+    if history is None:
+        history = () if residual is None else (residual,)
     report = SolveReport(
         converged=converged,
-        residual_history=() if residual is None else (residual,),
+        residual_history=tuple(history),
         step_lengths=(),
         termination_reason=status,
         residual_evaluations=int(residual is not None),
