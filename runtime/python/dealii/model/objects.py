@@ -12,6 +12,9 @@ import ufl
 from ..dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions
 
 
+_DG_FAMILIES = ("DG", "DGQ", "Discontinuous Lagrange")
+
+
 @dataclass(frozen=True)
 class _LagrangeElement(ufl.AbstractFiniteElement):
     """Describe the symbolic element while deal.II owns the basis and DoF ordering."""
@@ -44,6 +47,20 @@ class _LagrangeElement(ufl.AbstractFiniteElement):
 
     def __str__(self):
         return repr(self)
+
+    def __ne__(self, other):
+        # The dataclass equality returns NotImplemented for other element types.
+        return not self == other
+
+
+@dataclass(frozen=True)
+class _DiscontinuousLagrangeElement(_LagrangeElement):
+    """Describe scalar discontinuous tensor-product Lagrange elements."""
+
+    sobolev_space = ufl.L2
+
+    def __hash__(self):
+        return hash((type(self), self.degree, self.cell, self.shape))
 
 
 def _native():
@@ -303,6 +320,13 @@ class DoFHandler:
 
 
 def _scalar_element(cell, family, degree):
+    if family in _DG_FAMILIES:
+        if cell not in (ufl.interval, ufl.quadrilateral, ufl.hexahedron):
+            raise ValueError(f"{family} requires a tensor-product reference cell")
+        if isinstance(degree, bool) or not isinstance(degree, Integral) or degree < 0:
+            raise ValueError("Expected a nonnegative integer discontinuous Lagrange degree")
+        return _native().FE_DGQ(int(degree))
+
     expected = "P" if cell == ufl.triangle else "Q"
     if family not in (expected, "Lagrange"):
         raise ValueError(f"Unsupported {cell} finite element family {family!r} for this reference cell")
@@ -320,6 +344,8 @@ class FunctionSpace(ufl.FunctionSpace):
 
     Supply a family string and degree for convenience, or supply an existing
     element and a DoF handler already distributed with that element.
+    The scalar tensor-product discontinuous family accepts `"DG"`, `"DGQ"`
+    and `"Discontinuous Lagrange"`, including degree zero.
     """
 
     def __init__(self, triangulation, element, degree_or_handler):
@@ -347,7 +373,9 @@ class FunctionSpace(ufl.FunctionSpace):
             raise ValueError("The DoF handler belongs to a different triangulation")
         if handler.finite_element is not element:
             raise ValueError("The DoF handler was not distributed with the supplied finite element")
-        if element.degree < 1 or not 1 <= element.n_components <= triangulation.spacedim:
+        discontinuous = isinstance(element, _native().FE_DGQ)
+        if (element.degree < 1 and not discontinuous
+                or not 1 <= element.n_components <= triangulation.spacedim):
             raise ValueError(
                 f"Expected a positive degree element with up to {triangulation.spacedim} components"
             )
@@ -363,7 +391,8 @@ class FunctionSpace(ufl.FunctionSpace):
         self._layout_generation = handler.layout_generation
         self._n_dofs = handler.n_dofs()
         shape = (element.n_components,) if vector or element.n_components > 1 else ()
-        super().__init__(domain, _LagrangeElement(element.degree, cell, shape))
+        symbolic_type = _DiscontinuousLagrangeElement if discontinuous else _LagrangeElement
+        super().__init__(domain, symbolic_type(element.degree, cell, shape))
 
     @property
     def triangulation(self):
@@ -415,6 +444,8 @@ def VectorFunctionSpace(triangulation, family, degree, *, components=None):
     cell = triangulation.ufl_domain().ufl_cell()
     if cell == ufl.triangle:
         raise NotImplementedError("Triangle spaces currently support scalar elements")
+    if family in _DG_FAMILIES:
+        raise NotImplementedError("VectorFunctionSpace requires a continuous Q element")
     element = _native().FESystem(_scalar_element(cell, family, degree), components)
     handler = DoFHandler(triangulation)
     handler.distribute_dofs(element)

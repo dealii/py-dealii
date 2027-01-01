@@ -23,6 +23,8 @@ namespace py_dealii::assembly
   {
     const auto &dofs = layout.native();
     const auto &element = dofs.get_fe();
+    if (element.conforms(dealii::FiniteElementData<dim>::L2))
+      throw std::invalid_argument("Strong boundary interpolation requires a continuous space");
     const bool tensor = dynamic_cast<const dealii::FE_Q<dim, spacedim> *>(&element);
     bool simplex = false;
     if constexpr (dim == 2)
