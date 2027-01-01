@@ -108,11 +108,25 @@ class _Domain(ufl.Mesh):
 
 
 class Triangulation:
-    """Own a serial native grid with an optional borrowed MPI communicator."""
+    """Own a serial or shared native grid with an optional MPI context."""
 
-    def __init__(self, *, comm=_UNSPECIFIED_COMM):
+    def __init__(self, *, comm=_UNSPECIFIED_COMM, parallel=None):
         comm = _resolve_communicator(comm)
-        self._initialize_handle(_native().Triangulation(), comm)
+        backend = _native()
+        if parallel is None:
+            handle = backend.Triangulation()
+        elif isinstance(parallel, str) and parallel == "shared":
+            make_shared = getattr(backend.Triangulation, "_shared", None)
+            if make_shared is None:
+                raise NotImplementedError(
+                    "Shared triangulation requires MPI and dimensions (2, 2) or (3, 3)"
+                )
+            if comm is None:
+                raise ValueError("Shared triangulation requires an MPI communicator")
+            handle = make_shared(comm)
+        else:
+            raise ValueError("parallel must be None or 'shared'")
+        self._initialize_handle(handle, comm)
 
     def _initialize_handle(self, handle, comm):
         self._comm = comm
@@ -124,6 +138,11 @@ class Triangulation:
     def comm(self):
         """Borrowed communicator, or None for a serial context."""
         return self._comm
+
+    @property
+    def parallel(self):
+        """Return the native parallel grid mode, or None for a serial grid."""
+        return "shared" if getattr(self._handle, "_is_shared", False) else None
 
     @property
     def dim(self):
@@ -169,6 +188,10 @@ class Triangulation:
 
     def n_active_cells(self):
         return self._handle.n_active_cells()
+
+    def n_locally_owned_active_cells(self):
+        """Return the number of active cells owned by the current rank."""
+        return _native_operation(self._handle, "n_locally_owned_active_cells")()
 
     def n_levels(self):
         """Return the number of refinement levels in the mesh."""
@@ -386,6 +409,8 @@ class DoFHandler:
         _check_dimensions("DoFHandler", triangulation)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
+        if triangulation.parallel == "shared":
+            _resolve_communicator(owners=(triangulation,))
         self._triangulation = triangulation
         self._handle = _native().DoFHandler(triangulation._handle)
 
@@ -418,6 +443,12 @@ class DoFHandler:
             return self._handle.n_dofs()
         self._validate_mg_level(level)
         return self._handle.n_dofs(int(level))
+
+    def locally_owned_dofs(self):
+        """Return the native owned indices for this current DoF layout."""
+        from ..index_set import IndexSet
+
+        return IndexSet._from_layout(self._handle.locally_owned_dofs(), self)
 
     def _validate_mg_level(self, level):
         if isinstance(level, bool) or not isinstance(level, Integral):
@@ -504,6 +535,8 @@ class FunctionSpace(ufl.FunctionSpace):
             handler = degree_or_handler
             if not isinstance(handler, DoFHandler):
                 raise TypeError("Expected a dealii DoFHandler")
+            if triangulation.parallel == "shared":
+                _resolve_communicator(owners=(triangulation,))
 
         native = _native()
         if isinstance(element, native.FESystem) and element.is_mixed:

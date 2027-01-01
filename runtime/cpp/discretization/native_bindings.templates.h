@@ -351,7 +351,10 @@ namespace py_dealii
       .def("_block_wise", [](DofLayout &layout) {
         return own_dof_permutation(layout.block_wise());
       })
-      .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
+      .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); })
+      .def("locally_owned_dofs", [](const DofLayout &layout) {
+        return layout.native().locally_owned_dofs();
+      });
     if constexpr (dim == 2 && spacedim == 2)
       handler
         .def("distribute_mg_dofs", &DofLayout::distribute_mg_dofs)

@@ -27,6 +27,38 @@ dimensions raise `ValueError` with the expected and actual pair. See the
 [dimension contract](../dimensions-contract.md) for the shapes and the
 [capability matrix](../development-status.md#dimension-capabilities) for tested operations.
 
+### Shared MPI triangulations
+
+On an MPI-enabled build, a `(2, 2)` or `(3, 3)` context can create a native
+`parallel::shared::Triangulation`. Each rank stores the mesh and owns a native
+subset of active cells and DoFs. Both constructors use the same implementation.
+
+```python
+from mpi4py import MPI
+
+api = d.Dimensions(3, comm=MPI.COMM_WORLD)
+mesh = api.parallel.shared.Triangulation()
+other = api.Triangulation(parallel="shared", comm=MPI.COMM_WORLD)
+api.GridGenerator.subdivided_hyper_rectangle(
+    mesh, [2, 1, 1], (0., 0., 0.), (2., 1., 1.),
+)
+V = api.VectorFunctionSpace(mesh, "Q", 1)
+owned_cells = [cell for cell in mesh.active_cells() if cell.is_locally_owned()]
+owned_dofs = V.dof_handler.locally_owned_dofs()
+```
+
+Create and modify a shared mesh collectively within its communicator.
+`n_active_cells()` counts the replicated active mesh, and
+`n_locally_owned_active_cells()` counts this rank's active cells.
+`is_locally_owned()` also works on active DoF cells. It requires a current
+handle to an active cell. Rebuild the DoF layout after refinement and re-extract
+its owned indices before passing them to a layout-dependent operation.
+
+Without `parallel="shared"`, the constructor creates a serial mesh even in
+an MPI context. Its active cells retain native serial ownership. The module
+shorthand `d.parallel.shared.Triangulation(comm)` uses the default planar
+dimensions.
+
 ## Parameter files
 
 `ParameterHandler` stores typed configuration validated by native deal.II

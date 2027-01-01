@@ -144,6 +144,9 @@ def exercise(d, MPI, world):
             inter.Free()
             local.Free()
 
+    from shared_triangulation import exercise_shared
+    exercise_shared(d, MPI, world, expect_error)
+
 
 if __name__ == "__main__":
     main()

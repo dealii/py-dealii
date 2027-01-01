@@ -200,6 +200,7 @@ namespace py_dealii
       .def_prop_ro("id", &Cell::id)
       .def_prop_ro("level", &Cell::level)
       .def_prop_ro("active_cell_index", &Cell::active_cell_index)
+      .def("is_locally_owned", &Cell::is_locally_owned)
       .def_prop_ro("center", &Cell::center)
       .def_prop_ro("vertices", &Cell::vertices)
       .def_prop_ro("diameter", &Cell::diameter)

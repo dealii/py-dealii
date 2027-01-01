@@ -78,6 +78,7 @@ namespace py_dealii
     double measure() const;
     dealii::types::material_id material_id() const;
     bool has_children() const;
+    bool is_locally_owned() const;
     std::vector<TriangulationCellHandle> children() const;
 
     std::vector<TriangulationFace> faces() const;

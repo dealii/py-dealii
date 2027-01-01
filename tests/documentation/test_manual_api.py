@@ -125,6 +125,11 @@ def test_dimension_capabilities_match_generator_invocation_and_member_scopes():
     assert len(communicator_fields) == 1
     assert communicator_fields[0]["kind"] == "attribute"
     assert all("comm" not in methods for methods in available.values())
+    parallel_fields = [record for record in dimension_members
+                       if record["name"] == "dealii.Dimensions.parallel"]
+    assert len(parallel_fields) == 1
+    assert parallel_fields[0]["kind"] == "property"
+    assert callable(runtime.parallel.shared.Triangulation)
     capability = artifact["capabilities"]
     pairs = ((1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3))
     assert set(available) == set(pairs)

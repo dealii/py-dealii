@@ -13,6 +13,7 @@
 #include "discretization/triangulation_cell_bindings.h"
 #include "discretization/triangulation_manifold_bindings.h"
 #include "kernel/assembly_bindings.h"
+#include "mpi/shared_triangulation_bindings.h"
 
 namespace py_dealii
 {
@@ -23,6 +24,7 @@ namespace py_dealii
   register_pair_2_2(nb::module_ &module)
   {
     auto [triangulation, handler] = register_discretization<2, 2>(module);
+    register_shared_triangulation<2>(triangulation);
     triangulation
       .def("copy_triangulation", &Mesh::copy_triangulation, nb::arg("source"))
       .def("copy", [](const Mesh &source) {

@@ -5,6 +5,7 @@
 #include "discretization/native_bindings.templates.h"
 #include "discretization/triangulation_cell_bindings.h"
 #include "kernel/assembly_bindings.h"
+#include "mpi/shared_triangulation_bindings.h"
 
 #include <cmath>
 
@@ -15,6 +16,7 @@ namespace py_dealii
   {
     using Volume = TriangulationHandle<3, 3>;
     auto [triangulation, handler] = register_discretization<3, 3>(module);
+    register_shared_triangulation<3>(triangulation);
     triangulation
       .def("has_affine_cells", &Volume::has_affine_cells)
       .def("hyper_cube", [](Volume &grid, double left, double right, bool colorize) {

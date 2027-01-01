@@ -90,7 +90,10 @@ _LINEAR_OPERATIONS = {
     "prepare_constraints", "apply_constraints", "update_constraints", "solve", "BlockFunctionSpace",
 }
 
-_COMMUNICATOR_OPERATIONS = {"Triangulation", "assemble", "assemble_system"}
+_COMMUNICATOR_OPERATIONS = {
+    "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace",
+    "assemble", "assemble_system",
+}
 
 _PLANNED_OPERATIONS = {
     "SystemAssembler", "LocalAssembler", "CellData",
@@ -308,6 +311,13 @@ class Dimensions:
     dim: int
     spacedim: int | None = None
     comm: object = field(default=None, kw_only=True, hash=False)
+
+    @property
+    def parallel(self):
+        """Parallel native meshes bound to this dimension and MPI context."""
+        from .parallel import _namespace
+
+        return _namespace((self.dim, self.spacedim), self.comm)
 
     @property
     def SpatialFunction(self):
