@@ -801,6 +801,38 @@ be distributed on the same mesh and have current DoF numbering.
 The operations are also available through `d.Dimensions`. Use
 [SolutionTransfer](#solution-transfer) when the mesh itself changes.
 
+### Local finite-element transfer matrices
+
+```python
+element = d.FE_Q(2)
+P = element.get_prolongation_matrix(child=0)
+R = element.get_restriction_matrix(child=0)
+I = d.FE_Q(3).get_interpolation_matrix(source=element)
+```
+
+The scalar FE_Q methods return independent NumPy arrays in native local
+DoF order. `P` maps parent coefficients to the selected child. `R` gives
+that child's contribution to the parent. Use `element.restriction_is_additive(i)`
+to decide whether child contributions to row `i` are summed or provide
+individual values. `I` has destination DoFs in rows and source DoFs in
+columns. The endpoints of an interpolation must have matching dimensions.
+
+The default child numbering is deal.II's isotropic order. Pass
+`refinement_case` as a native axis bit mask for cuts along selected
+reference axes: 1 for x, 2 for y, and 4 for z where available. The child
+index is relative to that refinement case.
+
+```python
+fine = d.FETools.apply_prolongation(element, (0, 3), coarse)
+coarse_load = d.FETools.apply_prolongation(element, (0, 3), fine_load, transpose=True)
+```
+
+The child path runs from the original cell to its descendant. The dual
+action applies each prolongation transpose in reverse order, preserving
+the pairing between primal coefficients and dual loads. Use the native
+restriction matrix for the separate operation of reconstructing parent
+primal coefficients from children.
+
 ### Interpolate UFL expressions into scalar fields
 
 Pass a real scalar UFL expression to `Function.interpolate` to update an

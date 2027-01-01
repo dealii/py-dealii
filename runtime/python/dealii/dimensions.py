@@ -98,7 +98,7 @@ _PLANNED_OPERATIONS = {
 
 _NAMESPACES = {
     "GridTools": {"minimal_cell_diameter", "maximal_cell_diameter", "move"},
-    "FETools": {"interpolate", "interpolation_difference"},
+    "FETools": {"interpolate", "interpolation_difference", "apply_prolongation"},
     "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise"},
     "DoFTools": {
         "count_dofs_per_fe_component",
@@ -264,8 +264,13 @@ def _lookup_namespace_member(pair, namespace_name, operation):
         }.get(operation)
         if native_name is not None and hasattr(_native_backend(pair), native_name):
             return _in_dimensions(getattr(namespace, operation), pair)
-    elif namespace_name == "FETools" and hasattr(_native_backend(pair), "_interpolate_field"):
-        return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "FETools":
+        backend = _native_backend(pair)
+        if operation == "apply_prolongation":
+            if hasattr(getattr(backend, "FiniteElement", None), "get_prolongation_matrix"):
+                return _in_dimensions(namespace.apply_prolongation, pair)
+        elif hasattr(backend, "_interpolate_field"):
+            return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "MatrixTools" and operation == "apply_boundary_values":
         if hasattr(_native_backend(pair), "_apply_boundary_values"):
             return _in_dimensions(getattr(namespace, operation), pair)

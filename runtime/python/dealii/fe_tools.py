@@ -1,5 +1,7 @@
 """Interpolate scalar finite element fields between layouts on one mesh."""
 
+import numpy as np
+
 from .dimensions import _check_dimensions
 from .model import Function, FunctionSpace
 from .model.objects import _native
@@ -45,3 +47,28 @@ class FETools:
     def interpolation_difference(source, target):
         """Return the source field minus its round trip through the target space."""
         return _transfer(source, target, difference=True)
+
+    @staticmethod
+    def apply_prolongation(element, child_path, values, *, transpose=False, refinement_case=None):
+        """Apply local FE_Q transfers along a root-to-descendant child path."""
+        _check_dimensions("FETools.apply_prolongation", element)
+        if not isinstance(element, _native().FE_Q):
+            raise TypeError("FETools.apply_prolongation requires a scalar FE_Q element")
+        if not isinstance(transpose, bool):
+            raise TypeError("transpose must be a bool")
+        source = np.asarray(values)
+        if source.dtype.kind not in "biuf" or source.shape != (element.n_dofs_per_cell(),):
+            raise ValueError("Expected one real value per local DoF")
+        result = np.array(source, dtype=np.float64, copy=True)
+        if not np.isfinite(result).all():
+            raise ValueError("Local transfer values must be finite")
+        matrices = tuple(
+            element.get_prolongation_matrix(child, refinement_case) for child in child_path
+        )
+        if transpose:
+            for matrix in reversed(matrices):
+                result = matrix.T @ result
+        else:
+            for matrix in matrices:
+                result = matrix @ result
+        return result
