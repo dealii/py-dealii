@@ -18,14 +18,14 @@ namespace py_dealii
   namespace
   {
     std::uint64_t
-    boundary_id(const nb::handle value)
+    face_id(const nb::handle value, const char *name, const char *range_error)
     {
       const auto integer = nb::module_::import_("numbers").attr("Integral");
       const int valid = PyObject_IsInstance(value.ptr(), integer.ptr());
       if (valid < 0)
         throw nb::python_error();
       if (!valid || PyBool_Check(value.ptr()))
-        throw nb::type_error("boundary_id must be an integer");
+        throw nb::type_error(name);
       const auto index = nb::steal<nb::object>(PyNumber_Index(value.ptr()));
       if (!index.is_valid())
         throw nb::python_error();
@@ -33,9 +33,25 @@ namespace py_dealii
       if (PyErr_Occurred())
         {
           PyErr_Clear();
-          throw std::invalid_argument("boundary_id is outside the native boundary ID range");
+          throw std::invalid_argument(range_error);
         }
       return id;
+    }
+
+    std::uint64_t
+    boundary_id(const nb::handle value)
+    {
+      return face_id(value,
+                     "boundary_id must be an integer",
+                     "boundary_id is outside the native boundary ID range");
+    }
+
+    void
+    set_manifold_id(const TriangulationFace &face, const nb::handle id)
+    {
+      face.set_manifold_id(face_id(id,
+                                   "manifold_id must be an integer",
+                                   "manifold_id is outside the native manifold ID range"));
     }
 
     void
@@ -158,7 +174,9 @@ namespace py_dealii
         .def_prop_ro("at_boundary", &TriangulationFace::at_boundary)
         .def_prop_ro("n_children", &TriangulationFace::n_children)
         .def_prop_rw("boundary_id", &TriangulationFace::boundary_id, &set_boundary_id)
-        .def("set_boundary_id", &set_boundary_id, nb::arg("boundary_id"));
+        .def("set_boundary_id", &set_boundary_id, nb::arg("boundary_id"))
+        .def_prop_rw("manifold_id", &TriangulationFace::manifold_id, &set_manifold_id)
+        .def("set_manifold_id", &set_manifold_id, nb::arg("manifold_id"));
 
     nb::class_<Cell> cell(module, "TriangulationCell");
     cell.def_prop_ro("dim", [](const Cell &) { return dim; })

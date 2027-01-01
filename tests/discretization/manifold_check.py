@@ -46,12 +46,36 @@ def compare(trace, center, radius, use_default):
             tria.refine_global(1)
 
 
+def compare_single_face(trace):
+    tria = _native.Triangulation()
+    tria.subdivided_hyper_rectangle([5, 5], [0., 0.], [1., 1.], False)
+    faces = [face for cell in tria.active_cells() for face in cell.faces()
+             if face.at_boundary and math.dist(face.center, (0.5, 0.)) < 1e-14]
+    face, = faces
+    face.set_boundary_id(1)
+    face.set_manifold_id(1)
+    tria.set_manifold(1, _native.SphericalManifold((0.5, 0.3)))
+    tria.refine_global(1)
+    cells = {cell.id: cell for cell in tria.active_cells()}
+    for line in trace:
+        cell_id, *data = line.split()
+        cell = cells.pop(cell_id)
+        for actual, expected in zip(
+            (x for vertex in cell.vertices for x in vertex), map(float, data[:8]), strict=True
+        ):
+            assert math.isclose(actual, expected, rel_tol=0, abs_tol=2e-14)
+        face_ids = [item for face in cell.faces()
+                    for item in (face.manifold_id, face.boundary_id if face.at_boundary else -1)]
+        assert face_ids == list(map(int, data[8:]))
+    assert not cells
+
+
 def main(reference):
     assert _native._for_dimensions(2, 2).SphericalManifold is _native.SphericalManifold
     trace = iter(subprocess.check_output([reference], text=True).splitlines())
     compare(trace, (0., 0.), 1., use_default=True)
     compare(trace, (2.5, -1.25), 0.4, use_default=False)
-    assert next(trace, None) is None
+    compare_single_face(trace)
 
 
 if __name__ == "__main__":

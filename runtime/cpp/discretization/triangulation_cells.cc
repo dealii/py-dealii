@@ -173,6 +173,28 @@ namespace py_dealii
     face->set_boundary_id(checked_boundary_id(id));
   }
 
+  dealii::types::manifold_id
+  TriangulationFace::manifold_id() const
+  {
+    return native()->manifold_id();
+  }
+
+  void
+  TriangulationFace::set_manifold_id(const std::uint64_t id) const
+  {
+    const auto &face = native();
+    if (owner->evaluating_boundary_predicate)
+      throw std::invalid_argument("cannot relabel faces while evaluating a boundary predicate");
+    if (id > dealii::numbers::flat_manifold_id)
+      throw std::invalid_argument("manifold_id is outside the native manifold ID range");
+    const auto marker = static_cast<dealii::types::manifold_id>(id);
+    if (face->manifold_id() != marker)
+      {
+        face->set_manifold_id(marker);
+        ++owner->manifold_generation;
+      }
+  }
+
   void
   TriangulationFace::mark_boundary(const std::shared_ptr<Mesh> &owner,
                                    const std::function<bool(const CellPoint &)> &predicate,

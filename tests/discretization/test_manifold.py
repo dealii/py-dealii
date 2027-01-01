@@ -127,3 +127,58 @@ def test_manifold_mutation_preserves_linear_evaluation_until_refinement(tmp_path
     tria.refine_global(1)
     with pytest.raises(ValueError, match="triangulation change|mesh changed"):
         prepared.validate_layout()
+
+
+def test_single_face_manifold_curves_only_the_selected_segment():
+    tria = d.Triangulation()
+    d.GridGenerator.subdivided_hyper_rectangle(
+        tria, [5, 5], (0., 0.), (1., 1.)
+    )
+    boundary_faces = [
+        face for cell in tria.active_cells() for face in cell.faces() if face.at_boundary
+    ]
+    selected, = (face for face in boundary_faces
+                 if np.allclose(face.center, [0.5, 0.]))
+    flat_id = selected.manifold_id
+    selected.set_boundary_id(1)
+    for invalid in (-1, 2**32, 2**100):
+        with pytest.raises(ValueError, match="manifold_id"):
+            selected.set_manifold_id(invalid)
+    for invalid in (True, np.bool_(False), 1.0, "1"):
+        with pytest.raises(TypeError, match="manifold_id"):
+            selected.manifold_id = invalid
+    assert selected.manifold_id == flat_id
+
+    selected.set_manifold_id(np.int64(1))
+    assert selected.boundary_id == 1
+    assert selected.manifold_id == 1
+    assert sum(face.manifold_id != flat_id for face in boundary_faces) == 1
+    selected.manifold_id = flat_id
+    assert selected.boundary_id == 1
+    selected.manifold_id = 1
+
+    manifold = d.SphericalManifold((0.5, 0.3))
+    original = weakref.ref(manifold)
+    tria.set_manifold(1, manifold)
+    del manifold
+    gc.collect()
+    assert original() is None
+
+    tria.refine_global(1)
+    with pytest.raises(ValueError, match="stale"):
+        _ = selected.manifold_id
+    with pytest.raises(ValueError, match="stale"):
+        selected.set_manifold_id(1)
+    refined_faces = [
+        face for cell in tria.active_cells() for face in cell.faces() if face.at_boundary
+    ]
+    marked = [face for face in refined_faces if face.manifold_id == 1]
+    assert len(marked) == 2
+    assert all(face.boundary_id == 1 for face in marked)
+    assert all(
+        face.manifold_id == flat_id and face.boundary_id == 0
+        for face in refined_faces if face.manifold_id != 1
+    )
+    expected_y = 0.3 - math.hypot(0.1, 0.3)
+    curved = [(x, y) for x, y in vertices(tria) if y < -1e-14]
+    np.testing.assert_allclose(curved, [(0.5, expected_y)], rtol=0, atol=1e-14)
