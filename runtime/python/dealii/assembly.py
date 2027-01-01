@@ -489,7 +489,7 @@ def _assemble_bound(bound, mapping, quadrature, *, snapshots=None):
     if _has_facet_integrals(bound):
         if not hasattr(native, "_assemble_grouped_form"):
             raise NotImplementedError(
-                "assemble for this dimension pair does not support facet integrals (ds or dS)",
+                "assemble for this dimension pair does not support exterior integrals (ds)",
             )
         prepared = (bound.prepare_groups(snapshots=snapshots),)
         rules = _integration_rules((bound,), space, quadrature, mapping_degree=mapping_degree)
@@ -546,7 +546,7 @@ def assemble_system(a, L, bcs=(), *, constraints=None, backend="dealii", mapping
     if any(_has_facet_integrals(form) for form in forms):
         if not hasattr(native, "_assemble_grouped_system"):
             raise NotImplementedError(
-                "assemble_system for this dimension pair does not support facet integrals (ds or dS)",
+                "assemble_system for this dimension pair does not support exterior integrals (ds)",
             )
         groups = tuple(form.prepare_groups() for form in forms)
         rules = _integration_rules(forms, space, quadrature, mapping_degree=mapping_degree)
