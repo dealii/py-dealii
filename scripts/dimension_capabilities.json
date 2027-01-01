@@ -22,6 +22,9 @@
     "TriangulationFace": {"boundary_id": null, "set_boundary_id": null, "manifold_id": null, "set_manifold_id": null, "at_boundary": null, "center": null, "n_children": null},
     "FEPointEvaluation": {"reinit": null, "evaluate": null, "evaluate_local": null, "values": null, "gradients": null},
     "BlockFunctionSpace": {"spaces": null, "dof_handlers": null, "domains": null, "block_sizes": null, "block_offsets": null, "n_dofs": null},
+    "DynamicSparsityPattern": {"add": null},
+    "SparseMatrix": {"as_operator": null},
+    "LinearOperator": {"shape": null, "T": null, "vmult": null, "Tvmult": null, "reinit_domain_vector": null, "reinit_range_vector": null},
     "DoFHandler": {"active_cells": "native", "cells": "native", "distribute_dofs": null, "n_dofs": null, "plot": "TriangulationFace"},
     "DoFCell": {"dof_indices": null, "get_dof_values": null, "triangulation_cell": null},
     "FE_RaviartThomas": {"n_dofs_per_cell": null, "order": null},
@@ -45,6 +48,7 @@
   "evidence": [
     {"operations": ["FEPointEvaluation", "FEPointEvaluation.reinit", "FEPointEvaluation.evaluate", "FEPointEvaluation.evaluate_local", "FEPointEvaluation.values", "FEPointEvaluation.gradients"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["BlockFunctionSpace", "BlockFunctionSpace.spaces", "BlockFunctionSpace.dof_handlers", "BlockFunctionSpace.domains", "BlockFunctionSpace.block_sizes", "BlockFunctionSpace.block_offsets", "BlockFunctionSpace.n_dofs"], "tested": ["quad", "volume"]},
+    {"operations": ["DynamicSparsityPattern.add", "SparseMatrix.as_operator", "LinearOperator", "LinearOperator.shape", "LinearOperator.T", "LinearOperator.vmult", "LinearOperator.Tvmult", "LinearOperator.reinit_domain_vector", "LinearOperator.reinit_range_vector", "linear_operator", "transpose_operator"], "tested": ["quad"]},
     {"operations": ["MGConstrainedDoFs", "MGConstrainedDoFs.initialize", "MGConstrainedDoFs.clear", "MGConstrainedDoFs.make_zero_boundary_constraints", "MGConstrainedDoFs.get_boundary_indices", "MGConstrainedDoFs.get_refinement_edge_indices", "MGConstrainedDoFs.is_interface_matrix_entry", "MGConstrainedDoFs.level_constraints", "MGTools", "MGTools.make_sparsity_pattern", "MGTools.make_interface_sparsity_pattern"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["interpolate", "FETools", "FETools.interpolate", "FETools.interpolation_difference"], "tested": ["interval", "curve2", "curve3", "quad", "surface", "volume"], "unsupported": ["triangle"]},
     {"operations": ["Triangulation", "Triangulation.refine_global", "Triangulation.get_default_mapping", "Triangulation.n_active_cells", "Triangulation.ufl_domain", "DoFHandler", "DoFHandler.distribute_dofs", "DoFHandler.n_dofs", "DoFTools.map_dofs_to_support_points", "FE_Q", "FE_Q.n_dofs_per_cell", "FunctionSpace", "FunctionSpace.dof_handler", "FunctionSpace.triangulation", "FunctionSpace.ufl_domain", "Function", "Function.snapshot", "DirichletBC", "assemble", "assemble_system", "solve", "QGauss", "bind_form"], "tested": ["interval", "curve2", "curve3", "quad", "surface", "volume"]},

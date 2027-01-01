@@ -280,6 +280,16 @@ namespace py_dealii
         throw std::invalid_argument("pattern dimensions must both be positive or both be zero");
       return std::make_unique<DynamicPattern>(m, n);
     }), nb::arg("rows"), nb::arg("columns"));
+    dynamic.def("add", [](DynamicPattern &pattern, const std::int64_t row,
+                          const std::int64_t column) {
+      if (pattern.layout)
+        throw std::invalid_argument("manual entries require an independent sparsity pattern");
+      if (row < 0 || column < 0 ||
+          static_cast<std::uint64_t>(row) >= pattern.entries->n_rows() ||
+          static_cast<std::uint64_t>(column) >= pattern.entries->n_cols())
+        throw std::out_of_range("sparsity pattern index out of range");
+      pattern.entries->add(static_cast<Index>(row), static_cast<Index>(column));
+    }, nb::arg("row"), nb::arg("column"), "Insert an entry in an independent sparsity pattern.");
     add_pattern_queries(dynamic);
 
     auto compressed = nb::class_<CompressedPattern>(module, "SparsityPattern");
