@@ -140,9 +140,9 @@ def compare_constraint_paths(space, mapping, rule):
     np.testing.assert_allclose(b, system.rhs, rtol=1e-12, atol=1e-14)
 
     u, reference = s.Function(space), s.Function(space)
-    report = s.solve(A, u, b, backend="cg", **CG_OPTIONS)
+    report = s.solve(A, u, b, solver="cg", **CG_OPTIONS)
     constraints.distribute(u)
-    system_report = s.solve(system, reference, backend="cg", **CG_OPTIONS)
+    system_report = s.solve(system, reference, solver="cg", **CG_OPTIONS)
     values, expected = u.snapshot()[1], reference.snapshot()[1]
     np.testing.assert_allclose(values, expected, rtol=1e-10, atol=1e-12)
     explicit_residual = np.linalg.norm((np.asarray(A.vmult(values.tolist())) - b)[free])
@@ -226,7 +226,7 @@ def run_step6(mode="numpy", cycles=8, solver="cg", *, trace_dir=None, replay=Non
         u = d.Function(space)
         mapping = d.MappingQ1()
         system = assemble_step6(mode, space, mapping, rule, cache_dir=cache_dir)
-        report = d.solve(system, u, backend=solver, **options)
+        report = d.solve(system, u, solver=solver, **options)
         _, values = u.snapshot()
         eta = d.KellyErrorEstimator.estimate(u, mapping=mapping, quadrature=rule)
         record = {

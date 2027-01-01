@@ -42,7 +42,7 @@ target = d.prepare_constraints(V, bcs, mapping=mapping)
 assembler = d.LocalAssembler(a, L, mapping=mapping, quadrature=d.QGauss(2))
 system = assembler.assemble_workstream(target)
 solution = d.Function(V)
-report = d.solve(system, solution, backend="cg")
+report = d.solve(system, solution, solver="cg")
 
 print("Assembled system size:", system.matrix.shape[0])
 print("Solved Poisson system:", report.converged)

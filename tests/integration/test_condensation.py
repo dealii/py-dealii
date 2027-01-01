@@ -192,7 +192,7 @@ def test_condensation_matches_q2_extension_and_native_scatter(value, nonsymmetri
     np.testing.assert_array_equal(expected_u[fixed], g[fixed])
     for system in (d.AssembledSystem(joint_A, joint_b, c), scatter):
         u = d.Function(space)
-        assert d.solve(system, u, backend="umfpack").converged
+        assert d.solve(system, u, solver="umfpack").converged
         assert_close(u.snapshot()[1], expected_u)
 
 

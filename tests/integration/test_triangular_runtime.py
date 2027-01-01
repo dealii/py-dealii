@@ -85,15 +85,15 @@ def test_solve_and_reuse_lifted_system_without_geometry(grid, degree, tmp_path, 
         return choose_default(owner)
 
     monkeypatch.setattr(d.Triangulation, "get_default_mapping", record_default)
-    assert d.solve(a == L, direct, bcs, cache_dir=tmp_path, backend="gmres").converged
+    assert d.solve(a == L, direct, bcs, cache_dir=tmp_path, solver="gmres").converged
     assert calls == [tria]
 
     options = dict(mapping=mapping, quadrature=d.QGauss(3), cache_dir=tmp_path)
     system = d.assemble_system(a, L, bcs, **options)
-    assert d.solve(a == L, explicit, bcs, backend="gmres", **options).converged
+    assert d.solve(a == L, explicit, bcs, solver="gmres", **options).converged
     assert calls == [tria]
     assert np.linalg.norm(system.rhs) > 0
-    assert d.solve(system, from_system, backend="gmres").converged
+    assert d.solve(system, from_system, solver="gmres").converged
     assert calls == [tria]
     for solution in (explicit, from_system):
         np.testing.assert_allclose(direct.snapshot()[1], solution.snapshot()[1], rtol=0, atol=1e-12)
@@ -198,6 +198,6 @@ def test_scalar_triangle_nonlinear_residual_and_lifting(tmp_path):
     mapping = tria.get_default_mapping()
     rule = d.QGauss(5)
     options = dict(mapping=mapping, cache_dir=tmp_path, quadrature=rule)
-    report = d.solve(residual == 0, u, bcs, backend="gmres", atol=1e-12, rtol=1e-12, **options)
+    report = d.solve(residual == 0, u, bcs, solver="gmres", atol=1e-12, rtol=1e-12, **options)
     assert report.converged
     assert d.assemble((u - exact)**2 * ufl.dx, **options) < 1e-18

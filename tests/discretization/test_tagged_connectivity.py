@@ -82,7 +82,7 @@ def test_import_geometry_tags_and_solve_after_releasing_input(tmp_path, kind):
     L = exact*v*ufl.dx
     solution = s.Function(V)
     bc = s.DirichletBC(V, exact, "on_boundary")
-    assert s.solve(a == L, solution, [bc], backend="gmres", cache_dir=tmp_path).converged
+    assert s.solve(a == L, solution, [bc], solver="gmres", cache_dir=tmp_path).converged
     nodes = s.DoFTools.map_dofs_to_support_points(V.dof_handler)
     np.testing.assert_allclose(solution.snapshot()[1], nodes[:, 0] - 2*nodes[:, 1], atol=2e-12, rtol=0)
     assert tria.generation == 1

@@ -45,7 +45,7 @@ for cycle in range(3):
         builder.add(cell, matrix, load)
 
     solution = d.Function(V)
-    d.solve(builder.finalize(), solution, backend="cg", preconditioner="ssor",
+    d.solve(builder.finalize(), solution, solver="cg", preconditioner="ssor",
             omega=1.2, rtol=1e-6, atol=0.0, max_iterations=1000)
     if cycle < 2:
         indicator = d.KellyErrorEstimator.estimate(solution, mapping=mapping, quadrature=rule)

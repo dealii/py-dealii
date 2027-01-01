@@ -33,7 +33,7 @@ WIDTH = 1.0 / 8.0
 DIRICHLET, NEUMANN = 0, 1
 
 
-CG = dict(backend="cg", preconditioner="ssor", omega=1.2,
+CG = dict(solver="cg", preconditioner="ssor", omega=1.2,
           max_iterations=1000, rtol=1e-6, atol=0.0)
 
 

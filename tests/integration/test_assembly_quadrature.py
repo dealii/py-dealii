@@ -163,7 +163,7 @@ def test_mixed_rule_local_global_lifting_and_form_solve(tmp_path, rule):
     close(dense(system.matrix)[np.ix_(free, free)], raw_a[np.ix_(free, free)])
     close(system.rhs[free], raw_b[free] - raw_a[np.ix_(free, constrained)].sum(axis=1))
     u = s.Function(V)
-    assert s.solve(a == L, u, bcs=bcs, backend="gmres", **opts).converged
+    assert s.solve(a == L, u, bcs=bcs, solver="gmres", **opts).converged
     close(u.snapshot()[1], 1 + points[:, 0])
 
 
@@ -261,6 +261,6 @@ def test_nonlinear_and_directional_fevalues_use_the_same_custom_rule(tmp_path):
     with pytest.raises(TypeError, match="matrix_free.*requires QGauss"):
         d.apply(K, direction, **opts)
 
-    report = d.solve(R == 0, u, J=K, backend="gmres", **opts)
+    report = d.solve(R == 0, u, J=K, solver="gmres", **opts)
     assert report.converged
     close(u.snapshot()[1][ids], np.linalg.solve(phi, np.sqrt(source)), atol=3e-9)

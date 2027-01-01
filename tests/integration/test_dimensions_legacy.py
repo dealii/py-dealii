@@ -51,7 +51,7 @@ def test_legacy_explicit_and_convenient_square_solve(tmp_path, context_api):
         a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
         u = api.Function(space)
         bc = api.DirichletBC(space, 0.0, "on_boundary")
-        report = api.solve(a == v * ufl.dx, u, [bc], backend="gmres",
+        report = api.solve(a == v * ufl.dx, u, [bc], solver="gmres",
                            quadrature=d.QGauss(2), cache_dir=tmp_path)
         assert report.converged
         assert isinstance(u, d.Function)
@@ -146,6 +146,6 @@ def test_singleton_vector_assembly_and_actions(tmp_path, degree):
     bc = context.DirichletBC(vector, [1.], "on_boundary")
     assert bc.value == (1.,)
     load = v[0] * ufl.dx
-    report = context.solve(a == load, h, [bc], backend="gmres", cache_dir=tmp_path)
+    report = context.solve(a == load, h, [bc], solver="gmres", cache_dir=tmp_path)
     assert report.converged
     np.testing.assert_allclose(h.snapshot()[1], 1., rtol=1e-12, atol=1e-12)

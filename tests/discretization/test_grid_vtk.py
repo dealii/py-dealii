@@ -82,7 +82,7 @@ def test_legacy_import_geometry_and_affine_solve(fixture, cell_type, n_dofs, tmp
     stiffness = ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx
     load = api.Constant(tria, 0.) * v * ufl.dx
     bcs = [api.DirichletBC(space, 1 + x + 2 * y, "on_boundary")]
-    report = api.solve(stiffness == load, field, bcs, backend="gmres", cache_dir=tmp_path)
+    report = api.solve(stiffness == load, field, bcs, solver="gmres", cache_dir=tmp_path)
     assert report.converged
     assert report.free_residual_norm <= 1e-12
     x_dofs, y_dofs = api.DoFTools.map_dofs_to_support_points(space.dof_handler).T

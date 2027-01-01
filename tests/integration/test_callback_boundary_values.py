@@ -188,7 +188,7 @@ def test_global_and_manual_assembly_capture_current_callback_values(tmp_path):
     assert not np.allclose(updated.rhs, old_rhs)
     for system, exact in ((initial, prescribed), (manual, prescribed), (updated, prescribed + 3.)):
         solution = s.Function(space)
-        report = s.solve(system, solution, backend="cg", rtol=1e-12)
+        report = s.solve(system, solution, solver="cg", rtol=1e-12)
         assert report.converged and report.free_residual_norm <= report.residual_tolerance
         np.testing.assert_allclose(solution.snapshot()[1], exact, atol=2e-11, rtol=0)
 

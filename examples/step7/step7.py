@@ -54,7 +54,7 @@ for cycle in range(3):
     bc = s.DirichletBC(V, u_exact, 0)
     system = s.assemble_system(a, L, bcs=[bc], quadrature=s.QGauss(2))
     solution = s.Function(V)
-    s.solve(system, solution, backend="cg", preconditioner="ssor", omega=1.2,
+    s.solve(system, solution, solver="cg", preconditioner="ssor", omega=1.2,
             max_iterations=1000, rtol=1e-6, atol=0.0)
 
     error = s.errornorms(exact, solution, norms=["L2", "H1_seminorm"])

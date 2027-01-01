@@ -44,7 +44,7 @@ a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
 L = 2 * v * ufl.dx
 u = s.Function(V)
 bcs = [s.DirichletBC(V, 0., endpoint) for endpoint in tria.boundary_ids()]
-report = s.solve(a == L, u, bcs, quadrature=s.QGauss(3), backend="gmres")
+report = s.solve(a == L, u, bcs, quadrature=s.QGauss(3), solver="gmres")
 assert report.converged
 x = s.DoFTools.map_dofs_to_support_points(V.dof_handler)[:, 0]
 np.testing.assert_allclose(u.snapshot()[1], x * (1 - x), atol=1e-12, rtol=0)

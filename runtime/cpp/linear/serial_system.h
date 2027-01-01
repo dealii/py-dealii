@@ -222,11 +222,11 @@ namespace py_dealii::linear
       throw std::invalid_argument(
         "Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.");
     if (!cg && options.cg)
-      throw std::invalid_argument("CG controls require backend='cg'");
+      throw std::invalid_argument("CG controls require solver='cg'");
     if (!gmres && options.gmres)
-      throw std::invalid_argument("GMRES controls require backend='gmres'");
+      throw std::invalid_argument("GMRES controls require solver='gmres'");
     if (!cg && initial_field)
-      throw std::invalid_argument("An initial field requires backend='cg'");
+      throw std::invalid_argument("An initial field requires solver='cg'");
     if (matrix.m() == 0 || matrix.m() != matrix.n() || matrix.m() != rhs.size())
       throw std::invalid_argument("Expected a nonempty square matrix and matching RHS");
     if (!constraints.is_closed())
@@ -359,7 +359,7 @@ namespace py_dealii::linear
 #else
             report.termination = LinearTermination::backend_unavailable;
             throw LinearSolveError(
-              "This deal.II build has no UMFPACK support. Select backend=\"gmres\" "
+              "This deal.II build has no UMFPACK support. Select solver=\"gmres\" "
               "explicitly, or rebuild deal.II with DEAL_II_WITH_UMFPACK=ON. "
               "No automatic fallback is performed.", report);
 #endif

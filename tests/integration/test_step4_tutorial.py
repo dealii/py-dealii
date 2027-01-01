@@ -124,7 +124,7 @@ def test_step4_alternative_boundary_inputs_and_lifting(dim, tmp_path):
 
     def solve(system, expected):
         field = s.Function(V)
-        result = s.solve(system, field, backend="cg", preconditioner="identity", rtol=0.0, atol=1e-12)
+        result = s.solve(system, field, solver="cg", preconditioner="identity", rtol=0.0, atol=1e-12)
         assert result.converged
         np.testing.assert_allclose(field.snapshot()[1], expected, rtol=0, atol=2e-11)
 
@@ -137,7 +137,7 @@ def test_step4_alternative_boundary_inputs_and_lifting(dim, tmp_path):
     verify_trace(1.0, np.ones(V.n_dofs))
     constant = assemble(1.0)
     field = s.Function(V)
-    assert s.solve(constant, field, backend="cg", preconditioner="identity",
+    assert s.solve(constant, field, solver="cg", preconditioner="identity",
                    rtol=0.0, atol=1e-12).converged
     np.testing.assert_array_equal(field.snapshot()[1][boundary], 1.0)
 

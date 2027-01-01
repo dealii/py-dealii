@@ -186,12 +186,12 @@ p, v = ufl.TrialFunction(V), ufl.TestFunction(V)
 a = ufl.inner(ufl.grad(p), ufl.grad(v)) * ufl.dx
 u = s.Function(V)
 bc = s.DirichletBC(V, 0., "on_boundary")
-report = s.solve(a == v * ufl.dx, u, [bc], backend="gmres", quadrature=d.QGauss(2))
+report = s.solve(a == v * ufl.dx, u, [bc], solver="gmres", quadrature=d.QGauss(2))
 assert report.converged
 ```
 
 The [current 2D regression](../tests/integration/test_dimensions_legacy.py)
-exercises `d.solve(a == L, u, [bc], backend="gmres", quadrature=d.QGauss(2))`
+exercises `d.solve(a == L, u, [bc], solver="gmres", quadrature=d.QGauss(2))`
 with both space construction paths. The Q1 square has one free DoF, whose
 value is `3 / 32`. The call and result remain a compatibility check after the
 triangulation migration.
@@ -248,7 +248,7 @@ A = ufl.inner(ufl.grad(p), ufl.grad(v)) * dx
 L = 2 * (a * b + a * c + b * c) * v * dx
 u = s.Function(V)
 bc = s.DirichletBC(V, 0., "on_boundary")
-assert s.solve(A == L, u, [bc], backend="gmres", quadrature=d.QGauss(4)).converged
+assert s.solve(A == L, u, [bc], solver="gmres", quadrature=d.QGauss(4)).converged
 ```
 
 `DoFTools.map_dofs_to_support_points` returns three physical coordinates
@@ -360,7 +360,7 @@ def solve_segment(tangent):
     load = (2 + exact) * v * dx
     bcs = [api.DirichletBC(V, 1., 0), api.DirichletBC(V, 2., 1)]
     u = api.Function(V)
-    report = api.solve(a == load, u, bcs, backend="gmres", quadrature=d.QGauss(3))
+    report = api.solve(a == load, u, bcs, solver="gmres", quadrature=d.QGauss(3))
     assert report.converged
     points = api.DoFTools.map_dofs_to_support_points(V.dof_handler)
     arclength = points @ tangent

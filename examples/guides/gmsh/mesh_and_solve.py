@@ -115,7 +115,7 @@ def solve_patch(mesh):
     load = s.Constant(mesh, 0.0) * v * dx
     u = s.Function(V)
     bcs = [s.DirichletBC(V, 1.0, 11), s.DirichletBC(V, 2.0, 12)]
-    report = s.solve(a == load, u, bcs=bcs, backend="cg", rtol=1e-13, atol=1e-14)
+    report = s.solve(a == load, u, bcs=bcs, solver="cg", rtol=1e-13, atol=1e-14)
     return u, report
 
 

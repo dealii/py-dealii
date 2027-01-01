@@ -76,7 +76,7 @@ def check_run(dim, counts, oracle, cache):
     expected = np.array([reference[tuple(p)] for p in points])
 
     ufl_u = s.Function(V)
-    ufl_report = s.solve(symbolic, ufl_u, backend="cg", preconditioner="identity",
+    ufl_report = s.solve(symbolic, ufl_u, solver="cg", preconditioner="identity",
                          rtol=0., atol=1e-12)
     cases = (("Chapter", manual, field, manual_report), ("UFL", symbolic, ufl_u, ufl_report))
     for label, system, solution, result in cases:

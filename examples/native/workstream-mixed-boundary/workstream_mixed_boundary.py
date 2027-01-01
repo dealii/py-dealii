@@ -36,7 +36,7 @@ constraints = d.prepare_constraints(V, [bc], mapping=mapping)
 assembler = d.LocalAssembler(a, L, mapping=mapping, quadrature=d.QGauss(2))
 system = assembler.assemble_workstream(constraints)
 solution = d.Function(V)
-report = d.solve(system, solution, backend="cg")
+report = d.solve(system, solution, solver="cg")
 
 # %% [markdown] id="boundary-result"
 # The nodal values range from zero at the left edge to one at the right.

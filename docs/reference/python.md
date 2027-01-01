@@ -2238,7 +2238,7 @@ Start from the original matrix and RHS to apply different boundary data.
 ## Solves and reports
 
 ```text wrap
-d.solve(equation, u, rhs_or_bcs=Ellipsis, *, bcs=Ellipsis, mapping=None, quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options)
+d.solve(equation, u, rhs_or_bcs=Ellipsis, *, bcs=Ellipsis, mapping=None, quadrature=None, solver=..., linear_solver=..., nonlinear_solver=..., cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options)
 d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials, algebraic_residual_norm=None, monitored_residual_norm=None, free_residual_norm=None, residual_tolerance=None, initial_algebraic_residual_norm=None)
 d.LinearSolveError(message, report)
 ```
@@ -2256,8 +2256,14 @@ updates after successful solves and carries the last accepted iterate on
 numerical Newton failure. The [hyperelastic example](../tutorials/hyperelastic.md)
 checks both Jacobian choices and tests the residual independently.
 
-The serial default `backend="umfpack"` requires deal.II with UMFPACK.
-`backend="gmres"` starts from zero. By default it uses identity
+Use one of `solver=` and `linear_solver=`. Both select the same linear
+algorithm, including the inner solve for a nonlinear residual. Calls using
+the former `backend=` name or both linear selectors raise `TypeError`.
+For a residual, `nonlinear_solver="newton"` selects the outer method and
+is the default. The outer selector applies only to residual equations.
+
+The serial default `solver="umfpack"` requires deal.II with UMFPACK.
+`solver="gmres"` starts from zero. By default it uses identity
 preconditioning, a 1000-iteration limit and a residual target of
 `max(1e-14, 1e-12 * ||rhs||₂)`. For raw matrices, assembled systems and
 linear equations, use `preconditioner="jacobi"` with optional `omega`
@@ -2267,7 +2273,7 @@ The absolute target is `max(atol, rtol * ||rhs||₂)`. GMRES checks the
 true unpreconditioned residual before accepting the field.
 
 ```python
-report = d.solve(a == L, solution, bcs=bcs, backend="gmres",
+report = d.solve(a == L, solution, bcs=bcs, solver="gmres",
                  preconditioner="jacobi", omega=1.0,
                  rtol=1e-10, atol=0.0, max_iterations=1000)
 ```
@@ -2295,7 +2301,7 @@ Where reconstruction is needed, distribute the accepted values afterward
 or use `d.solve(system, solution)` to reconstruct automatically. Numerical
 failure raises `LinearSolveError` with its report and preserves the field.
 
-Select `backend="cg"` for a symmetric positive definite assembled matrix.
+Select `solver="cg"` for a symmetric positive definite assembled matrix.
 CG starts from zero when `initial_guess` is omitted, even if `u` already
 contains values. It accepts `max_iterations=1000`, `rtol=1e-6` and
 `atol=0.0`. The absolute stopping target is `max(atol, rtol * ||rhs||₂)`
@@ -2310,7 +2316,7 @@ rejects these iterative controls. In `R == 0`, `rtol`, `atol` and
 systems only.
 
 ```python
-options = dict(backend="cg", preconditioner="ssor", omega=1.2,
+options = dict(solver="cg", preconditioner="ssor", omega=1.2,
                rtol=1e-6, atol=0.0, max_iterations=1000)
 system = d.assemble_system(a, L, bcs)
 from_system = d.solve(system, u, **options)
@@ -2363,7 +2369,7 @@ trial and backtracking counts separate.
 ### Solving a raw sparse system
 
 ```python
-report = d.solve(A, u, b, backend="cg", preconditioner="identity",
+report = d.solve(A, u, b, solver="cg", preconditioner="identity",
                  rtol=1e-6, atol=0., max_iterations=1000)
 ```
 

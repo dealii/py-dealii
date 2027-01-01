@@ -75,7 +75,7 @@ rule = d.QGauss(3)
 area = surface.assemble(1 * dx, quadrature=rule)
 system = surface.assemble_system(a, exact * v * dx, [bc], quadrature=rule)
 u = surface.Function(V)
-surface_report = surface.solve(system, u, backend="gmres")
+surface_report = surface.solve(system, u, solver="gmres")
 ```
 
 ## Reuse the surface system alongside the module API
@@ -96,10 +96,10 @@ poisson = ufl.inner(ufl.grad(q), ufl.grad(z)) * ufl.dx
 zero = d.DirichletBC(W, 0., "on_boundary")
 
 del surface
-planar_report = d.solve(poisson == z * ufl.dx, w, [zero], backend="gmres", quadrature=rule)
+planar_report = d.solve(poisson == z * ufl.dx, w, [zero], solver="gmres", quadrature=rule)
 
 another_surface = d.Dimensions(2, 3)
-reused_report = another_surface.solve(system, u, backend="gmres")
+reused_report = another_surface.solve(system, u, solver="gmres")
 ```
 
 The system and function retain the layout they were built with. A same-pair

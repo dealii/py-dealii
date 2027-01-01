@@ -163,7 +163,7 @@ def test_round_trip_external_vtu_vtk_and_pyvista(kind, vtk, tmp_path):
         a = ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx
         rhs = d.Constant(tria, 0.) * v * ufl.dx
         bcs = [d.DirichletBC(space, 1 + x + 2 * y, "on_boundary")]
-        report = d.solve(a == rhs, field, bcs, backend="gmres", cache_dir=tmp_path)
+        report = d.solve(a == rhs, field, bcs, solver="gmres", cache_dir=tmp_path)
         assert report.converged and report.free_residual_norm <= 1e-12
         x_dofs, y_dofs = d.DoFTools.map_dofs_to_support_points(space.dof_handler).T
         np.testing.assert_allclose(field.snapshot()[1], 1 + x_dofs + 2 * y_dofs,

@@ -228,8 +228,8 @@ def test_adaptive_system_matches_global_ufl_and_independent_lifting(tmp_path, ca
     np.testing.assert_allclose(system.rhs[free], reduced_b, atol=2e-13, rtol=0)
 
     u, from_ufl = d.Function(space), d.Function(space)
-    report = d.solve(system, u, backend="gmres")
-    other_report = d.solve(a == L, from_ufl, bcs, backend="gmres", **options)
+    report = d.solve(system, u, solver="gmres")
+    other_report = d.solve(a == L, from_ufl, bcs, solver="gmres", **options)
     for result in (report, other_report):
         assert result.converged and result.termination_reason == "solved"
         assert result.residual_history[-1] < 1e-11

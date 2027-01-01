@@ -114,7 +114,7 @@ def test_patch_local_stiffness_and_global_solve_match_intrinsic_rectangle(tmp_pa
         a = _stiffness(space) + trial * test * dx
         u = api.Function(space)
         bc = api.DirichletBC(space, exact, "on_boundary")
-        report = api.solve(a == exact * test * dx, u, [bc], backend="cg", rtol=1e-13,
+        report = api.solve(a == exact * test * dx, u, [bc], solver="cg", rtol=1e-13,
                            atol=1e-14, quadrature=d.QGauss(3), cache_dir=tmp_path)
         assert report.converged and report.residual_history[-1] < 1e-11
 
@@ -158,7 +158,7 @@ def test_closed_unit_sphere_reaction_diffusion_converges(tmp_path):
         p, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         u = surface.Function(space)
         a = stiffness + p * v * dx
-        report = surface.solve(a == 3 * exact * v * dx, u, backend="cg", rtol=1e-12,
+        report = surface.solve(a == 3 * exact * v * dx, u, solver="cg", rtol=1e-12,
                                atol=1e-14, **options)
         assert report.converged and report.residual_history[-1] < 1e-11
         options["quadrature"] = d.QGauss(6)

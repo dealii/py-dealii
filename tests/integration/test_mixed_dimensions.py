@@ -84,9 +84,9 @@ def test_mixed_contexts_keep_layouts_and_kernels_separate(tmp_path):
             previous = PAIRS[index - 1]
             _, previous_u, previous_system, _, _ = cases[previous]
             api = d.Dimensions(*previous)
-            assert api.solve(previous_system, previous_u, backend="gmres").converged
+            assert api.solve(previous_system, previous_u, solver="gmres").converged
     _, last_u, last_system, _, _ = cases[PAIRS[-1]]
-    assert d.Dimensions(*PAIRS[-1]).solve(last_system, last_u, backend="gmres").converged
+    assert d.Dimensions(*PAIRS[-1]).solve(last_system, last_u, solver="gmres").converged
     assert len(set(keys.values())) == len(PAIRS)
 
     for pair, (tria, u, system, bound, a) in reversed(cases.items()):
@@ -106,7 +106,7 @@ def test_mixed_contexts_keep_layouts_and_kernels_separate(tmp_path):
             api.FunctionSpace(foreign.function_space.triangulation, space.finite_element,
                               space.dof_handler)
         with pytest.raises(ValueError, match="solution function's DoF handler"):
-            api.solve(system, foreign, backend="gmres")
+            api.solve(system, foreign, solver="gmres")
         np.testing.assert_array_equal(foreign.snapshot()[1], 0.)
 
         exterior_load = ufl.TestFunction(space) * ufl.ds(domain=tria)
@@ -127,7 +127,7 @@ def test_mixed_contexts_keep_layouts_and_kernels_separate(tmp_path):
 
         space.dof_handler.distribute_dofs(space.finite_element)
         with pytest.raises(ValueError, match="stale after DoF redistribution"):
-            api.solve(system, u, backend="gmres")
+            api.solve(system, u, solver="gmres")
         tria.refine_global(1)
         with pytest.raises(ValueError, match="stale after a triangulation change"):
             api.assemble(bound)

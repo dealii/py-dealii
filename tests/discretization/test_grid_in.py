@@ -212,7 +212,7 @@ def test_scalar_solve_on_imported_mesh(tmp_path):
     bcs = [d.DirichletBC(space, 0., 0)]
     solution = d.Function(space)
     opts = {"quadrature": d.QGauss(2), "cache_dir": tmp_path}
-    report = d.solve(a == load, solution, bcs, backend="gmres", **opts)
+    report = d.solve(a == load, solution, bcs, solver="gmres", **opts)
     assert report.converged
     system = d.assemble_system(a, load, bcs, mapping=d.MappingQ1(), **opts)
     _, values = solution.snapshot()

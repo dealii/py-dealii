@@ -146,67 +146,78 @@ class SolverGMRES:
             raise TypeError("Expected an initialized PreconditionJacobi or None")
         if not isinstance(matrix, _native().SparseMatrix):
             raise TypeError("SolverGMRES expects a raw SparseMatrix")
-        return solve(matrix, solution, rhs, backend="gmres", rtol=0.0, atol=self._control.tolerance,
+        return solve(matrix, solution, rhs, solver="gmres", rtol=0.0, atol=self._control.tolerance,
                      max_iterations=self._control.max_iterations, **options)
 
 
-def _linear_options(backend, initial_guess, options):
-    if not isinstance(backend, str):
-        raise TypeError("A linear solver backend must be a string")
+def _linear_options(solver, initial_guess, options):
     if initial_guess is not _UNSET:
         if not isinstance(initial_guess, str) or initial_guess != "current":
             raise ValueError("initial_guess must be 'current' when specified")
-        if backend != "cg":
-            raise TypeError("initial_guess requires backend='cg' on a linear system")
-    if backend == "cg":
+        if solver != "cg":
+            raise TypeError("initial_guess requires solver='cg' on a linear system")
+    if solver == "cg":
         return _cg_options(**options)
-    if backend == "gmres":
+    if solver == "gmres":
         return _gmres_options(**options) if options else {}
-    if backend != "umfpack":
-        raise ValueError("Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.")
     if options:
-        raise TypeError("Linear solver controls require backend='cg' or 'gmres'. "
+        raise TypeError("Linear solver controls require solver='cg' or 'gmres'. "
                         "Newton controls require a UFL equation R == 0")
     return {}
 
 
-def _solve_sparse(matrix, u, rhs, backend, solver_options):
+def _solve_sparse(matrix, u, rhs, solver, solver_options):
     if not isinstance(rhs, np.ndarray) or rhs.dtype.kind not in "iuf":
         raise TypeError("Expected a real NumPy right-hand side as the third positional argument")
     space = u.function_space
     if rhs.shape != (space.n_dofs,):
         raise ValueError(f"Expected right-hand side shape ({space.n_dofs},)")
-    options = _linear_options(backend, _UNSET, solver_options)
+    options = _linear_options(solver, _UNSET, solver_options)
     with np.errstate(over="ignore", invalid="ignore"):
         numeric_rhs = np.asarray(rhs, dtype=np.float64).tolist()
     with u.edit() as draft:
         result = _native()._solve_sparse_report(
-            matrix, numeric_rhs, space.dof_handler._handle, backend, **options,
+            matrix, numeric_rhs, space.dof_handler._handle, solver, **options,
         )
         report, values = _linear_solution(*result)
         draft[:] = values
     return report
 
 
+def _select_linear_solver(solver, linear_solver, options):
+    if "backend" in options:
+        raise TypeError("The backend= solver selector was removed. Use solver= or linear_solver=.")
+    if solver is not _UNSET and linear_solver is not _UNSET:
+        raise TypeError("Specify only one of solver= and linear_solver=.")
+    selected = solver if solver is not _UNSET else linear_solver
+    if selected is _UNSET:
+        return "umfpack"
+    if not isinstance(selected, str):
+        raise TypeError("A linear solver must be a string")
+    if selected not in ("umfpack", "gmres", "cg"):
+        raise ValueError("Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.")
+    return selected
+
+
 @overload
 def solve(equation: SparseMatrix, u: Function, rhs_or_bcs: np.ndarray, *,
-          backend="umfpack", **solver_options) -> SolveReport: ...
+          solver=..., linear_solver=..., **solver_options) -> SolveReport: ...
 
 
 @overload
-def solve(equation: AssembledSystem, u: Function, *, backend="umfpack",
+def solve(equation: AssembledSystem, u: Function, *, solver=..., linear_solver=...,
           initial_guess=..., **solver_options) -> SolveReport: ...
 
 
 @overload
 def solve(equation: Equation, u: Function, rhs_or_bcs=..., *, bcs=..., mapping=None,
-          quadrature=None, backend="umfpack", cache_dir=None, compiler="c++", J=None,
-          initial_guess=..., **solver_options) -> SolveReport: ...
+          quadrature=None, solver=..., linear_solver=..., nonlinear_solver=...,
+          cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options) -> SolveReport: ...
 
 
 def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None,
-          backend="umfpack", cache_dir=None, compiler="c++", J=None,
-          initial_guess=_UNSET, **solver_options):
+          solver=_UNSET, linear_solver=_UNSET, nonlinear_solver=_UNSET,
+          cache_dir=None, compiler="c++", J=None, initial_guess=_UNSET, **solver_options):
     """Solve a matrix and RHS, assembled system, linear equation, or nonlinear residual.
 
     With a SparseMatrix, the third positional argument is the numerical NumPy
@@ -218,21 +229,32 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
     atol and max_iterations. The stopping target is max(atol, rtol * ||b||).
     CG starts from zero by default. For equations or assembled systems,
     initial_guess="current" uses a snapshot of u with algebraic constrained entries.
-    The default backend is UMFPACK. GMRES supports identity or Jacobi
-    preconditioning and the same tolerance and iteration keywords.
+    Use either solver= or linear_solver= to choose the linear algorithm.
+    The default is UMFPACK. GMRES supports identity or Jacobi preconditioning
+    and the same tolerance and iteration keywords.
 
     Pass geometry, quadrature and boundary conditions when assembling the
     equation or creating a SystemAssembler. An assembled system uses its
     existing constraints and layout.
 
     For a residual equation R == 0, pass a UFL tangent J or let UFL
-    differentiate R with respect to u. Extra keywords control newton_solve.
+    differentiate R with respect to u. solver= or linear_solver= selects the
+    inner linear algorithm. nonlinear_solver="newton" selects the outer
+    method and is the default for residual equations. Extra keywords control
+    newton_solve.
     A numerical nonlinear failure keeps the last accepted iterate and
     raises NewtonSolveError carrying that state and its report.
     """
+    solver = _select_linear_solver(solver, linear_solver, solver_options)
     if not isinstance(u, Function):
         raise TypeError("Expected a deal.II Function as the solution")
     _check_dimensions("solve", equation, u, J, mapping)
+    is_residual = (
+        isinstance(equation, Equation) and isinstance(equation.lhs, ufl.Form)
+        and isinstance(equation.rhs, (int, float)) and equation.rhs == 0
+    )
+    if nonlinear_solver is not _UNSET and not is_residual:
+        raise TypeError("nonlinear_solver= requires a UFL residual equation R == 0")
 
     if not isinstance(equation, (Equation, AssembledSystem)):
         if not isinstance(equation, _native().SparseMatrix):
@@ -242,7 +264,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
             raise TypeError("Assembly, boundary and Newton options require a UFL equation")
         if initial_guess is not _UNSET:
             raise TypeError("initial_guess is available for equations and assembled linear systems")
-        return _solve_sparse(equation, u, rhs_or_bcs, backend, solver_options)
+        return _solve_sparse(equation, u, rhs_or_bcs, solver, solver_options)
 
     if rhs_or_bcs is not ...:
         if bcs is not ...:
@@ -256,7 +278,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
             raise TypeError("Pass boundary conditions, mapping and quadrature when assembling the system")
         if cache_dir is not None or compiler != "c++" or J is not None:
             raise TypeError("Compilation and Newton options require a UFL equation")
-        options = _linear_options(backend, initial_guess, solver_options)
+        options = _linear_options(solver, initial_guess, solver_options)
         system = equation
         space = u.function_space
         space.validate_layout()
@@ -268,21 +290,22 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
             system._space.validate_layout()
     else:
         a, L = equation.lhs, equation.rhs
-        if isinstance(a, ufl.Form) and isinstance(L, (int, float)) and L == 0:
+        if is_residual:
             if initial_guess is not _UNSET:
-                raise TypeError("initial_guess requires backend='cg' on a linear system")
+                raise TypeError("initial_guess requires solver='cg' on a linear system")
             pair = _current_dimensions()
             if pair != _DEFAULT_PAIR:
                 raise NotImplementedError(f"nonlinear solve is unavailable for dimensions {pair}")
             from .nonlinear.variational import solve_nonlinear
 
             return solve_nonlinear(
-                a, u, bcs, J=J, mapping=mapping, quadrature=quadrature, backend=backend,
+                a, u, bcs, J=J, mapping=mapping, quadrature=quadrature,
+                solver=solver, nonlinear_solver=nonlinear_solver,
                 cache_dir=cache_dir, compiler=compiler, **solver_options,
             )
         if J is not None:
             raise TypeError("J requires a residual equation R == 0")
-        options = _linear_options(backend, initial_guess, solver_options)
+        options = _linear_options(solver, initial_guess, solver_options)
         if not isinstance(a, ufl.Form) or not isinstance(L, ufl.Form):
             raise ValueError("This solver expects a bilinear form equal to a linear form")
         if len(a.arguments()) != 2 or len(L.arguments()) != 1:
@@ -299,7 +322,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., mapping=None, quadrature=None
             a, L, bcs, mapping=mapping, quadrature=quadrature, cache_dir=cache_dir, compiler=compiler,
         )
     result = _native()._solve_serial_report(
-        system.matrix, system.rhs.tolist(), system.constraints, backend,
+        system.matrix, system.rhs.tolist(), system.constraints, solver,
         initial_field=initial_field, **options,
     )
     report, values = _linear_solution(*result)

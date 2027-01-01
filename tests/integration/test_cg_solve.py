@@ -72,7 +72,7 @@ def test_cg_routes_and_free_residual(degree, adaptive, tmp_path):
 
     for preconditioner in ("identity", "ssor"):
         for tolerance in (1e-6, 1e-12):
-            options = dict(backend="cg", preconditioner=preconditioner,
+            options = dict(solver="cg", preconditioner=preconditioner,
                            rtol=tolerance, atol=0., max_iterations=1000)
             if preconditioner == "ssor":
                 options["omega"] = 1.2
@@ -119,7 +119,7 @@ def test_current_cg_routes_and_transaction(tmp_path):
     assert np.any(constrained & (x > 0) & (x < 1) & (y > 0) & (y < 1))
     norm = np.linalg.norm(rhs - matrix @ initial)
     assert abs(norm - np.linalg.norm(rhs - matrix @ values)) > 1e-2
-    options = dict(backend="cg", initial_guess="current", rtol=1e-10)
+    options = dict(solver="cg", initial_guess="current", rtol=1e-10)
 
     with pytest.raises(d.LinearSolveError) as failure:
         d.solve(system, field, **options, max_iterations=1)
@@ -163,7 +163,7 @@ def test_current_cg_with_zero_rhs(tmp_path):
     np.testing.assert_array_equal(system.rhs, np.zeros(space.n_dofs))
     field = d.Function(space).assign(np.ones(space.n_dofs))
     initial, _ = _algebraic_start(system, matrix, field.snapshot()[1])
-    options = dict(backend="cg", preconditioner="identity", rtol=1e-6, atol=1e-12)
+    options = dict(solver="cg", preconditioner="identity", rtol=1e-6, atol=1e-12)
     report = d.solve(system, field, initial_guess="current", **options)
     assert report.iterations > 0
     assert report.initial_algebraic_residual_norm == pytest.approx(np.linalg.norm(matrix @ initial))
@@ -184,16 +184,16 @@ def test_current_cg_rejects_invalid_policy_field_and_layout(tmp_path):
 
     for policy in ("zero", "previous", None, ...):
         with pytest.raises(ValueError, match="initial_guess"):
-            d.solve(system, field, backend="cg", initial_guess=policy)
-    for backend in ("gmres", "umfpack"):
+            d.solve(system, field, solver="cg", initial_guess=policy)
+    for solver in ("gmres", "umfpack"):
         with pytest.raises(TypeError, match="linear system"):
-            d.solve(system, field, backend=backend, initial_guess="current")
+            d.solve(system, field, solver=solver, initial_guess="current")
     residual = ufl.action(a, field) - L
     with pytest.raises(TypeError, match="linear system"):
-        d.solve(residual == 0, field, bcs, backend="cg", initial_guess="current")
+        d.solve(residual == 0, field, bcs, solver="cg", initial_guess="current")
     with pytest.raises(RuntimeError, match="being edited"), field.edit() as editing:
         editing[:] = 2.
-        d.solve(system, field, backend="cg", initial_guess="current")
+        d.solve(system, field, solver="cg", initial_guess="current")
     assert field.snapshot()[0] == revision
     np.testing.assert_array_equal(field.snapshot()[1], values)
 
@@ -201,22 +201,22 @@ def test_current_cg_rejects_invalid_policy_field_and_layout(tmp_path):
     field.assign(values)
     revision = field.snapshot()[0]
     with pytest.raises(ValueError, match="finite"):
-        d.solve(system, field, backend="cg", initial_guess="current")
+        d.solve(system, field, solver="cg", initial_guess="current")
     assert field.snapshot()[0] == revision
     np.testing.assert_array_equal(field.snapshot()[1], values)
 
     other_space = d.FunctionSpace(space.triangulation, "Q", 1)
     with pytest.raises(ValueError, match="DoF handler"):
-        d.solve(system, d.Function(other_space), backend="cg", initial_guess="current")
+        d.solve(system, d.Function(other_space), solver="cg", initial_guess="current")
     space.dof_handler.distribute_dofs(space.finite_element)
     with pytest.raises(ValueError, match="stale"):
-        d.solve(system, field, backend="cg", initial_guess="current")
+        d.solve(system, field, solver="cg", initial_guess="current")
 
 
 def test_current_cg_after_solution_transfer(tmp_path):
     space, a, L, bcs = _poisson(2, False)
     assembly = dict(quadrature=d.QGauss(3), cache_dir=tmp_path)
-    options = dict(backend="cg", preconditioner="ssor", omega=1.2, rtol=1e-10, atol=0.)
+    options = dict(solver="cg", preconditioner="ssor", omega=1.2, rtol=1e-10, atol=0.)
     source = d.Function(space)
     d.solve(a == L, source, bcs, **assembly, **options)
 
@@ -275,8 +275,8 @@ def test_step3_identity_and_ssor_on_the_same_square(tmp_path):
     bcs = [d.DirichletBC(space, 0., "on_boundary")]
     system = d.assemble_system(a, v * ufl.dx, bcs, quadrature=d.QGauss(2), cache_dir=tmp_path)
     identity, ssor, direct = (d.Function(space) for _ in range(3))
-    identity_report = d.solve(system, identity, backend="cg", preconditioner="identity")
-    ssor_report = d.solve(system, ssor, backend="cg")
+    identity_report = d.solve(system, identity, solver="cg", preconditioner="identity")
+    ssor_report = d.solve(system, ssor, solver="cg")
     d.solve(system, direct)
     assert space.n_dofs == 1089
     # The independent FEValues step-3 fixture in serial_system.cc uses the
@@ -307,7 +307,7 @@ def test_step4_identity_on_hexahedra(tmp_path):
     assembly = dict(quadrature=d3.QGauss(2), cache_dir=tmp_path)
     system = d3.assemble_system(a, L, bcs, **assembly)
     assembled, variational, direct = (d3.Function(space) for _ in range(3))
-    options = dict(backend="cg", preconditioner="identity")
+    options = dict(solver="cg", preconditioner="identity")
     report = d3.solve(system, assembled, **options)
     other = d3.solve(a == L, variational, bcs, **assembly, **options)
     d3.solve(system, direct)

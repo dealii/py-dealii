@@ -97,7 +97,7 @@ def test_affine_patch(fixture, degree, tmp_path):
     bcs = [d.DirichletBC(space, exact, tag) for tag in (0, 41, 52)]
     solution = d.Function(space)
     options = dict(cache_dir=tmp_path, quadrature=d.QGauss(6))
-    report = d.solve(equation, solution, bcs, backend="gmres", **options)
+    report = d.solve(equation, solution, bcs, solver="gmres", **options)
     assert report.converged
     points = d.DoFTools.map_dofs_to_support_points(space.dof_handler)
     constraints = d.Dimensions(2).prepare_constraints(space, bcs)

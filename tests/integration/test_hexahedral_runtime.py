@@ -122,7 +122,7 @@ def test_cube_q1_convergence_q2_reproduction_and_legacy_coexistence(tmp_path):
         solution = context.Function(space)
         bc = context.DirichletBC(space, 0., "on_boundary")
         options = dict(quadrature=d.QGauss(4), cache_dir=tmp_path)
-        report = context.solve(a == load, solution, [bc], backend="gmres", **options)
+        report = context.solve(a == load, solution, [bc], solver="gmres", **options)
         assert isinstance(report, d.SolveReport) and report.converged
         assert report.residual_history[-1] < 1e-12
         dx = ufl.dx(domain=space.ufl_domain())
@@ -137,7 +137,7 @@ def test_cube_q1_convergence_q2_reproduction_and_legacy_coexistence(tmp_path):
     a = ufl.inner(ufl.grad(trial), ufl.grad(test)) * ufl.dx
     w = d.Function(v)
     report = d.solve(a == test * ufl.dx, w, [d.DirichletBC(v, 0., "on_boundary")],
-                     backend="gmres", cache_dir=tmp_path)
+                     solver="gmres", cache_dir=tmp_path)
     assert report.converged
     np.testing.assert_allclose(np.sort(w.snapshot()[1]), [0.] * 8 + [3 / 32], atol=1e-13)
     volume_kernel = context.bind_form(volume_form, cache_dir=tmp_path).kernel

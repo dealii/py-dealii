@@ -146,7 +146,7 @@ def test_q5_grouped_assembly_and_solve_on_nonconforming_grid(tmp_path):
     assert any(system.constraints.entries(i) for i in range(space.n_dofs))
 
     result = d.Function(space)
-    report = d.solve(a == L, result, bcs=bcs, backend="cg", rtol=1e-13, atol=1e-14, **options)
+    report = d.solve(a == L, result, bcs=bcs, solver="cg", rtol=1e-13, atol=1e-14, **options)
     assert report.converged
     assert report.free_residual_norm < 1e-10
     np.testing.assert_allclose(result.snapshot()[1], values, atol=2e-10, rtol=0)

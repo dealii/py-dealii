@@ -106,7 +106,7 @@ def test_renumbering_rebuilds_operators_in_the_new_order(tmp_path):
     new_raw = d.assemble(a, **options)
     new_system = d.assemble_system(a, L, bcs, **options)
     with pytest.raises(ValueError, match="stale"):
-        d.solve(system, new_direction, backend="gmres")
+        d.solve(system, new_direction, solver="gmres")
     with pytest.raises(ValueError, match="matrix.*stale"):
         _native().solve_serial(
             system.matrix, new_system.rhs.tolist(), new_system.constraints, "gmres"

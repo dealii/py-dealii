@@ -39,7 +39,7 @@ def test_step8_tutorial(tmp_path, monkeypatch, capsys):
     mark = s.GridRefinement.refine_and_coarsen_fixed_number
 
     def observe_solve(equation, solution, *, bcs, quadrature, **options):
-        assert options == dict(backend="cg", preconditioner="ssor", omega=1.2,
+        assert options == dict(solver="cg", preconditioner="ssor", omega=1.2,
                                rtol=1e-6, atol=0.0, max_iterations=1000)
         report = solve(equation, solution, bcs=bcs, quadrature=quadrature, **options)
         assert report.converged and 0 < report.iterations <= 1000

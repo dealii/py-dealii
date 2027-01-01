@@ -5,22 +5,31 @@ import ufl
 
 from .. import assembly
 from ..dimensions import _check_dimensions
+from ..linear import _UNSET, _select_linear_solver
 from ..model import Function
 from ..model.objects import _native
 from .newton import InadmissibleStateError, NewtonSolveError, newton_solve
 
 
 def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=None,
-                    backend="umfpack", cache_dir=None, compiler="c++",
-                    **newton_options):
+                    solver=_UNSET, linear_solver=_UNSET, nonlinear_solver=_UNSET,
+                    cache_dir=None, compiler="c++", **newton_options):
     """Solve a rank-one residual using private trial coefficient storage.
+
+    Either solver= or linear_solver= selects the inner linear algorithm.
+    nonlinear_solver="newton" selects the outer algorithm and is the default.
 
     Native KernelDomainError is the only retryable native assembly exception.
     It must represent checked pointwise kernel rejection, not loader, ABI,
     layout or compiler errors. With an older runtime lacking this typed
     exception, native errors propagate unchanged.
     """
-    if backend == "cg" or {"preconditioner", "omega"}.intersection(newton_options):
+    solver = _select_linear_solver(solver, linear_solver, newton_options)
+    if nonlinear_solver is not _UNSET and (
+        not isinstance(nonlinear_solver, str) or nonlinear_solver != "newton"
+    ):
+        raise ValueError("Unsupported nonlinear solver. Select 'newton'.")
+    if solver == "cg" or {"preconditioner", "omega"}.intersection(newton_options):
         raise TypeError("CG and its preconditioner controls require a linear system")
     bcs = tuple(bcs)
     _check_dimensions("solve_nonlinear", residual, u, bcs, J, mapping)
@@ -62,7 +71,7 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=Non
 
     def linear_solve(matrix, rhs):
         status, values, _, message = native.solve_serial(
-            matrix, rhs.tolist(), homogeneous, backend,
+            matrix, rhs.tolist(), homogeneous, solver,
         )
         if status != "solved":
             raise np.linalg.LinAlgError(f"{status}: {message}")
