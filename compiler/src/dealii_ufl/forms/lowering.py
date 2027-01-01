@@ -461,7 +461,7 @@ def _check_fields(fields, *, allow_scalar_dg=False):
             )
 
 
-def _check_integral(integral, domain, arguments):
+def _check_integral(integral, domain, arguments, *, mixed=False):
     kind, selector = integral.integral_type(), integral.subdomain_id()
     if kind == "cell":
         if selector != "everywhere":
@@ -475,14 +475,18 @@ def _check_integral(integral, domain, arguments):
                 )
             selector = int(selector)
         pair = (domain.topological_dimension, domain.geometric_dimension)
-        if any(arg.ufl_shape for arg in arguments) or (not arguments and pair != (2, 2)):
+        if not mixed and (any(arg.ufl_shape for arg in arguments) or (not arguments and pair != (2, 2))):
             raise FormLoweringError("Exterior facets require a scalar H1 linear or bilinear form")
     elif kind == "interior_facet":
+        if mixed:
+            raise FormLoweringError("Mixed H(div)/L² forms support dx and ds")
         if selector != "everywhere":
             raise FormLoweringError("Unsupported interior_facet selector; expected everywhere")
         if any(arg.ufl_shape for arg in arguments):
             raise FormLoweringError("interior_facet requires scalar form arguments")
     elif kind == "custom" and isinstance(integral.subdomain_data(), ParticleSamples):
+        if mixed:
+            raise FormLoweringError("Mixed H(div)/L² forms support dx and ds")
         if len(arguments) > 1:
             raise FormLoweringError("ParticleMeasure supports only scalar functionals and rank-one loads")
         if selector != "everywhere" or integral.metadata():
@@ -528,19 +532,27 @@ def _check_integral(integral, domain, arguments):
 
 
 def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients, constants,
-                 *, particle_samples=None, particle_properties=()):
+                 *, mixed_layout=None, particle_samples=None, particle_properties=()):
     kind, selector, degree = key
     cell_hessians = (
         kind == "cell" and not arguments and reference_cell == "quadrilateral"
         and domain.topological_dimension == domain.geometric_dimension == 2
     )
-    factorization = _Factorization(
+    factorization_type = _Factorization
+    options = {}
+    if mixed_layout is not None:
+        from .mixed import _MixedFactorization
+
+        factorization_type = _MixedFactorization
+        options["mixed_layout"] = mixed_layout
+    factorization = factorization_type(
         arguments, coefficients, constants, domain.geometric_dimension,
         exterior_facet=kind == "exterior_facet",
         interior_facet=kind == "interior_facet",
         cell_integral=kind == "cell",
         cell_hessians=cell_hessians,
         particle_properties=particle_properties,
+        **options,
     )
     polynomial = {}
     estimated_degrees = []
@@ -588,7 +600,11 @@ def lower_form(form):
     ):
         raise FormLoweringError("Expected an unsplit form of rank zero, one or two")
 
-    keys = {_check_integral(integral, domain, arguments) for integral in form.integrals()}
+    from .mixed import _mixed_layout
+
+    mixed_layout = _mixed_layout(arguments, domain)
+    keys = {_check_integral(integral, domain, arguments, mixed=mixed_layout is not None)
+            for integral in form.integrals()}
     cell_keys = [key for key in keys if key[0] == "cell"]
     if len(cell_keys) > 1:
         raise FormLoweringError("Cell integrals must use consistent quadrature metadata")
@@ -612,7 +628,7 @@ def lower_form(form):
         particle_properties = ()
     coefficients = tuple(c for c in form.coefficients() if _particle_property_space(c) is None)
     constants = tuple(form.constants())
-    _check_fields(arguments + coefficients, allow_scalar_dg=True)
+    _check_fields((arguments if mixed_layout is None else ()) + coefficients, allow_scalar_dg=True)
     try:
         data = compute_form_data(
             form,
@@ -649,6 +665,7 @@ def lower_form(form):
         tuple(
             _lower_group(
                 key, terms, domain, reference_cell, arguments, coefficients, constants,
+                mixed_layout=mixed_layout,
                 particle_samples=particle_samples if key[0] == "particle" else None,
                 particle_properties=particle_properties if key[0] == "particle" else (),
             )

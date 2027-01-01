@@ -131,6 +131,8 @@ def _slot_layout(slot):
         del fields["side"]
     if slot.second_axis is None:
         del fields["second_axis"]
+    if slot.field is None:
+        del fields["field"]
     return fields
 
 
@@ -187,6 +189,8 @@ def compile_kernel(
                 integral=form.integral_type, subdomain_id=form.subdomain_id,
                 quadrature_degree=form.quadrature_degree,
             )
+    if isinstance(form, PointwiseForm) and form.mixed_layout is not None:
+        layout.update(version=9, mixed_layout=asdict(form.mixed_layout))
     if any(field.slot.second_axis is not None for field in form.inputs):
         layout["version"] = 7
     manifest = json.dumps(layout, sort_keys=True, indent=2) + "\n"

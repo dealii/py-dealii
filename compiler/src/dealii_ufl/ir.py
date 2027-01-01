@@ -18,7 +18,8 @@ class Slot:
     """One value or physical derivative component, optionally tied to a face side.
 
     A Hessian slot uses axis for the inner derivative and second_axis for
-    the outer derivative, in physical coordinates.
+    the outer derivative, in physical coordinates. A mixed argument slot has
+    a parent-local field number and, for vector values, a field-local component.
     """
 
     quantity: str
@@ -26,6 +27,7 @@ class Slot:
     axis: int | None = None
     side: Literal["+", "-"] | None = None
     second_axis: int | None = None
+    field: int | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,23 @@ class Expr:
     op: str
     args: tuple["Expr", ...] = ()
     value: float | int | None = None
+
+
+@dataclass(frozen=True)
+class MixedField:
+    """One child of a mixed parent argument in its UFL component order."""
+
+    path: tuple[int, ...]
+    component_offset: int
+    shape: tuple[int, ...]
+    pullback: Literal["contravariant_piola", "identity"]
+
+
+@dataclass(frozen=True)
+class MixedArgumentLayout:
+    """Field metadata ordered by argument number (test, then trial)."""
+
+    arguments: tuple[tuple[MixedField, ...], ...]
 
 
 @dataclass(frozen=True)
@@ -84,6 +103,7 @@ class PointwiseForm:
     subdomain_id: int | Literal["everywhere"] = "everywhere"
     quadrature_degree: int | None = None
     particle_properties: tuple[ParticleProperty, ...] = ()
+    mixed_layout: MixedArgumentLayout | None = None
 
     def __post_init__(self):
         if self.topological_dimension is None:
