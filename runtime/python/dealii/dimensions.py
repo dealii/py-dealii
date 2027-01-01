@@ -86,7 +86,8 @@ _NAMESPACES = {
         "map_dofs_to_support_points",
     },
     "VectorTools": {
-        "interpolate_boundary_values", "integrate_difference", "compute_global_error", "point_value",
+        "interpolate_boundary_values", "integrate_difference", "compute_global_error",
+        "point_value", "create_point_source_vector",
     },
     "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
@@ -208,11 +209,13 @@ def _lookup_namespace_member(pair, namespace_name, operation):
             return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "DoFTools" and hasattr(_native_backend(pair), f"_{operation}"):
         return _in_dimensions(getattr(namespace, operation), pair)
-    elif namespace_name == "VectorTools" and operation == "point_value":
-        if hasattr(_native_backend(pair), "_point_values"):
-            return _in_dimensions(getattr(namespace, operation), pair)
-    elif namespace_name == "VectorTools" and operation == "interpolate_boundary_values":
-        if hasattr(_native_backend(pair), "_interpolate_coordinate_boundary_values"):
+    elif namespace_name == "VectorTools":
+        native_name = {
+            "point_value": "_point_values",
+            "create_point_source_vector": "_create_point_source_vector",
+            "interpolate_boundary_values": "_interpolate_coordinate_boundary_values",
+        }.get(operation)
+        if native_name is not None and hasattr(_native_backend(pair), native_name):
             return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "MatrixTools" and operation == "apply_boundary_values":
         if hasattr(_native_backend(pair), "_apply_boundary_values"):

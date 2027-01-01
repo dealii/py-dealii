@@ -14,7 +14,9 @@ from .affine_constraints import _add_boundary_values, _check_boundary_population
 from .assembly import _check_curved_field_space, _curved_mapping_degree, _resolve_mapping
 from .cell_data import CellData
 from .dimensions import _check_dimensions
-from .model.objects import DoFHandler, Function, Triangulation, _native, _real_array, _real_scalar
+from .model.objects import (
+    DoFHandler, Function, FunctionSpace, Triangulation, _native, _real_array, _real_scalar,
+)
 from .quadrature import _native_quadrature
 from .spatial_function import _evaluate_scalar_callback, _is_spatial_callback
 
@@ -194,6 +196,38 @@ class VectorTools:
         if not isinstance(tria, Triangulation) or not isinstance(errors, CellData):
             raise TypeError("Expected a dealii Triangulation and CellData")
         return _native()._compute_global_error(tria._handle, errors._handle, _norm_name(norm))
+
+    @staticmethod
+    def create_point_source_vector(space, point, *, mapping=None):
+        """Return the raw global load φᵢ(point) for a continuous scalar space.
+
+        Supply one physical point of shape `(spacedim,)`. The result is a
+        writable, independent real array. It uses the grid's default mapping
+        unless an explicit mapping is supplied. Apply algebraic constraints
+        when assembling the system, after forming this raw load.
+        """
+        if not isinstance(space, FunctionSpace):
+            raise TypeError("Expected a dealii FunctionSpace")
+        _check_dimensions("VectorTools.create_point_source_vector", space, mapping)
+        space.validate_layout()
+        if space.ufl_element().reference_value_shape:
+            raise ValueError("a point source requires a continuous scalar H1 space")
+        tria = space.triangulation
+        handler = space.dof_handler
+        mesh_generation = tria.generation
+        layout_generation = handler.layout_generation
+
+        point = _real_array(point)
+        if point.shape != (tria.spacedim,):
+            raise ValueError(f"Expected one physical point of shape ({tria.spacedim},)")
+        native = _native()
+        if mapping is None:
+            mapping = tria.get_default_mapping()
+        if not isinstance(mapping, native.Mapping):
+            raise TypeError("Expected a dealii Mapping")
+        return native._create_point_source_vector(
+            handler._handle, mapping, point, mesh_generation, layout_generation,
+        )
 
     @staticmethod
     def interpolate_boundary_values(dh, boundary_id, value, constraints=None, *, mapping=None):
