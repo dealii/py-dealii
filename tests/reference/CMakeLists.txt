@@ -33,6 +33,9 @@ add_test(NAME reference_poisson_mixed COMMAND poisson_reference mixed)
 add_executable(step10_reference step10/step10_reference.cc)
 deal_ii_setup_target(step10_reference)
 
+add_executable(step11_reference step11/step11_reference.cc)
+deal_ii_setup_target(step11_reference)
+
 add_executable(step13_reference step13/step13_reference.cc)
 deal_ii_setup_target(step13_reference)
 

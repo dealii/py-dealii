@@ -67,6 +67,7 @@ CASES = {
         "reference_fevalues": ("cell_reference",),
         "reference_poisson": ("poisson_reference",),
         "reference_step10_runtime": ("step10_reference",),
+        "reference_step11_runtime": ("step11_reference",),
         "reference_step1_tutorial": ("step1_reference",),
         "reference_step6_trace": ("step6_reference",),
         "reference_step2_runtime": ("step2_reference",),
