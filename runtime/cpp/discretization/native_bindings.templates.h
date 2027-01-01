@@ -65,6 +65,7 @@ namespace py_dealii
       .def("n_active_cells", [](const Mesh &mesh) {
         return mesh.native().n_active_cells();
       })
+      .def("n_levels", [](const Mesh &mesh) { return mesh.native().n_levels(); })
       .def("cell_diameters", [](const Mesh &mesh) {
         std::vector<double> diameters(mesh.native().n_active_cells());
         for (const auto &cell : mesh.native().active_cell_iterators())
@@ -271,6 +272,13 @@ namespace py_dealii
           storage->data(), {storage->size()}, owner);
       })
       .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
+    if constexpr (dim == 2 && spacedim == 2)
+      handler
+        .def("distribute_mg_dofs", &DofLayout::distribute_mg_dofs)
+        .def("_mg_generation", &DofLayout::mg_generation)
+        .def("n_dofs", [](const DofLayout &layout, std::int64_t level) {
+          return layout.native().n_dofs(layout.checked_mg_level(level));
+        }, nb::arg("level"));
     return std::pair{triangulation, handler};
   }
 } // namespace py_dealii

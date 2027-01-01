@@ -16,9 +16,9 @@ namespace py_dealii
     using DofIndex = dealii::types::global_dof_index;
     using IndexArray = nb::ndarray<nb::numpy, DofIndex, nb::ndim<1>, nb::c_contig>;
 
-    template <int dim>
+    template <class Cell>
     IndexArray
-    indices_array(const DoFCellHandle<dim> &cell)
+    indices_array(const Cell &cell)
     {
       auto storage = std::make_unique<std::vector<DofIndex>>(cell.dof_indices());
       const auto data = storage->data();
@@ -84,6 +84,61 @@ namespace py_dealii
       bool exhausted = false;
     };
 
+    class LevelCellCursor
+    {
+    public:
+      LevelCellCursor(std::shared_ptr<DoFLevelCell::Layout> owner, unsigned int level,
+                      std::uint64_t generation)
+        : owner(std::move(owner))
+        , generation(generation)
+        , cursor(this->owner->native().begin_mg(level))
+        , end(this->owner->native().end_mg(level))
+      {}
+
+      DoFLevelCell next()
+      {
+        if (exhausted)
+          throw nb::stop_iteration();
+        if (owner->mg_generation() != generation)
+          throw std::invalid_argument("the level traversal is stale after multigrid redistribution");
+        if (cursor == end)
+          {
+            exhausted = true;
+            throw nb::stop_iteration();
+          }
+        return DoFLevelCell(owner, cursor++, generation);
+      }
+
+    private:
+      std::shared_ptr<DoFLevelCell::Layout> owner;
+      std::uint64_t generation;
+      DoFLevelCell::Iterator cursor;
+      DoFLevelCell::Iterator end;
+      bool exhausted = false;
+    };
+
+    class LevelCellRange
+    {
+    public:
+      LevelCellRange(std::shared_ptr<DoFLevelCell::Layout> owner, std::int64_t level)
+        : owner(std::move(owner))
+        , level(this->owner->checked_mg_level(level))
+        , generation(this->owner->mg_generation())
+      {}
+
+      LevelCellCursor iterate() const
+      {
+        if (owner->mg_generation() != generation)
+          throw std::invalid_argument("the level traversal is stale after multigrid redistribution");
+        return LevelCellCursor(owner, level, generation);
+      }
+
+    private:
+      std::shared_ptr<DoFLevelCell::Layout> owner;
+      unsigned int level;
+      std::uint64_t generation;
+    };
+
     template <int dim>
     class DoFCellRange
     {
@@ -122,7 +177,7 @@ namespace py_dealii
     using Range = DoFCellRange<dim>;
 
     nb::class_<Cell, TriangulationCellHandle<dim>>(module, "DoFCell")
-      .def_prop_ro("dof_indices", &indices_array<dim>, nb::rv_policy::reference)
+      .def_prop_ro("dof_indices", &indices_array<Cell>, nb::rv_policy::reference)
       .def("triangulation_cell", &Cell::triangulation_cell)
       .def("get_dof_values", [](const Cell &cell, const nb::object &u) -> nb::object {
         const auto function = nb::module_::import_("dealii.model.objects").attr("Function");
@@ -147,6 +202,23 @@ namespace py_dealii
       .def("cells", [](std::shared_ptr<Layout> owner) {
         return Range(std::move(owner), false);
       });
+
+    if constexpr (dim == 2)
+      {
+        nb::class_<DoFLevelCell, TriangulationCellHandle<2>>(module, "DoFLevelCell")
+          .def_prop_ro("dof_indices", &indices_array<DoFLevelCell>, nb::rv_policy::reference)
+          .def("get_mg_dof_indices", &indices_array<DoFLevelCell>, nb::rv_policy::reference)
+          .def("triangulation_cell", &DoFLevelCell::triangulation_cell);
+        nb::class_<LevelCellCursor>(module, "_DoFLevelCellIterator")
+          .def("__iter__", [](LevelCellCursor &self) -> LevelCellCursor & { return self; },
+               nb::rv_policy::reference_internal)
+          .def("__next__", &LevelCellCursor::next);
+        nb::class_<LevelCellRange>(module, "_DoFLevelCellRange")
+          .def("__iter__", &LevelCellRange::iterate);
+        handler.def("cells", [](std::shared_ptr<Layout> owner, std::int64_t level) {
+          return LevelCellRange(std::move(owner), level);
+        }, nb::arg("level"));
+      }
   }
 
   template void register_dof_cells(nb::module_ &, nb::class_<DofLayoutHandle<2, 2>> &);

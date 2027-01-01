@@ -37,6 +37,30 @@ namespace py_dealii
     std::uint64_t generation;
   };
 
+  class DoFLevelCell : public TriangulationCellHandle<2>
+  {
+  public:
+    using Layout = DofLayoutHandle<2, 2>;
+    using Geometry = TriangulationCellHandle<2>;
+    using Iterator = NativeDoFHandler::level_cell_iterator;
+
+    DoFLevelCell(std::shared_ptr<Layout> layout, const Iterator &cell,
+                 std::uint64_t mg_generation);
+
+    const std::shared_ptr<Layout> &dof_handler() const;
+    const Iterator &native_level_cell() const;
+    Geometry triangulation_cell() const;
+    std::vector<dealii::types::global_dof_index> dof_indices() const;
+
+  protected:
+    void validate_layout() const override;
+
+  private:
+    std::shared_ptr<Layout> layout;
+    Iterator cell;
+    std::uint64_t generation;
+  };
+
   using DoFCell = DoFCellHandle<2>;
 } // namespace py_dealii
 

@@ -82,6 +82,55 @@ namespace py_dealii
     return indices;
   }
 
+  DoFLevelCell::DoFLevelCell(std::shared_ptr<Layout> layout, const Iterator &cell,
+                             const std::uint64_t mg_generation)
+    : Geometry(layout->triangulation(),
+               Geometry::Iterator(&layout->triangulation()->native(), cell->level(), cell->index()),
+               layout->triangulation()->generation())
+    , layout(std::move(layout))
+    , cell(cell)
+    , generation(mg_generation)
+  {
+    validate_layout();
+  }
+
+  void
+  DoFLevelCell::validate_layout() const
+  {
+    if (layout->mg_generation() != generation)
+      throw std::invalid_argument("the level cell is stale after multigrid redistribution");
+  }
+
+  const std::shared_ptr<DoFLevelCell::Layout> &
+  DoFLevelCell::dof_handler() const
+  {
+    validate_layout();
+    return layout;
+  }
+
+  const DoFLevelCell::Iterator &
+  DoFLevelCell::native_level_cell() const
+  {
+    this->native();
+    return cell;
+  }
+
+  DoFLevelCell::Geometry
+  DoFLevelCell::triangulation_cell() const
+  {
+    this->native();
+    return static_cast<const Geometry &>(*this);
+  }
+
+  std::vector<dealii::types::global_dof_index>
+  DoFLevelCell::dof_indices() const
+  {
+    const auto &native_cell = native_level_cell();
+    std::vector<dealii::types::global_dof_index> indices(native_cell->get_fe().n_dofs_per_cell());
+    native_cell->get_mg_dof_indices(indices);
+    return indices;
+  }
+
   template class DoFCellHandle<2>;
   template class DoFCellHandle<3>;
 

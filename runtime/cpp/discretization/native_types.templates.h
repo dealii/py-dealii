@@ -6,6 +6,7 @@
 
 #include <deal.II/base/point.h>
 #include <deal.II/dofs/dof_renumbering.h>
+#include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/fe/mapping_fe.h>
 #include <deal.II/fe/mapping_q.h>
@@ -266,11 +267,46 @@ namespace py_dealii
     if (mesh->native_reference_cell() != new_element->reference_cell())
       throw std::invalid_argument("the finite element does not match the triangulation reference cell");
     ++layout_revision;
+    mg_distributed = false;
     distributed_mesh_generation.reset();
     element.reset();
     handler.distribute_dofs(*new_element);
     element = std::move(new_element);
     distributed_mesh_generation = mesh->generation();
+  }
+
+  template <int dim, int spacedim>
+  void
+  DofLayoutHandle<dim, spacedim>::distribute_mg_dofs()
+  {
+    native();
+    const auto *q = dynamic_cast<const dealii::FE_Q<dim, spacedim> *>(element.get());
+    if (!q || q->degree != 1)
+      throw std::invalid_argument("Multigrid level DoFs require scalar FE_Q(1)");
+    ++mg_revision;
+    mg_distributed = false;
+    handler.distribute_mg_dofs();
+    mg_distributed = true;
+  }
+
+  template <int dim, int spacedim>
+  unsigned int
+  DofLayoutHandle<dim, spacedim>::checked_mg_level(const std::int64_t level) const
+  {
+    mg_generation();
+    if (level < 0 || static_cast<std::uint64_t>(level) >= mesh->native().n_levels())
+      throw std::out_of_range("Multigrid level is out of range");
+    return static_cast<unsigned int>(level);
+  }
+
+  template <int dim, int spacedim>
+  std::uint64_t
+  DofLayoutHandle<dim, spacedim>::mg_generation() const
+  {
+    native();
+    if (!mg_distributed)
+      throw std::invalid_argument("Call distribute_mg_dofs() before using multigrid levels");
+    return mg_revision;
   }
 
   template <int dim, int spacedim>
@@ -283,6 +319,7 @@ namespace py_dealii
 
     // Invalidate layout consumers before native mutation, including on failure.
     ++layout_revision;
+    mg_distributed = false;
     distributed_mesh_generation.reset();
     handler.renumber_dofs(permutation);
     distributed_mesh_generation = mesh->generation();

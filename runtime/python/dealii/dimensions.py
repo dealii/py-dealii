@@ -18,7 +18,7 @@ _NATIVE_EXPORTS = {
     "AffineConstraints", "MergeConflictBehavior",
     "SphericalManifold",
     "Mapping", "MappingQ", "MappingQCache", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
-    "TriangulationCell", "TriangulationFace", "DoFCell",
+    "TriangulationCell", "TriangulationFace", "DoFCell", "DoFLevelCell",
     "DynamicSparsityPattern", "SparsityPattern",
     "SparseMatrix",
     "FE_DGQ", "FE_Nothing",

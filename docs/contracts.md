@@ -33,6 +33,18 @@ The space must keep its mesh and other native dependencies alive. Calling `u.ass
 
 Implement a descriptor against UFL's [AbstractFiniteElement](https://docs.fenicsproject.org/ufl/main/_modules/ufl/finiteelement.html) interface. Record cell, degree, shape, Sobolev space and pullback. Test equality, hashing and form signatures. deal.II determines basis functions, support points, component numbering and local DoF order. A UFL descriptor alone establishes none of these.
 
+### Multigrid level layouts
+
+In the planar serial scalar Q1 space, each mesh level has native deal.II
+numbering after `DoFHandler.distribute_mg_dofs()`. Level cells carry the
+handler, mesh generation and level-numbering generation. A cell used for a
+level matrix exposes only indices into that level's vector or matrix.
+Level-only distribution preserves the active layout generation. Mesh changes,
+active layout changes and level redistribution invalidate existing level
+views, traversals, cells and bound evaluator data. Volume `FEValues` can use
+level cells for geometry and basis quantities, including inactive parents.
+Active field sampling requires an active `DoFCell`.
+
 ### Boundary DoF snapshots
 
 `DoFTools.extract_boundary_dofs(dh)` returns a native-backed `IndexSet`

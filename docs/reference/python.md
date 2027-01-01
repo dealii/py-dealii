@@ -33,6 +33,7 @@ dimensions raise `ValueError` with the expected and actual pair. See the
 d.Triangulation()
 d.Triangulation.active_cells(self)
 d.Triangulation.cells(self)
+d.Triangulation.n_levels(self)
 d.Triangulation.mark_boundary(self, predicate, *, boundary_id)
 d.GridGenerator.subdivided_hyper_rectangle(tria, repetitions, p1, p2, *, colorize=False)
 d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, repetitions, p1, p2, *, colorize=False)
@@ -41,9 +42,12 @@ d.GridGenerator.hyper_cube(tria, left=0.0, right=1.0, *, colorize=False)
 d.GridGenerator.hyper_shell(tria, center, inner_radius, outer_radius, n_cells=0, *, colorize=False)
 d.DoFHandler(triangulation)
 d.DoFHandler.active_cells(self)
-d.DoFHandler.cells(self)
+d.DoFHandler.cells(self, level=None)
+d.DoFHandler.n_dofs(self, level=None)
+d.DoFHandler.distribute_mg_dofs(self)
 d.FunctionSpace(triangulation, element, degree_or_handler)
 d.FunctionSpace.active_cells(self)
+d.FunctionSpace.levels(self)
 d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
 ```
 
@@ -195,6 +199,40 @@ returns an owned vector in the same order and accesses only the cell's DoFs.
 The field must use this handler and the current layout. Both accesses
 require an active cell. DoF redistribution and renumbering invalidate old
 DoF cells and traversals.
+
+### Multigrid level DoFs
+
+For a planar scalar `FE_Q(1)` space on a serial quadrilateral mesh, call
+`V.dof_handler.distribute_mg_dofs()` after distributing the active DoFs. The
+mesh exposes the number of levels through `tria.n_levels()`. Each level has
+its own numbering in `[0, dh.n_dofs(level))` and `dh.cells(level)` traverses
+its cells, including parents that have been refined. The view from
+`V.levels()[level]` exposes `level`, `n_dofs()` and a restartable `cells()`.
+
+```python
+tria = d.Triangulation()
+d.GridGenerator.hyper_ball(tria)
+tria.refine_global(2)
+V = d.FunctionSpace(tria, "Q", 1)
+V.dof_handler.distribute_mg_dofs()
+assert [level.n_dofs() for level in V.levels()] == [8, 25, 89]
+
+fe = d.FEValues(V, d.QGauss(2))
+for level in V.levels():
+    for cell in level.cells():
+        indices = cell.dof_indices
+        fe.reinit(cell)
+        gradients = fe.shape_gradients
+```
+
+A `DoFLevelCell` provides geometry and both `dof_indices` and
+`get_mg_dof_indices()`, which return the cell's level-local indices in basis
+order. Volume `FEValues` accepts these cells for geometry and basis
+quantities. Evaluating an active `Function` on a level cell raises an error.
+Redistributing level DoFs invalidates existing level views, traversals, cells
+and evaluator state. Any mesh or active layout change requires refreshing
+the level numbering. A level-only redistribution preserves active DoF
+indices and existing fields.
 
 ### Boundary IDs
 

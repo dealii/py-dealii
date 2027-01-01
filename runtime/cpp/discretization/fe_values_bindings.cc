@@ -4,6 +4,7 @@
 #include "mapping_q_cache.h"
 #include "quadrature_rule.h"
 
+#include <deal.II/fe/fe_nothing.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/fe_values.h>
 
@@ -133,7 +134,14 @@ namespace py_dealii
         check_layout();
         const auto next_mapping_revision = cache_revision_for(*next);
         const auto &geometry = next->native();
-        if (!geometry->is_active())
+        const DoFLevelCell *level_cell = nullptr;
+        if constexpr (dim == 2)
+          level_cell = dynamic_cast<const DoFLevelCell *>(next.get());
+        const bool geometry_only =
+          level_cell && dynamic_cast<const FE_Nothing<dim> *>(element.get()) != nullptr;
+        if (level_cell && !volume)
+          throw std::invalid_argument("Multigrid level cells require volume FEValues");
+        if (!geometry->is_active() && !level_cell)
           throw std::invalid_argument("FEValues requires an active cell");
         const auto reference_cell = geometry->reference_cell();
         if (reference_cell != element->reference_cell())
@@ -149,6 +157,18 @@ namespace py_dealii
               throw std::invalid_argument("the cell belongs to a different DoF handler");
             if (element != handler->finite_element())
               throw std::invalid_argument("the finite element does not match the DoF cell");
+          }
+
+        if (level_cell)
+          {
+            if constexpr (dim == 2)
+              {
+                const auto &handler = level_cell->dof_handler();
+                if (layout && handler != layout)
+                  throw std::invalid_argument("the level cell belongs to a different DoF handler");
+                if (!geometry_only && element != handler->finite_element())
+                  throw std::invalid_argument("the finite element does not match the level cell");
+              }
           }
 
         unsigned int face = 0;
@@ -185,6 +205,13 @@ namespace py_dealii
             // Hold both cell owners while deal.II disconnects from the previous mesh.
             if (dof_cell)
               reinit_native(dof_cell->native_dof_cell());
+            else if constexpr (dim == 2 && volume)
+              {
+                if (level_cell && !geometry_only)
+                  reinit_native(level_cell->native_level_cell());
+                else
+                  reinit_native(geometry);
+              }
             else
               reinit_native(geometry);
           }
@@ -325,6 +352,9 @@ namespace py_dealii
       sample(const nb::object &u) const
       {
         check_field_access(flag);
+        if constexpr (dim == 2)
+          if (dynamic_cast<const DoFLevelCell *>(cell.get()))
+            throw std::invalid_argument("An active Function cannot be sampled on a multigrid level cell");
         const auto bound = std::dynamic_pointer_cast<DoFCell>(cell);
         if (!bound)
           throw std::invalid_argument("field evaluation requires a DoFCell");
