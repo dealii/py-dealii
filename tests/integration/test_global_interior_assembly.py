@@ -124,6 +124,15 @@ def test_coefficient_values_gradients_and_continuous_test(tmp_path):
         expected[face.minus_cell.dof_indices] += np.einsum("q,qid,qd->i", plus.JxW, minus.shape_gradients, gp)
     close(d.assemble(flux, quadrature=rule, cache_dir=tmp_path), expected)
 
+    local = d.LocalAssembler(flux, quadrature=rule, cache_dir=tmp_path)
+    face = next(iter(space.interior_faces()))
+    indices, before = local.interior_face(face)
+    w.assign(2. * values)
+    updated_indices, after = local.interior_face(face)
+    assert updated_indices == indices
+    close(after, 2. * before)
+    close(d.assemble(flux, quadrature=rule, cache_dir=tmp_path), 2. * expected)
+
     continuous = patch(family="Q")
     test_h1 = ufl.TestFunction(continuous)
     close(d.assemble(ufl.jump(test_h1) * ufl.dS, cache_dir=tmp_path), 0.)

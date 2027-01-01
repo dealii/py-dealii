@@ -51,7 +51,8 @@ namespace py_dealii::assembly
               if (!dofs && (kernel->layout.rank != 0 || !kernel->coefficients.empty()))
                 throw std::invalid_argument("interior facet forms with fields require a DoF layout");
               batch.flags |= basis_update_flags(kernel->layout) | kernel->flags;
-              batch.entries.push_back({target, std::move(kernel)});
+              auto fields = capture_coefficients(*kernel);
+              batch.entries.push_back({target, std::move(kernel), std::move(fields)});
             }
           batches.push_back(std::move(batch));
         }
@@ -95,18 +96,34 @@ namespace py_dealii::assembly
                   totals[i].matrix.reinit(size, size);
               first = false;
             }
-          for (const auto &entry : batch.entries)
-            accumulate(values, permutation, face, *batch.quadrature,
-                       *entry.kernel, totals[entry.target]);
+          for (auto &entry : batch.entries)
+            accumulate(values, permutation, face, *batch.quadrature, entry, totals[entry.target]);
         }
       return totals;
     }
 
   private:
+    struct Samples
+    {
+      std::vector<double> values;
+      std::vector<dealii::Tensor<1, dim>> gradients;
+    };
+
+    struct Field
+    {
+      const Dofs *owner = nullptr;
+      dealii::Vector<double> coefficients;
+      std::array<dealii::UpdateFlags, 2> flags{};
+      std::array<Samples, 2> samples;
+      std::optional<dealii::Quadrature<dim - 1>> rule;
+      std::unique_ptr<Values> auxiliary;
+    };
+
     struct Entry
     {
       std::size_t target;
       std::shared_ptr<const KernelForm> kernel;
+      std::vector<Field> fields;
     };
 
     struct Batch
@@ -117,12 +134,6 @@ namespace py_dealii::assembly
       std::unique_ptr<Values> values;
       dealii::UpdateFlags flags = dealii::update_quadrature_points | dealii::update_JxW_values;
       dealii::ReferenceCell<dim - 1> entity = dealii::ReferenceCells::Invalid<dim - 1>;
-    };
-
-    struct Samples
-    {
-      std::vector<double> values;
-      std::vector<dealii::Tensor<1, dim>> gradients;
     };
 
     static void
@@ -144,79 +155,94 @@ namespace py_dealii::assembly
         }
     }
 
-    template <class Mesh>
-    auto
-    coefficient_samples(const Values &values, const InteriorFace<dim, Mesh> &face,
-                        const dealii::Quadrature<dim - 1> &rule, const KernelForm &kernel) const
+    std::vector<Field>
+    capture_coefficients(const KernelForm &kernel) const
     {
-      std::vector<std::array<Samples, 2>> samples(kernel.coefficients.size());
+      std::vector<Field> fields(kernel.coefficients.size());
+      for (std::size_t i = 0; i < fields.size(); ++i)
+        {
+          auto &field = fields[i];
+          field.owner = dofs;
+          if (!kernel.coefficient_layouts.empty())
+            {
+              const auto &[layout, generation] = kernel.coefficient_layouts[i];
+              if (!layout)
+                throw std::invalid_argument("a coefficient DoF layout is required");
+              field.owner = &layout->native();
+              if (layout->layout_generation() != generation)
+                throw std::invalid_argument("the coefficient refers to a stale DoF layout");
+            }
+          const auto &owner = *field.owner;
+          if (&owner.get_triangulation() != &dofs->get_triangulation() ||
+              owner.get_fe().n_components() != 1 ||
+              kernel.coefficients[i].size() != owner.n_dofs())
+            throw std::invalid_argument("invalid scalar coefficient layout for an interior facet");
+          field.coefficients.reinit(owner.n_dofs());
+          std::copy(kernel.coefficients[i].begin(), kernel.coefficients[i].end(),
+                    field.coefficients.begin());
+        }
+      for (std::size_t k = 0; k < kernel.inputs.size(); ++k)
+        {
+          const auto &input = kernel.inputs[k];
+          if (input.source == Source::value)
+            fields[input.index].flags[kernel.input_sides[k]] |= dealii::update_values;
+          if (input.source == Source::gradient)
+            fields[input.index].flags[kernel.input_sides[k]] |= dealii::update_gradients;
+        }
+      return fields;
+    }
+
+    template <class Mesh>
+    void
+    sample_coefficients(const Values &values, const InteriorFace<dim, Mesh> &face,
+                        const dealii::Quadrature<dim - 1> &rule, Entry &entry) const
+    {
       if constexpr (std::is_same_v<Mesh, Dofs>)
-        for (std::size_t i = 0; i < samples.size(); ++i)
+        for (auto &field : entry.fields)
           {
-            const Dofs *owner = dofs;
-            if (!kernel.coefficient_layouts.empty())
+            if ((field.flags[0] | field.flags[1]) == dealii::update_default)
+              continue;
+            if (field.owner != dofs)
               {
-                const auto &[layout, generation] = kernel.coefficient_layouts[i];
-                if (!layout)
-                  throw std::invalid_argument("a coefficient DoF layout is required");
-                owner = &layout->native();
-                if (layout->layout_generation() != generation)
-                  throw std::invalid_argument("the coefficient refers to a stale DoF layout");
-              }
-            if (&owner->get_triangulation() != &dofs->get_triangulation() ||
-                owner->get_fe().n_components() != 1 ||
-                kernel.coefficients[i].size() != owner->n_dofs())
-              throw std::invalid_argument("invalid scalar coefficient layout for an interior facet");
-            dealii::Vector<double> coefficients(owner->n_dofs());
-            std::copy(kernel.coefficients[i].begin(), kernel.coefficients[i].end(),
-                      coefficients.begin());
-
-            std::array<dealii::UpdateFlags, 2> flags{};
-            for (std::size_t k = 0; k < kernel.inputs.size(); ++k)
-              {
-                const auto &input = kernel.inputs[k];
-                if (input.index == i && input.source == Source::value)
-                  flags[kernel.input_sides[k]] |= dealii::update_values;
-                if (input.index == i && input.source == Source::gradient)
-                  flags[kernel.input_sides[k]] |= dealii::update_gradients;
-              }
-
-            std::unique_ptr<Values> auxiliary;
-            if (owner != dofs)
-              {
-                auxiliary = std::make_unique<Values>(mapping, owner->get_fe(), rule,
-                                                       flags[0] | flags[1]);
+                if (!field.auxiliary || !(*field.rule == rule))
+                  {
+                    field.auxiliary = std::make_unique<Values>(mapping, field.owner->get_fe(), rule,
+                                                               field.flags[0] | field.flags[1]);
+                    field.rule = rule;
+                  }
                 const InteriorFace<dim> source{
-                  {face.plus.cell->as_dof_handler_iterator(*owner), face.plus.face, face.plus.subface},
-                  {face.minus.cell->as_dof_handler_iterator(*owner), face.minus.face, face.minus.subface}};
-                reinit_interface(*auxiliary, source);
+                  {face.plus.cell->as_dof_handler_iterator(*field.owner), face.plus.face,
+                   face.plus.subface},
+                  {face.minus.cell->as_dof_handler_iterator(*field.owner), face.minus.face,
+                   face.minus.subface}};
+                reinit_interface(*field.auxiliary, source);
               }
             for (unsigned int side = 0; side < 2; ++side)
               {
-                const auto &trace = (auxiliary ? *auxiliary : values).get_fe_face_values(side);
-                auto &result = samples[i][side];
-                if (flags[side] & dealii::update_values)
+                const auto &trace = (field.auxiliary ? *field.auxiliary : values).get_fe_face_values(side);
+                auto &result = field.samples[side];
+                if (field.flags[side] & dealii::update_values)
                   {
                     result.values.resize(trace.n_quadrature_points);
-                    trace.get_function_values(coefficients, result.values);
+                    trace.get_function_values(field.coefficients, result.values);
                   }
-                if (flags[side] & dealii::update_gradients)
+                if (field.flags[side] & dealii::update_gradients)
                   {
                     result.gradients.resize(trace.n_quadrature_points);
-                    trace.get_function_gradients(coefficients, result.gradients);
+                    trace.get_function_gradients(field.coefficients, result.gradients);
                   }
               }
           }
-      return samples;
     }
 
     template <class Mesh>
     void
     accumulate(const Values &values, const std::vector<unsigned int> &permutation,
                const InteriorFace<dim, Mesh> &face, const dealii::Quadrature<dim - 1> &rule,
-               const KernelForm &kernel, CellTensor &total) const
+               Entry &entry, CellTensor &total) const
     {
-      const auto coefficients = coefficient_samples(values, face, rule, kernel);
+      sample_coefficients(values, face, rule, entry);
+      const auto &kernel = *entry.kernel;
       const auto &plus = values.get_fe_face_values(0);
       const auto &form = kernel.layout;
       const auto n_test = form.test_slots.size(), n_trial = form.trial_slots.size();
@@ -239,9 +265,9 @@ namespace py_dealii::assembly
                   case Source::normal:
                     inputs[k] = (side == 0 ? 1. : -1.) * plus.normal_vector(q)[index];
                     break;
-                  case Source::value: inputs[k] = coefficients[index][side].values[point[side]]; break;
+                  case Source::value: inputs[k] = entry.fields[index].samples[side].values[point[side]]; break;
                   case Source::gradient:
-                    inputs[k] = coefficients[index][side].gradients[point[side]][axis];
+                    inputs[k] = entry.fields[index].samples[side].gradients[point[side]][axis];
                     break;
                   default: throw std::invalid_argument("unsupported interior facet input");
                 }
