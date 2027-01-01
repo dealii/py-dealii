@@ -54,6 +54,8 @@ class DirichletBC:
         element = self.space.ufl_element()
         if element.sobolev_space == ufl.L2:
             raise ValueError("DirichletBC requires a continuous space. Use weak boundary terms for DG.")
+        if element.sobolev_space == ufl.HDiv:
+            raise ValueError("DirichletBC does not interpolate Raviart–Thomas normal flux moments")
         shape = element.reference_value_shape
         components = None if self.components is None else tuple(self.components)
         selection = _component_selection(shape[0] if shape else 1,

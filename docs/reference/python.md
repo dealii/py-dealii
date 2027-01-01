@@ -119,6 +119,7 @@ d.MappingQCache(degree)
 d.MappingQCache.initialize(self, mapping, triangulation)
 d.MappingQ1()
 d.FE_Q(degree)
+d.FE_RaviartThomas(order)
 d.FE_SimplexP(degree)
 d.FE_SimplexDGP(degree)
 d.FESystem(base_element, multiplicity)
@@ -134,6 +135,22 @@ to sample manifold geometry independently of the field degree. The evaluator
 retains the mapping. The triangulation still selects its default map
 independently, and `MappingQ1()` remains the degree-one constructor.
 See [UFL assembly](#quadrature-constraints-and-assembly) for curved geometry integrals.
+
+On planar quadrilaterals, `d.FunctionSpace(tria, "RT", order)` uses
+`d.FE_RaviartThomas(order)` for orders 0 and 1. The constructor also works
+in `d.Dimensions(2, 2)`. To build the space explicitly, distribute the
+element on a `DoFHandler` for the same mesh and pass both to
+`d.FunctionSpace(tria, element, handler)`.
+
+The native `element.order` uses the deal.II Raviart–Thomas index. The
+native `element.degree` and the UFL superdegree equal `order + 1`.
+The UFL subdegree equals `order`. The element has two physical
+components, H(div) continuity, and the contravariant Piola pullback.
+The native element owns the coupled vector basis and local face
+orientation. Its DoFs encode flux moments, so support-point extraction
+and nodal Dirichlet interpolation are unavailable. Use cell and face
+evaluators for manual numerical integration. Symbolic RT variational
+assembly requires the separate H(div) kernel support.
 
 `FE_SimplexP` creates a scalar P1
 or P2 triangle element handle. With the explicit space construction path, distribute the selected element with `dh.distribute_dofs(fe)` and
@@ -412,6 +429,8 @@ example, `q` is seven on triangles, nine on quadrilaterals and 27 on hexahedra.
 | `fe.shape_hessians` | `(q, i, s, s)` | `(q, i, c, s, s)` |
 | `fe.get_function_values(u)` | `(q,)` | `(q, c)` |
 | `fe.get_function_gradients(u)` | `(q, s)` | `(q, c, s)` |
+| `fe.shape_divergences` | unavailable | `(q, i)` |
+| `fe.get_function_divergences(u)` | unavailable | `(q,)` |
 | `fe.evaluate(expression)` | `(q,)` | `(q,)` |
 
 Points and derivatives use physical coordinates. `JxW` includes the mapping
@@ -422,6 +441,13 @@ numbers. `fe.quadrature_point(q)`, `fe.shape_value(i, q)`, and
 `fe.shape_grad(i, q)` provide individual entries. For vector shapes, supply
 `component=c` to the shape accessors, including for a one-component vector.
 An out-of-range index raises `IndexError`.
+
+Divergence access requires `update_gradients` and one vector component
+per physical dimension. `fe.shape_divergence(i, q)` gives one scalar
+entry. Cell and face evaluators use the same physical divergence.
+For RT normal traces, project `fe.get_function_values(u)` onto
+`fe.normal_vectors` at each face quadrature point. On a shared face,
+the two outward normals reverse the sign of a continuous normal flux.
 
 This example computes the mass matrix, Laplace stiffness matrix and
 unit-source load on a single cell, first in loops and then with NumPy.

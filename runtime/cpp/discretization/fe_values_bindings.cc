@@ -111,7 +111,8 @@ namespace py_dealii
         , layout_generation(this->layout ? this->layout->layout_generation() : 0)
         , rule(quadrature)
         , flags(checked_flags(requested_flags, volume ? default_flags : face_default_flags))
-        , vector(vector.value_or(dynamic_cast<const FESystem<dim> *>(this->element.get()) != nullptr))
+        , vector(vector.value_or(this->element->n_components() > 1 ||
+                                 dynamic_cast<const FESystem<dim> *>(this->element.get()) != nullptr))
       {
         if (const auto *system = dynamic_cast<const FESystem<dim> *>(this->element.get());
             system && is_mixed_system(*system))
@@ -333,6 +334,41 @@ namespace py_dealii
         return result;
       }
 
+      double
+      shape_divergence(const std::int64_t i, const std::int64_t q) const
+      {
+        check_divergence_access();
+        return (*values)[FEValuesExtractors::Vector(0)].divergence(
+          checked_index(i, element->n_dofs_per_cell()),
+          checked_index(q, values->n_quadrature_points));
+      }
+
+      Array
+      shape_divergences() const
+      {
+        check_divergence_access();
+        const auto &view = (*values)[FEValuesExtractors::Vector(0)];
+        return snapshot({values->n_quadrature_points, element->n_dofs_per_cell()}, [&](double *out) {
+          for (const auto q : values->quadrature_point_indices())
+            for (const auto i : values->dof_indices())
+              write(out, view.divergence(i, q));
+        });
+      }
+
+      Array
+      get_function_divergences(const nb::object &u) const
+      {
+        check_divergence_access();
+        const auto coefficients = local_values(u, update_gradients);
+        const ArrayView<double> local(coefficients.data(), coefficients.shape(0));
+        const auto &view = (*values)[FEValuesExtractors::Vector(0)];
+        return snapshot({values->n_quadrature_points}, [&](double *out) {
+          std::vector<double> samples(values->n_quadrature_points);
+          view.get_function_divergences_from_local_dof_values(local, samples);
+          std::copy(samples.begin(), samples.end(), out);
+        });
+      }
+
       template <auto getter, UpdateFlags flag, unsigned int rank>
       Array
       shapes() const
@@ -352,20 +388,7 @@ namespace py_dealii
       Array
       sample(const nb::object &u) const
       {
-        check_field_access(flag);
-        if constexpr (dim == 2)
-          if (dynamic_cast<const DoFLevelCell *>(cell.get()))
-            throw std::invalid_argument("An active Function cannot be sampled on a multigrid level cell");
-        const auto bound = std::dynamic_pointer_cast<DoFCell>(cell);
-        if (!bound)
-          throw std::invalid_argument("field evaluation requires a DoFCell");
-
-        const LocalValues coefficients =
-          nb::cast<LocalValues>(nb::cast(bound).attr("get_dof_values")(u));
-        check_access(flag);
-        if (bound != cell || coefficients.shape(0) != element->n_dofs_per_cell())
-          throw std::invalid_argument("the field coefficients do not match the bound cell");
-
+        const auto coefficients = local_values(u, flag);
         const auto n_points = values->n_quadrature_points;
         const auto n_components = element->n_components();
         constexpr bool gradients = flag == update_gradients;
@@ -392,6 +415,33 @@ namespace py_dealii
       }
 
     private:
+      LocalValues
+      local_values(const nb::object &u, const UpdateFlags flag) const
+      {
+        check_field_access(flag);
+        if constexpr (dim == 2)
+          if (dynamic_cast<const DoFLevelCell *>(cell.get()))
+            throw std::invalid_argument("An active Function cannot be sampled on a multigrid level cell");
+        const auto bound = std::dynamic_pointer_cast<DoFCell>(cell);
+        if (!bound)
+          throw std::invalid_argument("field evaluation requires a DoFCell");
+
+        const LocalValues coefficients =
+          nb::cast<LocalValues>(nb::cast(bound).attr("get_dof_values")(u));
+        check_access(flag);
+        if (bound != cell || coefficients.shape(0) != element->n_dofs_per_cell())
+          throw std::invalid_argument("the field coefficients do not match the bound cell");
+        return coefficients;
+      }
+
+      void
+      check_divergence_access() const
+      {
+        check_field_access(update_gradients);
+        if (!vector || element->n_components() != dim)
+          throw std::invalid_argument("divergence requires a vector with one component per physical dimension");
+      }
+
       void
       check_field_access(const UpdateFlags required) const
       {
@@ -487,6 +537,8 @@ namespace py_dealii
         .def("quadrature_point", &Bound::quadrature_point, "q"_a)
         .def("shape_value", &Bound::shape_value, "i"_a, "q"_a, "component"_a = nb::none())
         .def("shape_grad", &Bound::shape_grad, "i"_a, "q"_a, "component"_a = nb::none())
+        .def("shape_divergence", &Bound::shape_divergence, "i"_a, "q"_a,
+             "Evaluate the physical divergence of one vector shape.")
         .def_prop_ro("quadrature_points", &Bound::quadrature_points, nb::rv_policy::reference)
         .def_prop_ro("JxW", &Bound::JxW, nb::rv_policy::reference)
         .def_prop_ro("shape_values", &Bound::template shapes<&NativeValues::shape_value_component,
@@ -494,12 +546,16 @@ namespace py_dealii
         .def_prop_ro("shape_gradients", &Bound::template shapes<&NativeValues::shape_grad_component,
                                                            update_gradients, 1>,
                      nb::rv_policy::reference)
+        .def_prop_ro("shape_divergences", &Bound::shape_divergences, nb::rv_policy::reference)
         .def_prop_ro("shape_hessians", &Bound::template shapes<&NativeValues::shape_hessian_component,
                                                           update_hessians, 2>,
                      nb::rv_policy::reference)
         .def("get_function_values", &Bound::template sample<update_values, double>, "u"_a,
              nb::rv_policy::reference)
         .def("get_function_gradients", &Bound::template sample<update_gradients, Tensor<1, dim>>, "u"_a,
+             nb::rv_policy::reference)
+        .def("get_function_divergences", &Bound::get_function_divergences, "u"_a,
+             "Evaluate the physical divergence of a vector field on the bound cell.",
              nb::rv_policy::reference);
       if constexpr (std::is_same_v<Evaluator, dealii::FEValues<dim>>)
         cls.def("reinit", [](Bound &self, std::shared_ptr<TriangulationCell> cell) {

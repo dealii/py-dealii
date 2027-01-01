@@ -7,6 +7,7 @@
 
 #include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_raviart_thomas.h>
 #include <deal.II/fe/fe_nothing.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
@@ -164,6 +165,22 @@ namespace py_dealii
           throw std::invalid_argument("FE_Q needs a positive degree representable by the native unsigned integer type");
         return std::make_unique<ScalarElement>(value);
       }), nb::arg("degree"));
+
+    if constexpr (dim == 2 && spacedim == 2)
+      {
+        using RaviartThomas = dealii::FE_RaviartThomas<dim>;
+        nb::class_<RaviartThomas, Element>(module, "FE_RaviartThomas",
+          "A nonprimitive Raviart–Thomas vector element on planar quadrilaterals.")
+          .def(nb::new_([](const nb::typed<nb::handle, nb::int_> order) {
+            if (PyBool_Check(order.ptr()) || !PyIndex_Check(order.ptr()))
+              throw nb::type_error("FE_RaviartThomas order must be an integer");
+            unsigned int value = 0;
+            if (!nb::try_cast(order, value) || value > 1)
+              throw std::invalid_argument("FE_RaviartThomas supports orders 0 and 1");
+            return std::make_unique<RaviartThomas>(value);
+          }), nb::arg("order"))
+          .def_prop_ro("order", [](const RaviartThomas &element) { return element.degree - 1; });
+      }
 
     using DiscontinuousElement = dealii::FE_DGQ<dim, spacedim>;
     nb::class_<DiscontinuousElement, Element>(module, "FE_DGQ",
