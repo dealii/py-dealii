@@ -274,17 +274,26 @@ def _linear_options(solver, initial_guess, options):
     return native_data
 
 
-def _solve_sparse(matrix, u, rhs, solver, solver_options):
+def _serial_rhs(rhs, space, *, description="right-hand side"):
     if not isinstance(rhs, np.ndarray) or rhs.dtype.kind not in "iuf":
-        raise TypeError("Expected a real NumPy right-hand side as the third positional argument")
-    space = u.function_space
+        raise TypeError(f"Expected a real NumPy {description}")
     if rhs.shape != (space.n_dofs,):
         raise ValueError(f"Expected right-hand side shape ({space.n_dofs},)")
-    options = _linear_options(solver, _UNSET, solver_options)
     with np.errstate(over="ignore", invalid="ignore"):
-        numeric_rhs = np.asarray(rhs, dtype=np.float64).tolist()
+        return np.asarray(rhs, dtype=np.float64).tolist()
+
+
+def _solve_sparse(matrix, u, rhs, solver, solver_options):
+    native = _native()
+    native._require_algebra_backend(matrix.backend)
+    space = u.function_space
+    numeric_rhs = _serial_rhs(
+        rhs, space, description="right-hand side as the third positional argument",
+    )
+    options = _linear_options(solver, _UNSET, solver_options)
+    matrix._validate_layout(space.dof_handler._handle)
     with u.edit() as draft:
-        result = _native()._solve_sparse_report(
+        result = native._solve_sparse_report(
             matrix, numeric_rhs, space.dof_handler._handle, solver, **options,
         )
         report, values = _linear_solution(*result)
@@ -294,7 +303,10 @@ def _solve_sparse(matrix, u, rhs, solver, solver_options):
 
 def _select_linear_solver(solver, linear_solver, options):
     if "backend" in options:
-        raise TypeError("The backend= solver selector was removed. Use solver= or linear_solver=.")
+        raise TypeError(
+            "Select storage with backend= at construction or assembly. "
+            "Use solver= or linear_solver= to select an algorithm."
+        )
     if solver is not _UNSET and linear_solver is not _UNSET:
         raise TypeError("Specify only one of solver= and linear_solver=.")
     selected = solver if solver is not _UNSET else linear_solver
@@ -345,7 +357,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
 
     Pass geometry, quadrature and boundary conditions when assembling the
     equation or creating a SystemAssembler. An assembled system uses its
-    existing constraints and layout.
+    existing storage, constraints and layout. A UFL equation uses normal
+    assembly defaults for storage.
 
     For a residual equation R == 0, pass a UFL tangent J or let UFL
     differentiate R with respect to u. solver= or linear_solver= selects the
@@ -394,6 +407,8 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
             raise TypeError("Compilation and Newton options require a UFL equation")
         options = _linear_options(solver, initial_guess, solver_options)
         system = equation
+        if not isinstance(system.matrix, _native().SparseMatrix):
+            raise TypeError("The assembled system requires a native SparseMatrix")
         space = u.function_space
         space.validate_layout()
         if system._space is None:
@@ -438,8 +453,11 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
             a, L, bcs, constraints=constraints, mapping=mapping, quadrature=quadrature,
             cache_dir=cache_dir, compiler=compiler,
         )
-    result = _native()._solve_serial_report(
-        system.matrix, system.rhs.tolist(), system.constraints, solver,
+    native = _native()
+    native._require_algebra_backend(system.backend)
+    numeric_rhs = _serial_rhs(system.rhs, u.function_space)
+    result = native._solve_serial_report(
+        system.matrix, numeric_rhs, system.constraints, solver,
         initial_field=initial_field, **options,
     )
     report, values = _linear_solution(*result)

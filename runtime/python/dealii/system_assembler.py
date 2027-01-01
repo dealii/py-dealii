@@ -20,15 +20,18 @@ class SystemAssembler:
     """Build a full-size sparse system on the current layout of a function space.
 
     The mapping is resolved when preparing hanging-node and Dirichlet
-    constraints. Repeated additions accumulate. Finalize once to obtain a
-    system suitable for unpacking or for passing to solve.
+    constraints. The default backend is deal.II serial algebra. Repeated
+    additions accumulate. Finalize once to obtain a system suitable for
+    unpacking or for passing to solve.
     """
 
-    def __init__(self, space, bcs=(), *, mapping=None):
+    def __init__(self, space, bcs=(), *, backend="dealii", mapping=None):
         if not isinstance(space, FunctionSpace):
             raise TypeError("SystemAssembler expects a deal.II function space")
+        native = _native()
+        native._require_algebra_backend(backend)
         self._space = space
-        self._builder = _native()._SystemAssembler(
+        self._builder = native._SystemAssembler(
             prepare_constraints(space, bcs, mapping=mapping),
         )
 

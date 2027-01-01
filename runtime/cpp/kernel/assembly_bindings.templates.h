@@ -39,6 +39,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -63,6 +64,16 @@ namespace py_dealii::detail
 
     using SparseOperator = assembly::SparseOperator<DofLayout>;
     using SystemConstraints = assembly::LayoutConstraints<DofLayout, dim, spacedim>;
+
+    static constexpr const char *algebra_backend = "dealii";
+
+    static void
+    require_algebra_backend(const std::string &backend)
+    {
+      if (backend != algebra_backend)
+        throw std::invalid_argument("Unsupported algebra backend '" + backend +
+                                    "'. Select backend='dealii' for serial storage.");
+    }
 
     static std::vector<double>
     to_list(const Vector &vector)
@@ -814,17 +825,20 @@ namespace py_dealii::detail
                     "constants"_a = std::vector<double>{},
                     "coefficients"_a = std::vector<std::vector<double>>{},
                     "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{});
+      module.def("_require_algebra_backend", &require_algebra_backend, "backend"_a.noconvert());
       auto matrix_type = nb::class_<SparseOperator>(module, "SparseMatrix");
       if constexpr (dim == 2 && spacedim == 2)
-        matrix_type.def(nb::new_([](const CompressedPattern &pattern) {
+        matrix_type.def(nb::new_([](const CompressedPattern &pattern, const std::string &backend) {
+          require_algebra_backend(backend);
           auto snapshot = pattern.snapshot();
           return std::make_unique<SparseOperator>(std::move(snapshot.entries),
                                                   std::move(snapshot.layout),
                                                   snapshot.generation);
-        }), "pattern"_a);
+        }), "pattern"_a, nb::kw_only(), "backend"_a.noconvert() = algebra_backend);
       bind_sparse_matrix_operations(matrix_type);
       register_matrix_tools<DofLayout>(module);
       matrix_type
+        .def_prop_ro("backend", [](const SparseOperator &) { return algebra_backend; })
         .def_prop_ro("dim", [](const SparseOperator &) { return dim; })
         .def_prop_ro("spacedim", [](const SparseOperator &) { return spacedim; })
         .def("_validate_layout", &SparseOperator::validate_layout, "layout"_a)
