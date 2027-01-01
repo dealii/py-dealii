@@ -86,6 +86,8 @@ def exercise(d, MPI, world):
         v = ufl.TestFunction(space)
         u = ufl.TrialFunction(space)
         dx = ufl.Measure("dx", domain=grid.ufl_domain())
+        raw = mpi_world.assemble(u * v * dx, backend="dealii", comm=duplicate)
+        assert raw.backend == "dealii"
         assert abs(mpi_world.assemble(v * dx, comm=duplicate).sum() - 1) < 1e-14
         assert abs(d.assemble(v * dx).sum() - 1) < 1e-14
         constrained = mpi_world.assemble_system(u * v * dx, v * dx, comm=duplicate)
@@ -93,8 +95,9 @@ def exercise(d, MPI, world):
         explicit = d.AffineConstraints(space.dof_handler)
         explicit.close()
         caller_owned = mpi_world.assemble_system(
-            u * v * dx, v * dx, constraints=explicit, comm=duplicate,
+            u * v * dx, v * dx, constraints=explicit, backend="dealii", comm=duplicate,
         )
+        assert caller_owned.backend == caller_owned.matrix.backend == "dealii"
         assert abs(sum(caller_owned.rhs) - 1) < 1e-14
         expect_error(ValueError, "same ranks in the same order", mpi_world.assemble, v * dx, comm=None)
         if world.size > 1:
