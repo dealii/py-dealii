@@ -81,6 +81,29 @@ def _gmres_options(*, preconditioner="identity", omega=_UNSET, rtol=1e-12, atol=
     return _solver_options("GMRES", preconditioner, omega, rtol, atol, max_iterations)
 
 
+def _richardson_options(*, preconditioner="identity", preconditioner_relaxation=_UNSET,
+                        rtol=0.0, atol=1e-12, max_iterations=1000, block_size=None,
+                        preconditioner_additional_data=None, block_ssor_setup=None):
+    if not isinstance(preconditioner, str) or preconditioner not in ("identity", "block_ssor"):
+        raise ValueError("Richardson preconditioner must be 'identity' or 'block_ssor'")
+    if preconditioner == "identity":
+        if (block_size is not None or preconditioner_relaxation is not _UNSET
+                or preconditioner_additional_data is not None or block_ssor_setup is not None):
+            raise TypeError("BlockSSOR options require preconditioner='block_ssor'")
+        return _solver_options("Richardson", preconditioner, _UNSET, rtol, atol,
+                               max_iterations)
+    if block_ssor_setup is not None and (block_size is not None
+                                        or preconditioner_relaxation is not _UNSET
+                                        or preconditioner_additional_data is not None):
+        raise TypeError("An initialized BlockSSOR owns its settings")
+    data = _block_ssor_options(block_size, preconditioner_relaxation,
+                               preconditioner_additional_data)
+    options = _solver_options("Richardson", preconditioner, preconditioner_relaxation,
+                              rtol, atol, max_iterations)
+    return options | dict(block_size=None if block_size is None else int(block_size),
+                          preconditioner_additional_data=data, block_ssor_setup=block_ssor_setup)
+
+
 def _absolute_control(backend, name, value):
     try:
         valid = (not isinstance(value, bool) and isinstance(value, Real)
@@ -180,6 +203,7 @@ class PreconditionJacobi:
 _DATA_TYPES = {
     "cg": "_CGAdditionalData",
     "gmres": "_GMRESAdditionalData",
+    "richardson": "_RichardsonAdditionalData",
     "umfpack": "_UMFPACKAdditionalData",
 }
 
@@ -328,6 +352,27 @@ class SolverCG:
                      preconditioner=preconditioner, additional_data=self.additional_data, **options)
 
 
+class SolverRichardson:
+    """Solve a serial system by stationary Richardson iteration."""
+
+    AdditionalData: type = _NativeSolverType("_RichardsonAdditionalData")
+
+    def __init__(self, control, *, additional_data=None):
+        if not isinstance(control, SolverControl):
+            raise TypeError("SolverRichardson requires a SolverControl")
+        self._control = control
+        self.additional_data = _owned_solver_data("richardson", additional_data)
+
+    def solve(self, matrix, solution, rhs, preconditioner=None):
+        """Use the common solve protocol with optional initialized BlockSSOR."""
+        if not isinstance(matrix, _native().SparseMatrix):
+            raise TypeError("SolverRichardson expects a raw SparseMatrix")
+        if preconditioner is not None and not isinstance(preconditioner, PreconditionBlockSSOR):
+            raise TypeError("Expected an initialized PreconditionBlockSSOR or None")
+        options = {} if preconditioner is None else {"preconditioner": preconditioner}
+        return solve(matrix, solution, rhs, solver=self, **options)
+
+
 class SparseDirectUMFPACK:
     """Solve a raw serial matrix with the optional native UMFPACK factorization."""
 
@@ -369,8 +414,8 @@ def _iteration_options(solver, options):
     history = options.pop("record_residual_history", None)
     if all(value is None for value in (control, reduction, accept_cap, history)):
         return {}
-    if solver not in {"cg", "gmres"}:
-        raise TypeError("Iteration controls require solver='cg' or 'gmres'")
+    if solver not in {"cg", "gmres", "richardson"}:
+        raise TypeError("Iteration controls require solver='cg', 'gmres' or 'richardson'")
     if control is not None:
         if not isinstance(control, SolverControl):
             raise TypeError("control must be a SolverControl")
@@ -410,8 +455,10 @@ def _linear_options(solver, initial_guess, options):
         return _cg_options(**options) | native_data
     if solver == "gmres":
         return (_gmres_options(**options) if options else {}) | native_data
+    if solver == "richardson":
+        return _richardson_options(**options) | native_data
     if options:
-        raise TypeError("Linear solver controls require solver='cg' or 'gmres'. "
+        raise TypeError("Linear solver controls require solver='cg', 'gmres' or 'richardson'. "
                         "Newton controls require a UFL equation R == 0")
     return native_data
 
@@ -445,6 +492,8 @@ def _native_solver_options(solver, matrix, options):
                 and not data._residual_was_set):
             data = data._copy()
             data.use_default_residual = False
+    elif isinstance(solver, SolverRichardson):
+        name = "richardson"
     else:
         name = "cg"
     return name, options | {"control": solver._control, "additional_data": data}
@@ -563,7 +612,7 @@ def _python_result(solver, matrix, rhs, layout, constraints, options):
 def _dispatch_algebraic_solve(matrix, rhs, layout, constraints, solver, solver_options,
                               initial_guess=_UNSET, initial_field=None):
     """Run a selected solver and return a private field plus validated diagnostics."""
-    if not isinstance(solver, (str, SolverCG, SolverGMRES, SparseDirectUMFPACK)):
+    if not isinstance(solver, (str, SolverCG, SolverGMRES, SolverRichardson, SparseDirectUMFPACK)):
         matrix._validate_layout(layout)
         if initial_guess is not _UNSET:
             raise TypeError("initial_guess requires solver='cg' on a linear system")
@@ -621,8 +670,8 @@ def _select_linear_solver(solver, linear_solver, options, *, allow_objects=False
         if allow_objects:
             raise TypeError("A linear solver must be a string, a configured solver or a LinearSolver")
         raise TypeError("A linear solver must be a string")
-    if selected not in ("umfpack", "gmres", "cg"):
-        raise ValueError("Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.")
+    if selected not in ("umfpack", "gmres", "cg", "richardson"):
+        raise ValueError("Unsupported serial linear solver. Select 'umfpack', 'gmres', 'cg' or 'richardson'.")
     return selected
 
 
@@ -664,7 +713,9 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
     solver receives a private zero-initialized float64 candidate and a read-only
     algebraic right-hand side. Successful results are validated and reconstructed
     before publication.
-    The default is UMFPACK. GMRES supports identity or Jacobi preconditioning
+    The default is UMFPACK. Richardson supports identity or BlockSSOR with
+    optional damping and preconditioned-residual monitoring. GMRES supports
+    identity or Jacobi preconditioning
     and the same tolerance and iteration keywords.
 
     Pass geometry, quadrature and boundary conditions when assembling the

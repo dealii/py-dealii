@@ -40,8 +40,8 @@ from .quadrature import QGauss, QGaussLobatto, QIterated, QMidpoint, QSimpson, Q
 from .solution_transfer import SolutionTransfer, adapt
 from .spatial_function import SpatialFunction, vectorized
 from .linear import (
-    IterationNumberControl, PreconditionBlockSSOR, PreconditionJacobi, ReductionControl, SolverCG, SolverControl,
-    SolverGMRES, SparseDirectUMFPACK,
+    IterationNumberControl, PreconditionBlockSSOR, PreconditionJacobi, ReductionControl,
+    SolverCG, SolverControl, SolverGMRES, SolverRichardson, SparseDirectUMFPACK,
     solver_additional_data,
 )
 
@@ -100,6 +100,7 @@ __all__ = [
     "ReductionControl",
     "IterationNumberControl",
     "SolverGMRES",
+    "SolverRichardson",
     "SparseDirectUMFPACK",
     "SystemAssembler",
     "TableHandler",

@@ -840,17 +840,18 @@ namespace py_dealii::detail
                          const std::optional<linear::BlockSSORData> &data,
                          const std::shared_ptr<linear::BlockSSORSetup> &setup)
     {
-      if (!options.gmres || options.gmres->preconditioner != "block_ssor")
-        {
-          if (block_size || data || setup)
-            throw std::invalid_argument("BlockSSOR options require GMRES with preconditioner='block_ssor'");
-          return;
-        }
-      auto &settings = *options.gmres;
-      if (setup && (block_size || data || settings.omega))
-        throw std::invalid_argument("An initialized BlockSSOR owns its settings");
-      settings.block_ssor = setup ? setup : make_block_ssor(matrix, block_size, settings.omega, data);
-      settings.omega.reset();
+      const auto configure = [&](auto &settings) {
+        if (setup && (block_size || data || settings.omega))
+          throw std::invalid_argument("An initialized BlockSSOR owns its settings");
+        settings.block_ssor = setup ? setup : make_block_ssor(matrix, block_size, settings.omega, data);
+        settings.omega.reset();
+      };
+      if (options.gmres && options.gmres->preconditioner == "block_ssor")
+        configure(*options.gmres);
+      else if (options.richardson && options.richardson->preconditioner == "block_ssor")
+        configure(*options.richardson);
+      else if (block_size || data || setup)
+        throw std::invalid_argument("BlockSSOR options require preconditioner='block_ssor'");
     }
 
     static linear::SerialSolveOptions
@@ -877,6 +878,10 @@ namespace py_dealii::detail
         options.gmres = linear::GMRESOptions{
           preconditioner ? std::string_view(*preconditioner) : "identity",
           omega, rtol.value_or(1e-12), atol.value_or(1e-14), max_iterations};
+      if (backend == "richardson")
+        options.richardson = linear::RichardsonOptions{
+          preconditioner ? std::string_view(*preconditioner) : "identity",
+          omega, rtol.value_or(0.0), atol.value_or(1e-12), max_iterations};
       return options;
     }
 

@@ -47,6 +47,56 @@ namespace
   };
 
   void
+  compare_richardson_with_native()
+  {
+    DynamicSparsityPattern dynamic_pattern(4);
+    for (unsigned int i = 0; i < 4; ++i)
+      for (unsigned int j = 0; j < 4; ++j)
+        dynamic_pattern.add(i, j);
+    SparsityPattern pattern;
+    pattern.copy_from(dynamic_pattern);
+    auto matrix = std::make_shared<SparseMatrix<double>>(pattern);
+    const double values[4][4] = {{8, 1, 0, 1}, {-2, 5, 1, 0}, {1, 0, 6, -1}, {0, 2, 1, 7}};
+    for (unsigned int i = 0; i < 4; ++i)
+      for (unsigned int j = 0; j < 4; ++j)
+        matrix->set(i, j, values[i][j]);
+    Vector<double> rhs(4);
+    for (unsigned int i = 0; i < 4; ++i)
+      rhs[i] = i + 1.;
+    AffineConstraints<double> constraints;
+    constraints.close();
+
+    const auto compare = [&](const auto &preconditioner, const RichardsonData &data,
+                             const RichardsonOptions &settings) {
+      Vector<double> expected(4), actual(4);
+      SolverControl control(settings.max_iterations, settings.atol, false, false);
+      SolverRichardson<Vector<double>> native(control, data);
+      native.solve(*matrix, expected, rhs, preconditioner);
+      SerialSolveOptions options{"richardson"};
+      options.richardson = settings;
+      options.additional_data = data;
+      const auto report = solve_serial(*matrix, rhs, constraints, options, actual);
+      const auto &used = std::get<RichardsonData>(*report.additional_data);
+      require(report.termination == LinearTermination::solved &&
+                report.iterations == control.last_step() &&
+                std::abs(*report.monitored_residual_norm - control.last_value()) < 2e-14 &&
+                used.omega == data.omega &&
+                used.use_preconditioned_residual == data.use_preconditioned_residual,
+              "Richardson must reproduce native iterations, residual criterion and settings");
+      actual -= expected;
+      require(actual.linfty_norm() < 2e-14, "Richardson must reproduce the native solution");
+    };
+    compare(PreconditionIdentity(), RichardsonData(0.1, false), RichardsonOptions{});
+    const BlockSSORData block_data(2, 0.8);
+    NativeBlockSSOR native_preconditioner;
+    native_preconditioner.initialize(*matrix, block_data);
+    RichardsonOptions settings{"block_ssor"};
+    settings.block_ssor = std::make_shared<BlockSSORSetup>(matrix, [] {}, block_data);
+    compare(native_preconditioner, RichardsonData(0.85, false), settings);
+    compare(native_preconditioner, RichardsonData(0.85, true), settings);
+  }
+
+  void
   check_gmres_additional_data()
   {
     DynamicSparsityPattern dynamic_pattern(4);
@@ -532,6 +582,7 @@ main()
     {
       check_gmres_tolerance();
       check_gmres_additional_data();
+      compare_richardson_with_native();
       check_small_spd();
       for (const auto degree : {1, 2})
         for (const bool adaptive : {false, true})

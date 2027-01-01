@@ -3045,8 +3045,8 @@ failure raises `LinearSolveError` with its report and preserves the field.
 
 ### Configured and Python linear solvers
 
-Each linear entry point accepts a configured `SolverCG`, `SolverGMRES` or
-`SparseDirectUMFPACK` through either `solver=` or `linear_solver=`.
+Each linear entry point accepts a configured `SolverCG`, `SolverGMRES`,
+`SolverRichardson` or `SparseDirectUMFPACK` through either `solver=` or `linear_solver=`.
 The object owns its stopping control and additional data. Set these on the
 object and omit duplicate tolerance, limit and additional-data keywords on the
 solve call. Pass a compatible preconditioner name or an initialized native
@@ -3058,6 +3058,37 @@ data.max_basis_size = 100
 gmres = d.SolverGMRES(d.SolverControl(1000, 1e-10), data)
 report = d.solve(system, solution, solver=gmres, preconditioner="jacobi")
 ```
+
+### Richardson iteration
+
+Select `solver="richardson"` for native serial Richardson iteration from
+zero. By default it uses identity preconditioning, an absolute tolerance
+of `1e-12`, at most 1000 iterations, and the unpreconditioned residual.
+Use `SolverRichardson.AdditionalData` to set the iteration damping `omega`
+(default `1.0`) or to monitor the preconditioned residual.
+
+```python
+data = d.SolverRichardson.AdditionalData(omega=0.85)
+report = d.solve(system, solution, solver="richardson", additional_data=data,
+                 preconditioner="block_ssor", preconditioner_relaxation=0.8)
+```
+
+BlockSSOR infers checked cell blocks from an associated discontinuous DoF
+layout. Supply `block_size` for an unassociated matrix, or pass an initialized
+`PreconditionBlockSSOR` object. Its relaxation is independent of the
+Richardson damping. An explicit `d.SolverRichardson(d.SolverControl(1000,
+1e-12), additional_data=data)` works with both solve keywords and
+`solver.solve(A, solution, b, preconditioner)`.
+
+The report includes the residual used by the stopping control, the
+recomputed algebraic and free residual norms, and detached effective
+solver and preconditioner settings. When monitoring the preconditioned
+residual, the reported tolerance applies to that norm.
+`ReductionControl` uses the selected residual norm as its initial
+reference. `IterationNumberControl` accepts reaching the configured
+cap, and either control can record the monitored residual history.
+
+### Python linear solvers
 
 A Python solver implements the structural `LinearSolver` protocol by
 providing `solve(matrix, candidate, rhs, preconditioner)`. The read-only
