@@ -5,6 +5,7 @@ import pytest
 import ufl
 
 import dealii as d
+from dealii.nonlinear import NewtonSolveError
 from dealii_ufl.forms import FormLoweringError
 
 
@@ -212,8 +213,6 @@ def test_singleton_vector_and_dimension_diagnostics(interval, tmp_path):
 
     with pytest.raises(NotImplementedError, match=r"FEFaceValues.*\(1, 1\)"):
         interval.FEFaceValues(vector, interval.QGauss(1))
-    with pytest.raises(NotImplementedError, match=r"nonlinear solve.*\(1, 1\)"):
-        interval.solve(load == 0, u, cache_dir=tmp_path)
     with pytest.raises(NotImplementedError, match=r"apply.*\(1, 1\)"):
         interval.apply(a, u, cache_dir=tmp_path)
     with pytest.raises(NotImplementedError, match=r"active_cells.*\(1, 1\)"):
@@ -224,6 +223,107 @@ def test_singleton_vector_and_dimension_diagnostics(interval, tmp_path):
         d.assemble(a, cache_dir=tmp_path)
     with pytest.raises(ValueError, match=r"assemble expects dimensions \(1, 1\), got \(2, 2\)"):
         interval.assemble(a, mapping=d.MappingQ1(), cache_dir=tmp_path)
+
+
+def _dense_sine_system(points, state, old):
+    nodes, weights = np.polynomial.legendre.leggauss(6)
+    shape_values = np.column_stack(((1. - nodes) / 2., (1. + nodes) / 2.))
+    stiffness = np.array([[1., -1.], [-1., 1.]])
+    residual = np.zeros_like(state)
+    tangent = np.zeros((state.size, state.size))
+    for cell, length in enumerate(np.diff(points)):
+        local = slice(cell, cell + 2)
+        values = shape_values @ state[local]
+        previous = shape_values @ old[local]
+        jxw = weights * length / 2.
+        residual[local] += stiffness @ state[local] / length
+        residual[local] += shape_values.T @ (jxw * (np.sin(values) - np.sin(previous)))
+        tangent[local, local] += stiffness / length
+        tangent[local, local] += shape_values.T @ ((jxw * np.cos(values))[:, None] * shape_values)
+    return residual, tangent
+
+
+def test_intrinsic_interval_nonlinear_sine_reaction(interval, tmp_path):
+    tria = interval.Triangulation()
+    interval.GridGenerator.hyper_cube(tria)
+    tria.refine_global(2)
+    space = interval.FunctionSpace(tria, "Q", 1)
+    field, old = interval.Function(space), interval.Function(space)
+    order, coordinates = _degrees_of_freedom(interval, space)
+    exact = .2 + .4 * coordinates
+    old.assign(exact)
+    v, p = ufl.TestFunction(space), ufl.TrialFunction(space)
+    assert ufl.grad(field).ufl_shape == (1,)
+    residual = (ufl.inner(ufl.grad(field), ufl.grad(v))
+                + (ufl.sin(field) - ufl.sin(old)) * v) * ufl.dx
+    tangent = ufl.derivative(residual, field, p)
+    x = ufl.SpatialCoordinate(tria)[0]
+    bcs = [interval.DirichletBC(space, .2 + .4 * x, "on_boundary")]
+    constraints = interval.prepare_constraints(space, bcs)
+    unconstrained = interval.prepare_constraints(space)
+    options = dict(cache_dir=tmp_path, quadrature=interval.QGauss(6))
+
+    start = interval.apply_constraints(constraints, np.full(space.n_dofs, .1))
+    field.assign(start)
+    raw_r, raw_j = _dense_sine_system(coordinates[order], start[order], exact[order])
+    np.testing.assert_allclose(
+        interval.assemble_residual(residual, unconstrained, **options)[order], raw_r, atol=1e-13,
+    )
+    np.testing.assert_allclose(
+        _dense(interval.assemble_tangent(tangent, unconstrained, **options), order), raw_j, atol=1e-13,
+    )
+
+    free = order[1:-1]
+    system = interval.assemble_nonlinear_system(tangent, residual, constraints, **options)
+    matrix = system.matrix
+    np.testing.assert_allclose(system.rhs[free], -raw_r[1:-1], atol=1e-13)
+    np.testing.assert_allclose(_dense(matrix, free), raw_j[1:-1, 1:-1], atol=1e-13)
+    direction = np.sin(np.pi * coordinates)
+    direction[order[[0, -1]]] = 0.
+    h = 2e-6
+    field.assign(interval.update_constraints(constraints, start, direction, h))
+    plus = interval.assemble_residual(residual, constraints, **options)
+    field.assign(interval.update_constraints(constraints, start, direction, -h))
+    minus = interval.assemble_residual(residual, constraints, **options)
+    np.testing.assert_allclose(
+        ((plus - minus) / (2. * h))[free], np.asarray(matrix.vmult(direction))[free], atol=2e-9,
+    )
+
+    for jacobian in (None, tangent):
+        field.assign(start)
+        report = interval.solve(residual == 0, field, bcs, J=jacobian, **options)
+        assert report.converged and report.iterations > 0
+        np.testing.assert_allclose(field.snapshot()[1], exact, rtol=0., atol=1e-10)
+
+    changed = exact + .2 * direction
+    old.assign(changed)
+    reference = start[order].copy()
+    for _ in range(5):
+        ref_r, ref_j = _dense_sine_system(coordinates[order], reference, changed[order])
+        reference[1:-1] -= np.linalg.solve(ref_j[1:-1, 1:-1], ref_r[1:-1])
+    assert np.linalg.norm(reference - exact[order]) > 1e-3
+
+    field.assign(start)
+    with pytest.raises(NewtonSolveError) as failed:
+        interval.solve(residual == 0, field, bcs, max_iterations=1, **options)
+    assert failed.value.report.iterations == 1 and not failed.value.report.converged
+    np.testing.assert_array_equal(field.snapshot()[1], failed.value.solution)
+    assert np.linalg.norm(field.snapshot()[1] - start) > 1e-3
+
+    planar_mesh = d.Triangulation()
+    d.GridGenerator.hyper_cube(planar_mesh)
+    planar_space = d.FunctionSpace(planar_mesh, "Q", 1)
+    planar_field = d.Function(planar_space)
+    planar_v = ufl.TestFunction(planar_space)
+    planar_r = (ufl.inner(ufl.grad(planar_field), ufl.grad(planar_v))
+                + (ufl.sin(planar_field) - .25) * planar_v) * ufl.dx
+    assert d.solve(planar_r == 0, planar_field, cache_dir=tmp_path).converged
+    np.testing.assert_allclose(planar_field.snapshot()[1], np.arcsin(.25), atol=1e-9, rtol=0.)
+    with pytest.raises(ValueError, match="dimensions"):
+        d.Dimensions(2).assemble_residual(residual, constraints, **options)
+
+    assert interval.solve_nonlinear(residual, field, bcs, **options).converged
+    np.testing.assert_allclose(field.snapshot()[1][order], reference, rtol=0., atol=1e-9)
 
 
 @pytest.fixture(params=[(3 / 5, 4 / 5), (2 / 7, -3 / 7, 6 / 7)], ids=["1_2", "1_3"])

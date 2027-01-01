@@ -2740,6 +2740,13 @@ updates after successful solves and carries the last accepted iterate on
 numerical Newton failure. The [hyperelastic example](../tutorials/hyperelastic.md)
 checks both Jacobian choices and tests the residual independently.
 
+For `s = d.Dimensions(1, 1)`, the nonlinear interface supports scalar cell
+forms on intrinsic intervals with prescribed endpoint values. Use
+`ufl.inner(ufl.grad(u), ufl.grad(v))` for the stiffness term, since gradients
+retain a length-one axis. The interval context provides `assemble_residual`,
+`assemble_tangent`, `assemble_nonlinear_system` and `solve_nonlinear` with
+the same constraint and reporting conventions.
+
 Use one of `solver=` and `linear_solver=`. Both select the same linear
 algorithm, including the inner solve for a nonlinear residual. Calls using
 the former `backend=` name or both linear selectors raise `TypeError`.

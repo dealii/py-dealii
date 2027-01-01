@@ -684,7 +684,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
             if initial_guess is not _UNSET:
                 raise TypeError("initial_guess requires solver='cg' on a linear system")
             pair = _current_dimensions()
-            if pair != _DEFAULT_PAIR:
+            if not hasattr(_native(), "assemble_residual") or (pair == (1, 1) and u.ufl_shape):
                 raise NotImplementedError(f"nonlinear solve is unavailable for dimensions {pair}")
             from .nonlinear.variational import solve_nonlinear
 
