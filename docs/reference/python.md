@@ -1605,6 +1605,22 @@ space. Within `with u.edit() as draft:`, modify the temporary array and
 commit by leaving the context normally. An exception discards the edit.
 A read during the edit raises `RuntimeError`.
 
+`u.swap(other)` exchanges the owned coefficient buffers of two serial
+Functions on the same live DoF layout, without copying their entries. Each
+field keeps its space and UFL identity, and advances its own revision.
+Earlier snapshots and captured output retain their values. An active edit
+or an incompatible layout prevents the exchange. A valid self-swap does
+not advance the revision.
+
+After accepting a time step, promote the completed field by exchanging it
+with the previous state. If the next iterative solve should start from the
+accepted state, copy it into the solve's initial guess explicitly.
+
+```python
+u_old.swap(u_next)
+u_next.assign(u_old)  # Optional initial guess for the next solve.
+```
+
 ```text wrap
 d.Function.plot(self, *, show_edges=False, cmap="viridis", clim=None, title="solution",
                 window_size=(600, 440), component=None, mode=None, scale=None, mapping=None)
