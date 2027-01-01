@@ -2056,6 +2056,37 @@ or an integer index. Sampling uses one committed operand snapshot.
 An empty mesh selection, nonfinite sample or stale layout raises an error.
 Mesh refinement or coarsening invalidates previously returned `CellData`.
 
+## Hyper-L meshes and active refinement levels
+
+`d.GridGenerator.hyper_L(tria, left=-1.0, right=1.0, *, colorize=False)`
+fills an empty planar triangulation with the native three-cell L mesh.
+The square is `[left, right]²` with its upper-right quadrant removed.
+Set `colorize=True` to use the native boundary IDs, starting with zero
+on the left boundary. The ordinary quadrilateral mapping applies.
+
+Use `tria.active_cells_on_level(level)` for a restartable range containing
+only active leaves at the given level. An existing level can have no
+active cells. Validate optional levels against `tria.n_levels()` and
+rebuild ranges and handles after mesh adaptation. Multigrid cells are
+available through the separate DoF handler level API.
+
+The level filter can be applied after native marking and before mesh
+preparation. Here `indicator` contains one value per current active cell.
+
+```python
+d.GridRefinement.refine_and_coarsen_fixed_fraction(
+    tria, indicator, refine_fraction=0.6, coarsen_fraction=0.4,
+)
+if tria.n_levels() > 6:
+    for cell in tria.active_cells_on_level(6):
+        cell.clear_refine_flag()
+if tria.n_levels() > 2:
+    for cell in tria.active_cells_on_level(2):
+        cell.clear_coarsen_flag()
+tria.prepare_coarsening_and_refinement()
+tria.execute_coarsening_and_refinement()
+```
+
 ## Quadrature, constraints and assembly
 
 ```text wrap

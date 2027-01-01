@@ -153,6 +153,14 @@ class Triangulation:
         """Return a restartable traversal of active geometric cells."""
         return _native_operation(self._handle, "active_cells")()
 
+    def active_cells_on_level(self, level):
+        """Return a restartable traversal of active geometric cells at one level."""
+        if isinstance(level, bool) or not isinstance(level, Integral):
+            raise TypeError("level must be an integer")
+        if not 0 <= level < self.n_levels():
+            raise IndexError("active cell level is out of range")
+        return _native_operation(self._handle, "active_cells_on_level")(int(level))
+
     def cell_diameters(self):
         """Return deal.II cell diameters in active-cell index order."""
         from ..cell_data import CellData
@@ -247,6 +255,16 @@ class GridGenerator:
             raise TypeError("Expected a dealii Triangulation")
         tria._handle.hyper_cube(_real_scalar(left, "left"), _real_scalar(right, "right"),
                                 colorize=colorize)
+
+    @staticmethod
+    def hyper_L(tria, left=-1.0, right=1.0, *, colorize=False):
+        """Generate the three-cell planar L with the upper-right quadrant removed."""
+        _check_dimensions("GridGenerator.hyper_L", tria)
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        _native_operation(tria._handle, "hyper_L")(
+            _real_scalar(left, "left"), _real_scalar(right, "right"), colorize=colorize,
+        )
 
     @staticmethod
     def parallelogram(tria, origin, edge_u, edge_v):

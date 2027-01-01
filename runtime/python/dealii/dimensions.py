@@ -106,7 +106,7 @@ _NAMESPACES = {
     "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
-        "hyper_ball", "hyper_cube", "hyper_shell", "hyper_sphere", "parallelogram",
+        "hyper_ball", "hyper_cube", "hyper_L", "hyper_shell", "hyper_sphere", "parallelogram",
         "line_segment",
     },
     "GridRefinement": {

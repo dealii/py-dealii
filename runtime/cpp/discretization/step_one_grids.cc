@@ -25,6 +25,20 @@ namespace py_dealii
 
   template <>
   void
+  TriangulationHandle<2, 2>::hyper_L(const double left, const double right, const bool colorize)
+  {
+    if (triangulation.n_cells() != 0)
+      throw std::invalid_argument("the triangulation must be empty");
+    const double midpoint = (left + right) / 2.;
+    if (!std::isfinite(right - left) || !(left < midpoint && midpoint < right))
+      throw std::invalid_argument("hyper_L needs finite bounds with a representable interior midpoint");
+
+    ++mesh_generation;
+    dealii::GridGenerator::hyper_L(triangulation, left, right, colorize);
+  }
+
+  template <>
+  void
   TriangulationHandle<2, 2>::hyper_shell(const std::array<double, 2> &center,
                    const double inner_radius,
                    const double outer_radius,
