@@ -2604,6 +2604,44 @@ Where reconstruction is needed, distribute the accepted values afterward
 or use `d.solve(system, solution)` to reconstruct automatically. Numerical
 failure raises `LinearSolveError` with its report and preserves the field.
 
+### Configured and Python linear solvers
+
+Each linear entry point accepts a configured `SolverCG`, `SolverGMRES` or
+`SparseDirectUMFPACK` through either `solver=` or `linear_solver=`.
+The object owns its stopping control and additional data. Set these on the
+object and omit duplicate tolerance, limit and additional-data keywords on the
+solve call. Pass a compatible preconditioner name or an initialized native
+preconditioner object.
+
+```python
+data = d.SolverGMRES.AdditionalData()
+data.max_basis_size = 100
+gmres = d.SolverGMRES(d.SolverControl(1000, 1e-10), data)
+report = d.solve(system, solution, solver=gmres, preconditioner="jacobi")
+```
+
+A Python solver implements the structural `LinearSolver` protocol by
+providing `solve(matrix, candidate, rhs, preconditioner)`. The read-only
+`AlgebraicMatrix` supplies `shape`, matrix-vector multiplication with `@`
+or `vmult`, individual entries with `el`, and an optional SciPy export with
+`to_csr`. The candidate is a private writable one-dimensional NumPy
+float64 array initialized to zero. The RHS has the same shape and dtype
+and is read-only. Each index corresponds to one algebraic row or column.
+The solver writes into the candidate without changing its shape or dtype
+and returns `LinearSolverResult(converged, iterations, message="")`.
+No inheritance or access to the mesh or constraints is required.
+
+The Python path defaults to identity preconditioning and accepts the name
+`"jacobi"` or a compatible object providing `vmult(vector)`. The method
+receives the preconditioner object. It can apply it during iteration or
+leave it unused for a direct solve. The dispatcher checks the matrix and
+true unpreconditioned residual against `max(atol, rtol * ||rhs||₂)`
+(defaults `1e-14` and `1e-12`). The solver configures its own internal
+iterations. For a constrained assembled system, py-dealii reconstructs the
+field once and checks the free residual before publishing it. A failure
+leaves the destination Function unchanged. A raw matrix and RHS use their
+supplied algebraic numbering and omit reconstruction.
+
 ### Linear solver additional data
 
 Obtain native defaults without constructing a matrix with

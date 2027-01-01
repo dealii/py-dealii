@@ -1,0 +1,7 @@
+{
+  "description": "Supply a Python linear solver for a constrained UFL equation and inspect the validated algebraic residual.",
+  "related": ["step-3#impose-the-boundary-values-and-solve"],
+  "expected_outputs": [
+    {"cell": "solve", "kind": "text"}
+  ]
+}

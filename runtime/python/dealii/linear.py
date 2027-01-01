@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from inspect import signature
 import math
 from numbers import Integral, Real
 from typing import TYPE_CHECKING, overload
@@ -13,9 +14,11 @@ from ufl.equation import Equation
 
 from .assembly import AssembledSystem, assemble_system
 from .dimensions import _DEFAULT_PAIR, _check_dimensions, _current_dimensions, _native_backend
+from .linear_protocol import AlgebraicMatrix, LinearSolverResult
 from .model import Function
 from .model.objects import _native
 from .nonlinear import SolveReport
+from .nonlinear.newton import _norm, _snapshot
 
 if TYPE_CHECKING:
     from ._native import SparseMatrix
@@ -140,6 +143,18 @@ class PreconditionJacobi:
         return {"preconditioner": "jacobi", "omega": omega}
 
 
+    def vmult(self, vector):
+        """Apply the current inverse diagonal to a real algebraic vector."""
+        if self._setup is None:
+            raise ValueError("Initialize the Jacobi preconditioner before applying it")
+        matrix, omega, diagonal = self._setup
+        self._options(matrix)
+        values = np.asarray(vector)
+        if values.shape != (len(diagonal),) or values.dtype.kind not in "iuf":
+            raise ValueError("Jacobi requires a matching real algebraic vector")
+        return (omega / np.asarray(diagonal)) * values
+
+
 _DATA_TYPES = {
     "cg": "_CGAdditionalData",
     "gmres": "_GMRESAdditionalData",
@@ -241,7 +256,7 @@ class SolverGMRES:
     AdditionalData: type = _NativeSolverType("_GMRESAdditionalData")
     OrthogonalizationStrategy: type = _NativeSolverType("_GMRESOrthogonalizationStrategy")
 
-    def __init__(self, control, *, additional_data=None):
+    def __init__(self, control, additional_data=None):
         if not isinstance(control, SolverControl):
             raise TypeError("SolverGMRES requires a SolverControl")
         self._control = control
@@ -345,34 +360,196 @@ def _linear_options(solver, initial_guess, options):
     return native_data
 
 
-def _serial_rhs(rhs, space, *, description="right-hand side"):
+def _control_options(control):
+    return {"rtol": 0.0, "atol": control.tolerance, "max_iterations": control.max_iterations}
+
+
+def _native_solver_options(solver, matrix, options):
+    """Apply configured controls and matrix-dependent native preconditioning."""
+    options = dict(options)
+    preconditioner = options.get("preconditioner", _UNSET)
+    setup = getattr(preconditioner, "_options", None)
+    if callable(setup):
+        configured = setup(matrix)
+        duplicates = (options.keys() & configured.keys()) - {"preconditioner"}
+        if duplicates:
+            raise TypeError("Do not override settings of an initialized preconditioner")
+        options.update(configured)
+
+    if isinstance(solver, str):
+        return solver, options
+    if options.keys() & {"additional_data", "max_basis_size", "rtol", "atol", "max_iterations"}:
+        raise TypeError("Do not override controls or AdditionalData of a configured solver")
+    if isinstance(solver, SparseDirectUMFPACK):
+        return "umfpack", options | {"additional_data": solver.additional_data}
+
+    data = solver.additional_data
+    if isinstance(solver, SolverGMRES):
+        name = "gmres"
+        if (solver._uses_native_defaults and options.get("preconditioner", "identity") != "identity"
+                and not data._residual_was_set):
+            data = data._copy()
+            data.use_default_residual = False
+    else:
+        name = "cg"
+    return name, options | _control_options(solver._control) | {"additional_data": data}
+
+
+class _IdentityPreconditioner:
+    def vmult(self, vector):
+        return np.array(vector, dtype=np.float64, copy=True)
+
+
+def _python_options(matrix, options):
+    options = dict(options)
+    rtol = _absolute_control("Python solver", "rtol", options.pop("rtol", 1e-12))
+    atol = _absolute_control("Python solver", "atol", options.pop("atol", 1e-14))
+    preconditioner = options.pop("preconditioner", "identity")
+    omega = options.pop("omega", _UNSET)
+    if options:
+        raise TypeError(f"Unsupported Python solver options: {', '.join(sorted(options))}")
+    if isinstance(preconditioner, str):
+        if preconditioner == "identity":
+            preconditioner = _IdentityPreconditioner()
+        elif preconditioner == "jacobi":
+            preconditioner = PreconditionJacobi()
+            preconditioner.initialize(matrix, 1.0 if omega is _UNSET else omega)
+            omega = _UNSET
+        else:
+            raise ValueError("Python solver preconditioner must be 'identity' or 'jacobi'")
+    if omega is not _UNSET:
+        raise TypeError("omega requires the named Jacobi preconditioner")
+    if not callable(getattr(preconditioner, "vmult", None)):
+        raise TypeError("A Python solver preconditioner must provide vmult(vector)")
+    setup = getattr(preconditioner, "_options", None)
+    if callable(setup):
+        setup(matrix)
+    return rtol, atol, preconditioner
+
+
+def _python_result(solver, matrix, rhs, layout, constraints, options):
+    size = matrix.shape[0]
+    if matrix.shape != (size, size) or size == 0:
+        raise ValueError("Expected a nonempty square algebraic matrix")
+    with np.errstate(over="ignore", invalid="ignore"):
+        rhs = np.asarray(rhs, dtype=np.float64)
+    if rhs.shape != (size,) or not np.all(np.isfinite(rhs)):
+        raise ValueError("Expected a matching finite algebraic right-hand side")
+    rhs = _snapshot(rhs)
+    if constraints is not None:
+        constraints._validate_for(layout)
+    before = matrix._solver_snapshot()
+    rtol, atol, preconditioner = _python_options(matrix, options)
+    rhs_norm = _norm(rhs)
+    tolerance = max(atol, rtol * rhs_norm)
+    diagnostics = {
+        "iterations": 0,
+        "algebraic_residual_norm": None,
+        "monitored_residual_norm": None,
+        "free_residual_norm": None,
+        "residual_tolerance": tolerance,
+        "initial_algebraic_residual_norm": rhs_norm,
+    }
+    if not math.isfinite(rhs_norm) or not math.isfinite(tolerance):
+        diagnostics["residual_tolerance"] = None
+        diagnostics["initial_algebraic_residual_norm"] = None
+        return "non_finite_result", (), diagnostics, "The algebraic RHS norm or tolerance is non-finite"
+
+    candidate = np.zeros(size, dtype=np.float64)
+    arguments = AlgebraicMatrix(matrix), candidate, rhs, preconditioner
+    method = solver.solve
+    try:
+        method_signature = signature(method)
+    except (TypeError, ValueError):
+        method_signature = None
+    if method_signature is not None:
+        try:
+            method_signature.bind(*arguments)
+        except TypeError as error:
+            raise TypeError("LinearSolver.solve must accept (matrix, candidate, rhs, preconditioner)") from error
+    result = method(*arguments)
+
+    matrix._validate_layout(layout)
+    if matrix._solver_snapshot() != before:
+        raise ValueError("The algebraic matrix changed during the Python solve")
+    if (not isinstance(result, LinearSolverResult) or type(result.converged) is not bool
+            or isinstance(result.iterations, bool) or not isinstance(result.iterations, Integral)
+            or result.iterations < 0 or not isinstance(result.message, str)):
+        raise TypeError("LinearSolver.solve must return a valid LinearSolverResult")
+    diagnostics["iterations"] = int(result.iterations)
+    if candidate.shape != (size,) or candidate.dtype != np.dtype(np.float64):
+        raise ValueError("The Python solver must preserve the candidate shape and float64 dtype")
+    if not np.all(np.isfinite(candidate)):
+        return "non_finite_result", (), diagnostics, "The Python solver produced a non-finite candidate"
+    with np.errstate(over="ignore", invalid="ignore"):
+        residual = _norm(rhs - matrix @ candidate)
+    if not math.isfinite(residual):
+        return "non_finite_result", (), diagnostics, "The algebraic residual is non-finite"
+    diagnostics["algebraic_residual_norm"] = residual
+    if not result.converged:
+        return "solve_failed", (), diagnostics, result.message or "The Python solver did not converge"
+    if residual > tolerance:
+        return "residual_tolerance_not_met", (), diagnostics, "The Python solve did not meet the algebraic tolerance"
+
+    if constraints is not None:
+        candidate = np.asarray(constraints.distribute(candidate.tolist()), dtype=np.float64)
+        with np.errstate(over="ignore", invalid="ignore"):
+            free_residual = rhs - matrix @ candidate
+        free_residual[constraints._constrained_indices()] = 0.0
+        residual = _norm(free_residual)
+        if not np.all(np.isfinite(candidate)) or not math.isfinite(residual):
+            return "non_finite_result", (), diagnostics, "The reconstructed field or free residual is non-finite"
+    diagnostics["free_residual_norm"] = residual
+    if residual > tolerance:
+        return "residual_tolerance_not_met", (), diagnostics, "The Python solve did not meet the free residual tolerance"
+    return "solved", candidate, diagnostics, ""
+
+
+def _dispatch_algebraic_solve(matrix, rhs, layout, constraints, solver, solver_options,
+                              initial_guess=_UNSET, initial_field=None):
+    """Run a selected solver and return a private field plus validated diagnostics."""
+    if not isinstance(solver, (str, SolverCG, SolverGMRES, SparseDirectUMFPACK)):
+        matrix._validate_layout(layout)
+        if initial_guess is not _UNSET:
+            raise TypeError("initial_guess requires solver='cg' on a linear system")
+        return _linear_solution(*_python_result(solver, matrix, rhs, layout, constraints, solver_options))
+
+    name, options = _native_solver_options(solver, matrix, solver_options)
+    options = _linear_options(name, initial_guess, options)
+    with np.errstate(over="ignore", invalid="ignore"):
+        numeric_rhs = np.asarray(rhs, dtype=np.float64).tolist()
+    if constraints is None:
+        result = _native()._solve_sparse_report(matrix, numeric_rhs, layout, name, **options)
+    else:
+        result = _native()._solve_serial_report(
+            matrix, numeric_rhs, constraints, name, initial_field=initial_field, **options,
+        )
+    return _linear_solution(*result)
+
+
+def _validate_serial_rhs(rhs, space, *, description="right-hand side"):
     if not isinstance(rhs, np.ndarray) or rhs.dtype.kind not in "iuf":
         raise TypeError(f"Expected a real NumPy {description}")
     if rhs.shape != (space.n_dofs,):
         raise ValueError(f"Expected right-hand side shape ({space.n_dofs},)")
-    with np.errstate(over="ignore", invalid="ignore"):
-        return np.asarray(rhs, dtype=np.float64).tolist()
 
 
 def _solve_sparse(matrix, u, rhs, solver, solver_options):
     native = _native()
     native._require_algebra_backend(matrix.backend)
     space = u.function_space
-    numeric_rhs = _serial_rhs(
+    _validate_serial_rhs(
         rhs, space, description="right-hand side as the third positional argument",
     )
-    options = _linear_options(solver, _UNSET, solver_options)
-    matrix._validate_layout(space.dof_handler._handle)
     with u.edit() as draft:
-        result = native._solve_sparse_report(
-            matrix, numeric_rhs, space.dof_handler._handle, solver, **options,
+        report, values = _dispatch_algebraic_solve(
+            matrix, rhs, space.dof_handler._handle, None, solver, solver_options,
         )
-        report, values = _linear_solution(*result)
         draft[:] = values
     return report
 
 
-def _select_linear_solver(solver, linear_solver, options):
+def _select_linear_solver(solver, linear_solver, options, *, allow_objects=False):
     if "backend" in options:
         raise TypeError(
             "Select storage with backend= at construction or assembly. "
@@ -384,6 +561,10 @@ def _select_linear_solver(solver, linear_solver, options):
     if selected is _UNSET:
         return "umfpack"
     if not isinstance(selected, str):
+        if allow_objects and callable(getattr(selected, "solve", None)):
+            return selected
+        if allow_objects:
+            raise TypeError("A linear solver must be a string, a configured solver or a LinearSolver")
         raise TypeError("A linear solver must be a string")
     if selected not in ("umfpack", "gmres", "cg"):
         raise ValueError("Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.")
@@ -422,7 +603,12 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
     atol and max_iterations. The stopping target is max(atol, rtol * ||b||).
     CG starts from zero by default. For equations or assembled systems,
     initial_guess="current" uses a snapshot of u with algebraic constrained entries.
-    Use either solver= or linear_solver= to choose the linear algorithm.
+    Use either solver= or linear_solver= to choose an algorithm name, a native
+    solver instance or an object implementing LinearSolver on a linear system.
+    Configured native solvers own their controls and AdditionalData. A Python
+    solver receives a private zero-initialized float64 candidate and a read-only
+    algebraic right-hand side. Successful results are validated and reconstructed
+    before publication.
     The default is UMFPACK. GMRES supports identity or Jacobi preconditioning
     and the same tolerance and iteration keywords.
 
@@ -442,7 +628,7 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
     For GMRES with preconditioner="block_ssor", supply block_size for
     algebraic blocks or use a verified discontinuous cell layout.
     """
-    solver = _select_linear_solver(solver, linear_solver, solver_options)
+    solver = _select_linear_solver(solver, linear_solver, solver_options, allow_objects=True)
     if not isinstance(u, Function):
         raise TypeError("Expected a deal.II Function as the solution")
     _check_dimensions("solve", equation, u, J, mapping, constraints)
@@ -479,7 +665,6 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
             raise TypeError("Pass boundary conditions, mapping and quadrature when assembling the system")
         if cache_dir is not None or compiler != "c++" or J is not None:
             raise TypeError("Compilation and Newton options require a UFL equation")
-        options = _linear_options(solver, initial_guess, solver_options)
         system = equation
         if not isinstance(system.matrix, _native().SparseMatrix):
             raise TypeError("The assembled system requires a native SparseMatrix")
@@ -510,7 +695,6 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
             )
         if J is not None:
             raise TypeError("J requires a residual equation R == 0")
-        options = _linear_options(solver, initial_guess, solver_options)
         if not isinstance(a, ufl.Form) or not isinstance(L, ufl.Form):
             raise ValueError("This solver expects a bilinear form equal to a linear form")
         if len(a.arguments()) != 2 or len(L.arguments()) != 1:
@@ -527,15 +711,14 @@ def solve(equation, u, rhs_or_bcs=..., *, bcs=..., constraints=None, mapping=Non
             a, L, bcs, constraints=constraints, mapping=mapping, quadrature=quadrature,
             cache_dir=cache_dir, compiler=compiler,
         )
-    native = _native()
-    native._require_algebra_backend(system.backend)
-    numeric_rhs = _serial_rhs(system.rhs, u.function_space)
-    result = native._solve_serial_report(
-        system.matrix, numeric_rhs, system.constraints, solver,
-        initial_field=initial_field, **options,
-    )
-    report, values = _linear_solution(*result)
-    u.assign(values)
+    _native()._require_algebra_backend(system.backend)
+    _validate_serial_rhs(system.rhs, u.function_space)
+    with u.edit() as draft:
+        report, values = _dispatch_algebraic_solve(
+            system.matrix, system.rhs, u.function_space.dof_handler._handle,
+            system.constraints, solver, solver_options, initial_guess, initial_field,
+        )
+        draft[:] = values
     return report
 
 

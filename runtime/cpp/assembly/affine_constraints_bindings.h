@@ -234,6 +234,14 @@ namespace py_dealii::assembly
           .attr("_distribute_function")(nb::cast(&state, nb::rv_policy::reference), values);
       }, "values"_a)
       .def("homogeneous", &State::homogeneous)
+      .def("_constrained_indices", [](const State &state) {
+        state.validate();
+        std::vector<dealii::types::global_dof_index> indices;
+        indices.reserve(state.constraints.n_constraints());
+        for (const auto &line : state.constraints.get_lines())
+          indices.push_back(line.index);
+        return indices;
+      })
       .def("_validate_for", &State::validate_for, "layout"_a)
       .def("_system_snapshot", [](const std::shared_ptr<State> &state) {
         return state->system_owned ? state : state->system_snapshot();
