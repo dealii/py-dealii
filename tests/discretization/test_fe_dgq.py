@@ -143,9 +143,8 @@ def test_invalid_degree(degree):
 def test_simplex_spaces_and_continuous_family_dispatch():
     tria = d.Triangulation()
     d.GridGenerator.subdivided_hyper_rectangle_with_simplices(tria, (1, 1), (0., 0.), (1., 1.))
-    for family in ("DG", "DGQ", "Discontinuous Lagrange"):
-        with pytest.raises(ValueError, match="tensor-product"):
-            d.FunctionSpace(tria, family, 1)
+    with pytest.raises(ValueError, match="tensor-product"):
+        d.FunctionSpace(tria, "DGQ", 1)
     with pytest.raises(ValueError, match="reference cell"):
         d.DoFHandler(tria).distribute_dofs(d.FE_DGQ(1))
 

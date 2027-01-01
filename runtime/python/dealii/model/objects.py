@@ -55,7 +55,7 @@ class _LagrangeElement(ufl.AbstractFiniteElement):
 
 @dataclass(frozen=True)
 class _DiscontinuousLagrangeElement(_LagrangeElement):
-    """Describe scalar discontinuous tensor-product Lagrange elements."""
+    """Describe scalar discontinuous Lagrange elements."""
 
     sobolev_space = ufl.L2
 
@@ -321,10 +321,12 @@ class DoFHandler:
 
 def _scalar_element(cell, family, degree):
     if family in _DG_FAMILIES:
-        if cell not in (ufl.interval, ufl.quadrilateral, ufl.hexahedron):
-            raise ValueError(f"{family} requires a tensor-product reference cell")
         if isinstance(degree, bool) or not isinstance(degree, Integral) or degree < 0:
             raise ValueError("Expected a nonnegative integer discontinuous Lagrange degree")
+        if cell == ufl.triangle and family != "DGQ":
+            return _native().FE_SimplexDGP(int(degree))
+        if cell not in (ufl.interval, ufl.quadrilateral, ufl.hexahedron):
+            raise ValueError(f"{family} requires a tensor-product reference cell")
         return _native().FE_DGQ(int(degree))
 
     expected = "P" if cell == ufl.triangle else "Q"
@@ -344,8 +346,9 @@ class FunctionSpace(ufl.FunctionSpace):
 
     Supply a family string and degree for convenience, or supply an existing
     element and a DoF handler already distributed with that element.
-    The scalar tensor-product discontinuous family accepts `"DG"`, `"DGQ"`
-    and `"Discontinuous Lagrange"`, including degree zero.
+    The scalar discontinuous family accepts `"DG"` and
+    `"Discontinuous Lagrange"` on tensor-product cells and triangles.
+    The explicit `"DGQ"` spelling selects tensor-product cells.
     """
 
     def __init__(self, triangulation, element, degree_or_handler):
@@ -374,13 +377,16 @@ class FunctionSpace(ufl.FunctionSpace):
             raise ValueError("The DoF handler belongs to a different triangulation")
         if handler.finite_element is not element:
             raise ValueError("The DoF handler was not distributed with the supplied finite element")
-        discontinuous = isinstance(element, getattr(native, "FE_DGQ", ()))
+        discontinuous = (
+            isinstance(element, native.FE_DGQ)
+            or isinstance(element, getattr(native, "FE_SimplexDGP", ()))
+        )
         if (element.degree < 1 and not discontinuous
                 or not 1 <= element.n_components <= triangulation.spacedim):
             raise ValueError(
                 f"Expected a positive degree element with up to {triangulation.spacedim} components"
             )
-        if cell == ufl.triangle and element.degree > 2:
+        if cell == ufl.triangle and not discontinuous and element.degree > 2:
             raise ValueError("Expected a Lagrange element of degree 1 or 2 on triangles")
         if cell == ufl.triangle and element.n_components != 1:
             raise NotImplementedError("Triangle spaces currently support scalar elements")

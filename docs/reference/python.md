@@ -116,6 +116,7 @@ d.MappingQCache.initialize(self, mapping, triangulation)
 d.MappingQ1()
 d.FE_Q(degree)
 d.FE_SimplexP(degree)
+d.FE_SimplexDGP(degree)
 d.FESystem(base_element, multiplicity)
 d.FE_Q(degree) ** multiplicity
 d.FESystem(base_element, multiplicity, other_element, other_multiplicity, ...)
@@ -135,6 +136,18 @@ or P2 triangle element handle. With the explicit space construction path, distri
 inspect the layout with `dh.n_dofs()`. The handler and space retain the same
 triangulation. The space checks the identity of the triangulation and the
 element the handler was distributed with.
+
+On planar triangles, `FunctionSpace(triangulation, "DG", degree)` and
+`"Discontinuous Lagrange"` select `FE_SimplexDGP` of degree 0 through 3.
+The explicit `"DGQ"` family selects tensor-product cells. You can also
+distribute `FE_SimplexDGP(degree)` explicitly and pass that element and handler
+to `FunctionSpace`. Triangle DG uses the default linear simplex mapping and
+keeps neighboring cell DoFs independent, including at coincident trace
+points. Its scalar UFL element uses L² with the identity pullback.
+Cell and exterior facet evaluators and assembly select quadrature for the
+reference cell or face. DataOut preserves separate triangle patches for degrees 0
+through 2. Cubic simplex VTU, adaptive triangular coarsening, and
+tensor-product operator kernels for these elements are unavailable.
 
 Power is equivalent to repeating a single FE_Q base with the two-argument
 `FESystem` constructor. For multiple FE_Q bases, supply consecutive pairs with

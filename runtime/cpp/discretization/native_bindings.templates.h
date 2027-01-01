@@ -177,6 +177,21 @@ namespace py_dealii
           return std::make_unique<dealii::FE_SimplexP<dim, spacedim>>(degree);
         }), nb::arg("degree"));
 
+    if constexpr (dim == 2 && spacedim == 2)
+      {
+        using SimplexDG = dealii::FE_SimplexDGP<dim, spacedim>;
+        nb::class_<SimplexDG, Element>(module, "FE_SimplexDGP",
+          "A scalar discontinuous Lagrange triangle element of degree zero through three.")
+          .def(nb::new_([](const nb::typed<nb::handle, nb::int_> degree) {
+            if (PyBool_Check(degree.ptr()) || !PyIndex_Check(degree.ptr()))
+              throw nb::type_error("FE_SimplexDGP degree must be an integer");
+            unsigned int value = 0;
+            if (!nb::try_cast(degree, value) || value > 3)
+              throw std::invalid_argument("FE_SimplexDGP supports degrees 0 through 3");
+            return std::make_unique<SimplexDG>(value);
+          }), nb::arg("degree"));
+      }
+
     const auto checked_base = [](const nb::handle base) -> const ScalarElement & {
       const ScalarElement *element = nullptr;
       if (nb::try_cast(base, element) && element)
