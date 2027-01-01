@@ -1,5 +1,6 @@
 #include "assembly/evaluation_error.h"
 #include "discretization/data_out.h"
+#include "discretization/fe_interpolation.h"
 #include "discretization/index_set.h"
 #include "discretization/point_values.h"
 #include "discretization/sparsity_patterns.h"
@@ -48,6 +49,7 @@ NB_MODULE(_native, module)
     py_dealii::register_pair_##dim##_##spacedim(backend); \
     py_dealii::register_data_out<dim, spacedim>(backend); \
     py_dealii::register_point_values<dim, spacedim>(backend); \
+    py_dealii::register_fe_interpolation<dim, spacedim>(backend); \
     py_dealii::register_boundary_dofs<dim, spacedim>(backend); \
   });
 #include "native_pairs.inc"

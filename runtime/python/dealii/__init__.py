@@ -10,6 +10,7 @@ from .derivative_approximation import DerivativeApproximation
 from .dimensions import Dimensions, _NATIVE_EXPORTS
 from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
+from .fe_tools import FETools, interpolate
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
 from .grid_out import GridOut
@@ -44,6 +45,7 @@ __all__ = [
     "DoFTools",
     "FEFaceValues",
     "FESubfaceValues",
+    "FETools",
     "FEValues",
     "Function",
     "FunctionSpace",
@@ -79,6 +81,7 @@ __all__ = [
     "assemble_system",
     "errornorm",
     "errornorms",
+    "interpolate",
     "solve",
     "SpatialFunction",
     "vectorized",

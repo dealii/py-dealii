@@ -78,6 +78,7 @@ _PLANNED_OPERATIONS = {
 }
 
 _NAMESPACES = {
+    "FETools": {"interpolate", "interpolation_difference"},
     "DoFRenumbering": {"Cuthill_McKee"},
     "DoFTools": {
         "extract_boundary_dofs",
@@ -190,6 +191,8 @@ def _lookup_operation(pair, name):
         return _in_dimensions(_python_operation(name), pair)
     if name in {"FEValues", "SystemAssembler"} and hasattr(_native_backend(pair), f"_{name}"):
         return _in_dimensions(_python_operation(name), pair)
+    if name == "interpolate" and hasattr(_native_backend(pair), "_interpolate_field"):
+        return _in_dimensions(_python_operation(name), pair)
     if name in {"DataOut", "write_vtu"} and hasattr(
         _native_backend(pair), "_build_data_out_patches"
     ):
@@ -214,6 +217,8 @@ def _lookup_namespace_member(pair, namespace_name, operation):
     elif namespace_name == "VectorTools" and operation == "interpolate_boundary_values":
         if hasattr(_native_backend(pair), "_interpolate_coordinate_boundary_values"):
             return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "FETools" and hasattr(_native_backend(pair), "_interpolate_field"):
+        return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "MatrixTools" and operation == "apply_boundary_values":
         if hasattr(_native_backend(pair), "_apply_boundary_values"):
             return _in_dimensions(getattr(namespace, operation), pair)

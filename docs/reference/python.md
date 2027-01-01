@@ -531,6 +531,32 @@ subface once and assigns half its integral to each adjoining active cell.
 With the runtime installed, run `python examples/flux_jump/flux_jump.py` from
 the repository root. The example uses explicit evaluator calls and NumPy.
 
+## Interpolation on the same mesh
+
+```python
+z_low = d.interpolate(z, V)
+z_back = d.interpolate(z_low, W)
+weight = d.FETools.interpolation_difference(z, V)
+u_high = d.FETools.interpolate(u, W)
+```
+
+Here `z` belongs to `W`, a scalar Q2 space, and `u` belongs to
+`V`, a scalar Q1 space on the same current triangulation.
+`d.interpolate` and `d.FETools.interpolate` return a new field on
+the target space. `interpolation_difference` returns the field
+represented by `z - z_back` on `W`, with its own coefficient storage.
+The expression `z - z_back` also remains usable directly as UFL.
+Both `u_high` and `weight` can be used as coefficients on the same
+higher-order layout.
+
+These operations use native deal.II interpolation and build the appropriate
+hanging-node constraints. They reconstruct a private copy of the input
+at hanging nodes and leave the caller's coefficients untouched.
+Only scalar continuous Q1 and Q2 spaces are supported. Both handlers must
+be distributed on the same mesh and have current DoF numbering.
+The operations are also available through `d.Dimensions`. Use
+[SolutionTransfer](#solution-transfer) when the mesh itself changes.
+
 ## Solution transfer
 
 ```text wrap
