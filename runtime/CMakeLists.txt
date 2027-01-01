@@ -62,6 +62,7 @@ target_sources(_native PRIVATE cpp/discretization/point_source.cc)
 target_sources(_native PRIVATE cpp/linear/block_ssor.cc)
 target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
 target_sources(_native PRIVATE cpp/discretization/multigrid_bindings.cc)
+target_sources(_native PRIVATE cpp/linear/serial_block.cc cpp/linear/serial_block_bindings.cc)
 target_sources(_native PRIVATE cpp/discretization/tagged_connectivity.cc
                                cpp/discretization/tagged_connectivity_bindings.cc)
 
@@ -69,6 +70,11 @@ target_sources(_native PRIVATE cpp/mpi/communicator.cc)
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_native_serial_block ../tests/linear/serial_block.cc cpp/linear/serial_block.cc)
+  target_include_directories(test_native_serial_block PRIVATE cpp)
+  target_link_libraries(test_native_serial_block PRIVATE dealii::dealii)
+  add_test(NAME native_serial_block COMMAND test_native_serial_block)
+
   add_executable(test_native_quadrature
     ../tests/discretization/native_quadrature.cc cpp/discretization/quadrature_rule.cc)
   target_include_directories(test_native_quadrature PRIVATE cpp)

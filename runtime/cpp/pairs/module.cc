@@ -1,4 +1,5 @@
 #include "assembly/evaluation_error.h"
+#include "linear/serial_block_bindings.h"
 #include "discretization/data_out.h"
 #include "discretization/fe_interpolation.h"
 #include "discretization/fe_point_evaluation.h"
@@ -80,4 +81,6 @@ NB_MODULE(_native, module)
       return nb::none();
     return nb::module_::import_(entry->second.c_str());
   }, nb::arg("dim"), nb::arg("spacedim"));
+
+  py_dealii::linear::register_serial_block_algebra(module);
 }

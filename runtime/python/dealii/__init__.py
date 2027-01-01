@@ -5,6 +5,7 @@ from importlib import import_module as _import_module
 from .assembly import AssembledSystem, DirichletBC, assemble, assemble_system
 from .action import apply
 from .binding.rebind import rebind
+from .block_algebra import BlockDynamicSparsityPattern, BlockSparsityPattern, BlockSparseMatrix, BlockVector
 from .block_function_space import BlockFunctionSpace
 from .cell_data import CellData, GridRefinement
 from .data_out import DataOut, write_vtu
@@ -49,7 +50,11 @@ from .linear import (
 __all__ = [
     "AlgebraicMatrix",
     "AssembledSystem",
+    "BlockDynamicSparsityPattern",
     "BlockFunctionSpace",
+    "BlockSparseMatrix",
+    "BlockSparsityPattern",
+    "BlockVector",
     "CellData",
     "Constant",
     "ConvergenceTable",

@@ -130,7 +130,8 @@ namespace py_dealii
         }
 
       std::size_t offset = 0;
-      for (Index row = 0; row < rows; ++row)
+      // Zero-width patterns can report rows without allocating a row-start array.
+      for (Index row = 0; nnz != 0 && row < rows; ++row)
         {
           const auto length = pattern.row_length(row);
           for (unsigned int entry = 0; entry < length; ++entry)

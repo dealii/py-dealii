@@ -2869,6 +2869,63 @@ the thread limit with `DEAL_II_NUM_THREADS` before starting Python. A failed
 assembly leaves the prepared constraints and earlier results available for
 reuse. Recreate the assembler and constraints after any layout change.
 
+## Serial block algebra
+
+```text wrap
+d.BlockDynamicSparsityPattern(row_sizes=(), column_sizes=None)
+d.BlockSparsityPattern(pattern=None)
+d.BlockSparseMatrix(pattern=None, *, backend="dealii")
+d.BlockVector(block_sizes=(), *, backend="dealii")
+```
+
+Sizes give the logical field order. An omitted `column_sizes` uses the row
+sizes. Supply unequal row and column sizes for a rectangular operator and
+use zero sizes for empty blocks. The matrix and its pattern expose
+`row_sizes`, `column_sizes`, their cumulative offsets including the final
+extent, and the total scalar `shape`. A vector exposes `block_sizes`,
+`block_offsets`, and the total scalar `size`.
+
+```python
+dsp = d.BlockDynamicSparsityPattern([3, 2])
+dsp[1, 0].add(0, 2)
+dsp[0, 1].add(2, 0)
+sp = d.BlockSparsityPattern(dsp)
+A = d.BlockSparseMatrix(sp)
+A.block(1, 0).set(0, 2, -2.0)
+A[0, 1].add(2, 0, -2.0)
+
+b = d.BlockVector([3, 2])
+F, G = b
+F.assign([0.0, 0.0, 1.0])
+G[0] = 4.0
+y = A @ b
+A.Tvmult(y, b)
+```
+
+`A[i, j]` aliases the same matrix block as `A.block(i, j)` and
+`b[i]` aliases `b.block(i)`. Matrix block methods use local scalar
+coordinates. The parent matrix's `el`, `set`, and `add` use global scalar
+coordinates. A block supports the same checked dense addition as a scalar
+matrix, with row and column index arrays and a dense array of contributions.
+Matrix and vector block views retain their parent. After parent
+`reinit`, access through a prior view raises `ValueError`. A matrix
+retains the compressed sparsity snapshot supplied at construction or
+`reinit`.
+
+The one-argument `A.vmult(b)` and `A.Tvmult(b)` allocate their result.
+The two-argument versions write into the destination's live native storage.
+The input and output layouts must match the corresponding matrix block
+sizes exactly. `BlockVector.to_numpy()` and each block's `to_numpy()`
+make independent numerical snapshots.
+
+`A.to_csr()` and `A[i, j].to_csr()` make independent SciPy CSR arrays.
+The matrix export applies global block offsets. Each export retains
+allocated structural entries, including entries whose coefficients are
+zero. Native compression can reserve square-block diagonals even when
+their values are zero. `sp.plot()` shows structure and block boundaries
+through the standard sparsity plot. Native multiplication and vector
+writes work without SciPy.
+
 ## Entrywise sparse matrix assembly
 
 ```text wrap
