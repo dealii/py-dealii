@@ -224,6 +224,8 @@ def _lookup_operation(pair, name):
         return _in_dimensions(_python_operation(name), pair)
     if name == "evaluate" and hasattr(_native_backend(pair), "_point_geometry_offsets"):
         return _in_dimensions(_python_operation(name), pair)
+    if name == "CellData" and hasattr(_native_backend(pair), "_CellData"):
+        return _in_dimensions(_python_operation(name), pair)
     if name == "interpolate" and hasattr(_native_backend(pair), "_interpolate_field"):
         return _in_dimensions(_python_operation(name), pair)
     if name in {"DataOut", "write_vtu"} and hasattr(

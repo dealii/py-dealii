@@ -258,6 +258,15 @@ The point function reads field samples, constants and requested coordinates. Ext
 
 ## 4. Numerical runtime
 
+### Quadrature history reductions
+
+Quadrature history averages preserve the component axes and the local active
+cell ordering. The arithmetic mean uses equal sample weights and divides by
+the sample count. The physical mean instead normalizes mapped JxW weights
+from the stored rule and current geometry. Export a stress diagnostic as the
+Frobenius norm taken after averaging the tensor components. Scalar CellData
+associates the result with a replicated mesh's complete active-cell ordering.
+
 ### Coefficient layouts on a common mesh
 
 Cell and exterior groups can read scalar Q and DGQ coefficients from

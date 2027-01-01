@@ -16,15 +16,19 @@ namespace py_dealii
     fixed_fraction
   };
 
-  class CellData
+  template <int dim>
+  class CellDataHandle
   {
   public:
-    explicit CellData(std::shared_ptr<Mesh> owner);
-    CellData(std::shared_ptr<Mesh> owner, dealii::Vector<double> values, std::size_t components = 1);
-    CellData(std::shared_ptr<Mesh> owner, dealii::Vector<float> values, std::size_t components = 1);
+    using Mesh = TriangulationHandle<dim, dim>;
+    using Cell = TriangulationCellHandle<dim>;
+
+    explicit CellDataHandle(std::shared_ptr<Mesh> owner);
+    CellDataHandle(std::shared_ptr<Mesh> owner, dealii::Vector<double> values, std::size_t components = 1);
+    CellDataHandle(std::shared_ptr<Mesh> owner, dealii::Vector<float> values, std::size_t components = 1);
 
     std::size_t size() const;
-    std::size_t index(const TriangulationCell &cell) const;
+    std::size_t index(const Cell &cell) const;
     double get(std::size_t index) const;
     void set(std::size_t index, double value);
     void copy_to(dealii::ArrayView<double> destination) const;
@@ -40,7 +44,7 @@ namespace py_dealii
 
   private:
     using Storage = std::variant<dealii::Vector<double>, dealii::Vector<float>>;
-    CellData(std::shared_ptr<Mesh> owner, Storage values, std::size_t components);
+    CellDataHandle(std::shared_ptr<Mesh> owner, Storage values, std::size_t components);
     void validate() const;
     void check_index(std::size_t index) const;
 
@@ -49,6 +53,14 @@ namespace py_dealii
     Storage values;
     std::size_t components;
   };
+
+  using CellData = CellDataHandle<2>;
+
+  template <>
+  void CellDataHandle<2>::mark(Mesh &mesh,
+                              MarkingStrategy strategy,
+                              double refine_fraction,
+                              double coarsen_fraction) const;
 } // namespace py_dealii
 
 #endif

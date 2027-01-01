@@ -14,8 +14,9 @@ namespace py_dealii
 {
   namespace
   {
-    const Mesh &
-    checked_owner(const std::shared_ptr<Mesh> &owner)
+    template <int dim>
+    const TriangulationHandle<dim, dim> &
+    checked_owner(const std::shared_ptr<TriangulationHandle<dim, dim>> &owner)
     {
       if (!owner)
         throw std::invalid_argument("CellData needs a triangulation");
@@ -140,21 +141,25 @@ namespace py_dealii
     }
   } // namespace
 
-  CellData::CellData(std::shared_ptr<Mesh> owner)
-    : CellData(owner, dealii::Vector<double>(checked_owner(owner).native().n_active_cells()))
+  template <int dim>
+  CellDataHandle<dim>::CellDataHandle(std::shared_ptr<Mesh> owner)
+    : CellDataHandle(owner, dealii::Vector<double>(checked_owner(owner).native().n_active_cells()))
   {}
 
-  CellData::CellData(std::shared_ptr<Mesh> owner, dealii::Vector<double> values,
+  template <int dim>
+  CellDataHandle<dim>::CellDataHandle(std::shared_ptr<Mesh> owner, dealii::Vector<double> values,
                      const std::size_t components)
-    : CellData(std::move(owner), Storage(std::move(values)), components)
+    : CellDataHandle(std::move(owner), Storage(std::move(values)), components)
   {}
 
-  CellData::CellData(std::shared_ptr<Mesh> owner, dealii::Vector<float> values,
+  template <int dim>
+  CellDataHandle<dim>::CellDataHandle(std::shared_ptr<Mesh> owner, dealii::Vector<float> values,
                      const std::size_t components)
-    : CellData(std::move(owner), Storage(std::move(values)), components)
+    : CellDataHandle(std::move(owner), Storage(std::move(values)), components)
   {}
 
-  CellData::CellData(std::shared_ptr<Mesh> owner, Storage values,
+  template <int dim>
+  CellDataHandle<dim>::CellDataHandle(std::shared_ptr<Mesh> owner, Storage values,
                      const std::size_t components)
     : owner(std::move(owner))
     , generation(checked_owner(this->owner).generation())
@@ -168,37 +173,42 @@ namespace py_dealii
       throw std::invalid_argument("CellData requires the declared components for every active cell");
   }
 
+  template <int dim>
   void
-  CellData::validate() const
+  CellDataHandle<dim>::validate() const
   {
     if (owner->generation() != generation)
       throw std::invalid_argument("stale CellData after a triangulation change");
   }
 
+  template <int dim>
   void
-  CellData::validate_for(const Mesh &mesh) const
+  CellDataHandle<dim>::validate_for(const Mesh &mesh) const
   {
     validate();
     if (owner.get() != &mesh)
       throw std::invalid_argument("CellData belongs to a different triangulation");
   }
 
+  template <int dim>
   std::size_t
-  CellData::size() const
+  CellDataHandle<dim>::size() const
   {
     validate();
     return std::visit([this](const auto &vector) { return vector.size() / components; }, values);
   }
 
+  template <int dim>
   std::size_t
-  CellData::n_components() const
+  CellDataHandle<dim>::n_components() const
   {
     validate();
     return components;
   }
 
+  template <int dim>
   std::size_t
-  CellData::index(const TriangulationCell &cell) const
+  CellDataHandle<dim>::index(const Cell &cell) const
   {
     validate();
     if (&cell.native()->get_triangulation() != &owner->native())
@@ -206,15 +216,17 @@ namespace py_dealii
     return cell.active_cell_index();
   }
 
+  template <int dim>
   void
-  CellData::check_index(const std::size_t index) const
+  CellDataHandle<dim>::check_index(const std::size_t index) const
   {
     if (index >= size())
       throw std::out_of_range("CellData index out of range");
   }
 
+  template <int dim>
   double
-  CellData::get(const std::size_t index) const
+  CellDataHandle<dim>::get(const std::size_t index) const
   {
     if (components != 1)
       throw std::invalid_argument("scalar access requires scalar CellData");
@@ -222,8 +234,9 @@ namespace py_dealii
     return std::visit([index](const auto &vector) -> double { return vector[index]; }, values);
   }
 
+  template <int dim>
   void
-  CellData::set(const std::size_t index, const double value)
+  CellDataHandle<dim>::set(const std::size_t index, const double value)
   {
     if (components != 1)
       throw std::invalid_argument("scalar access requires scalar CellData");
@@ -231,8 +244,9 @@ namespace py_dealii
     std::visit([index, value](auto &vector) { vector[index] = value; }, values);
   }
 
+  template <int dim>
   void
-  CellData::copy_to(const dealii::ArrayView<double> destination) const
+  CellDataHandle<dim>::copy_to(const dealii::ArrayView<double> destination) const
   {
     if (destination.size() != size() * components)
       throw std::invalid_argument("CellData snapshot has the wrong size");
@@ -242,8 +256,9 @@ namespace py_dealii
       }, values);
   }
 
+  template <int dim>
   void
-  CellData::copy_cell_to(const std::size_t index, const dealii::ArrayView<double> destination) const
+  CellDataHandle<dim>::copy_cell_to(const std::size_t index, const dealii::ArrayView<double> destination) const
   {
     check_index(index);
     if (destination.size() != components)
@@ -254,8 +269,9 @@ namespace py_dealii
     }, values);
   }
 
+  template <int dim>
   void
-  CellData::set_cell(const std::size_t index, const dealii::ArrayView<const double> source)
+  CellDataHandle<dim>::set_cell(const std::size_t index, const dealii::ArrayView<const double> source)
   {
     check_index(index);
     if (source.size() != components)
@@ -266,8 +282,9 @@ namespace py_dealii
     }, values);
   }
 
+  template <>
   void
-  CellData::mark(Mesh &mesh,
+  CellDataHandle<2>::mark(Mesh &mesh,
                  const MarkingStrategy strategy,
                  const double refine_fraction,
                  const double coarsen_fraction) const
@@ -290,4 +307,6 @@ namespace py_dealii
       mark_cells(mesh, mesh.triangulation, vector, strategy, refine_fraction, coarsen_fraction);
     }, values);
   }
+  template class CellDataHandle<2>;
+  template class CellDataHandle<3>;
 } // namespace py_dealii

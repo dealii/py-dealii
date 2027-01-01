@@ -19,6 +19,9 @@ namespace py_dealii
 {
   struct TaggedConnectivity;
 
+  template <int dim>
+  class CellDataHandle;
+
   template <int dim, int spacedim>
   class TriangulationHandle
   {
@@ -165,7 +168,7 @@ namespace py_dealii
     set_all_manifold_ids_on_boundary(dealii::types::manifold_id id);
 
   private:
-    friend class CellData;
+    friend class CellDataHandle<2>;
     friend class TriangulationFace;
 
     void

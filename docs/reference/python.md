@@ -2439,6 +2439,40 @@ raise `ValueError` on evaluation by default. Use
 An interface point samples the same default cell as `p.at(points)`
 for a continuous field.
 
+## Quadrature history cell averages
+
+`history.cell_average()` returns a read-only NumPy snapshot with shape
+`(len(history.cells), *shape)`. Each row follows `history.cells`, in ascending
+active-cell index. The default `method="arithmetic"` divides the componentwise
+sum by the number of quadrature samples. Step-18 uses this definition for the
+stored stress tensor. It gives each sample equal weight, even for quadrature
+rules with unequal weights.
+
+Use `history.cell_average(method="physical", mapping=mapping)` to divide the
+sum of each sample times its mapped `JxW` by the sum of `JxW`. This uses the
+history's original quadrature rule and the current cell geometry. Omitting
+`mapping` uses the triangulation's default. The two definitions can give
+different results on a deformed cell.
+
+For a scalar cell diagnostic, `history.cell_average_norm()` produces
+`CellData` using the Euclidean vector or Frobenius tensor norm of the mean.
+Opposite stress samples cancel before the norm is computed. The example uses
+`stress` for the tensor history and `displacement` for a function on the same mesh.
+
+```python
+stress_norm = stress.cell_average_norm(method="arithmetic")
+out = d.DataOut(displacement=displacement, stress_norm=stress_norm)
+out.write_vtu("stress.vtu")
+```
+
+PyVista exposes the same field as `out.to_pyvista().cell_data["stress_norm"]`.
+On a replicated mesh, other scalar reductions can be wrapped in
+`d.CellData(stress.triangulation, values)` using the returned active-cell order.
+For a non-default dimension, use the same `Dimensions` context as the mesh.
+Later sample edits leave existing results unchanged. Topology or ownership
+changes invalidate the history and its mesh-bound `CellData` follows the
+ordinary `CellData` topology checks.
+
 ## Quadrature extrema
 
 ```text wrap

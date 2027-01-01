@@ -44,7 +44,7 @@ namespace py_dealii
     register_triangulation_cells(module, triangulation);
     register_triangulation_manifolds(module, triangulation);
     register_dof_cells(module, handler);
-    register_cell_data(module);
+    register_cell_data<2>(module);
     register_face_data(module);
     register_derivative_approximation(module);
     register_kelly_estimator(module);

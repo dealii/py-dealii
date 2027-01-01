@@ -7,7 +7,7 @@ from threading import Lock
 
 import numpy as np
 
-from .dimensions import Dimensions, _check_dimensions, _native_backend
+from .dimensions import Dimensions, _check_dimensions, _in_dimensions, _native_backend
 from .model.objects import Triangulation, _real_array
 from .quadrature import _native_quadrature
 
@@ -241,3 +241,62 @@ class QuadratureData:
             result._lock = Lock()
             result._editing = False
             return result
+
+    def cell_average(self, *, method="arithmetic", mapping=None):
+        """Return a snapshot shaped as (local cells, *shape) in cells order.
+
+        The arithmetic mean gives every sample weight 1 / n_samples, as in
+        step-18. The physical mean uses the current geometry and the stored
+        quadrature rule, dividing the JxW-weighted sum by the sum of JxW.
+        Only the physical method accepts a mapping override.
+        """
+        if not isinstance(method, str) or method not in ("arithmetic", "physical"):
+            raise ValueError("cell average method must be 'arithmetic' or 'physical'")
+        if method == "arithmetic" and mapping is not None:
+            raise ValueError("mapping is only used for a physical cell average")
+        with self._lock:
+            self._validate()
+            if method == "arithmetic":
+                result = self._values.mean(axis=1)
+                self._validate()
+                return _readonly(result)
+
+            tria = self._tria
+            pair = tria.dim, tria.spacedim
+            result = np.empty((len(self._cells), *self._values.shape[2:]), dtype=np.float64)
+            if not self._cells:
+                return _readonly(result)
+
+            from .assembly import _resolve_mapping
+
+            mapping = _in_dimensions(_resolve_mapping, pair)(tria, mapping, allow_curved=True)
+            api = Dimensions(*pair)
+            element = api.FE_SimplexP(1) if tria._handle.reference_cell() == "triangle" else None
+            evaluator = api.FEValues(mapping, element, self._quadrature, flags=api.update_JxW_values)
+            geometry = tria.geometry_generation
+            for row, cell in enumerate(self._cells):
+                evaluator.reinit(cell)
+                weights = evaluator.JxW
+                total = weights.sum()
+                if not np.isfinite(total) or total <= 0.0:
+                    raise ValueError("physical cell average requires a finite positive sum of JxW")
+                result[row] = np.tensordot(weights / total, self._values[row], axes=1)
+            self._validate()
+            if tria.geometry_generation != geometry:
+                raise ValueError("mesh geometry changed during cell averaging")
+            return _readonly(result)
+
+    def cell_average_norm(self, *, method="arithmetic", mapping=None):
+        """Return scalar CellData with the norm of each componentwise average.
+
+        Vectors use the Euclidean norm and tensors the Frobenius norm. The
+        locally owned rows must cover the whole mesh for scalar CellData.
+        """
+        averages = self.cell_average(method=method, mapping=mapping)
+        self._validate()
+        tria = self._tria
+        if len(averages) != tria.n_active_cells():
+            raise ValueError("CellData export requires locally owned values for every active cell")
+        components = averages.reshape((len(averages), prod(averages.shape[1:])))
+        norms = np.linalg.norm(components, axis=1)
+        return Dimensions(tria.dim, tria.spacedim).CellData(tria, norms)
