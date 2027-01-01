@@ -96,11 +96,14 @@ namespace py_dealii::assembly
     validate_merged_weights(rows);
     validate_merged_cycles(rows);
 
+    auto pending = receiver.pending_equations;
+    pending.insert(pending.end(), source.pending_equations.begin(), source.pending_equations.end());
     CustomConstraintRows open_rows;
     if (receiver.closed)
       {
-        rows.close();
+        close_with_linear_equations(rows, pending);
         validate_merged_weights(rows);
+        pending.clear();
       }
     else
       {
@@ -114,6 +117,7 @@ namespace py_dealii::assembly
     receiver.constraints = std::move(rows);
     receiver.prescribed.clear();
     receiver.custom_rows.swap(open_rows);
+    receiver.pending_equations.swap(pending);
     if (!receiver.mapping)
       receiver.mapping = source.mapping;
     receiver.geometry_mapping = geometry;

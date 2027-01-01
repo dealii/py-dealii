@@ -4,6 +4,7 @@
 #include "assembly/boundary_constraints.h"
 #include "assembly/constrained_scatter.h"
 #include "assembly/field_mapping.h"
+#include "assembly/linear_constraint_equations.h"
 
 #include <cstdint>
 #include <memory>
@@ -14,9 +15,6 @@
 
 namespace py_dealii::assembly
 {
-  using ConstraintIndex = dealii::types::global_dof_index;
-  using ConstraintEntries = std::vector<std::pair<ConstraintIndex, double>>;
-
   struct CustomConstraintRow
   {
     ConstraintEntries entries;
@@ -38,6 +36,7 @@ namespace py_dealii::assembly
     std::uint64_t generation = 0;
     BoundaryValueMap prescribed;
     CustomConstraintRows custom_rows;
+    std::vector<PendingLinearEquation> pending_equations;
     // deal.II considers an empty row set closed even before close() is called.
     bool closed = false;
     bool system_owned = false;

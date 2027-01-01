@@ -144,8 +144,8 @@ namespace py_dealii::assembly
     add_prescribed_boundary_values(closed, state.prescribed);
     for (const auto &[index, row] : state.custom_rows)
       closed.add_constraint(index, dealii::make_array_view(row.entries), row.inhomogeneity);
-    closed.close();
-    if (!state.custom_rows.empty())
+    close_with_linear_equations(closed, state.pending_equations);
+    if (!state.custom_rows.empty() || !state.pending_equations.empty())
       for (const auto &row : closed.get_lines())
         {
           if (!std::isfinite(row.inhomogeneity))
@@ -157,6 +157,7 @@ namespace py_dealii::assembly
     state.constraints = std::move(closed);
     state.prescribed.clear();
     state.custom_rows.clear();
+    state.pending_equations.clear();
     state.closed = true;
   }
 } // namespace py_dealii::assembly
