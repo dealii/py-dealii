@@ -15,7 +15,7 @@ from ufl.equation import Equation
 _DEFAULT_PAIR = (2, 2)
 _ACTIVE_PAIR = ContextVar("dealii_dimensions", default=_DEFAULT_PAIR)
 _NATIVE_EXPORTS = {
-    "AffineConstraints", "MergeConflictBehavior",
+    "AffineConstraints", "MergeConflictBehavior", "DiscreteTime",
     "SphericalManifold",
     "Mapping", "MappingQ", "MappingQCache", "MappingQ1", "FE_Q", "FE_SimplexP", "FESystem",
     "TriangulationCell", "TriangulationFace", "DoFCell", "DoFLevelCell", "InteriorFace",
@@ -26,6 +26,7 @@ _NATIVE_EXPORTS = {
 
 _SHARED_EXPORTS = {
     "ComponentMask": "kelly_estimator",
+    "DiscreteTime": "_native",
     "IndexSet": "index_set",
     "MergeConflictBehavior": "_native",
     "ConvergenceTable": "convergence_table",

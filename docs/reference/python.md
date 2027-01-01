@@ -2538,6 +2538,39 @@ condensation or constrained assembly. After a staged solve, reconstruct
 the hanging values with `constraints.distribute(solution)`.
 Start from the original matrix and RHS to apply different boundary data.
 
+## Time stepping
+
+`d.DiscreteTime(start_time, end_time, desired_start_step_size=0.0)` wraps
+the native clock. It is also available on every `Dimensions` context. Omit
+or set the initial step to zero when the first request will be computed
+later. The clock then needs a positive step request before advancing.
+
+```python
+clock = d.DiscreteTime(0.0, 1.0)
+position = 0.0
+speed = 2.0
+while not clock.at_end:
+    clock.dt = 0.3
+    position += speed * clock.dt
+    clock.advance_time()
+```
+
+Writing `dt` requests a desired step. Reading it gives the actual step
+selected by deal.II. The actual step can be shortened or extended to
+reach the final time exactly. Use the actual value both for the numerical
+update and for the corresponding advance. The strict `set_next_step_size`
+method requires the supplied step to fit within the remaining interval.
+Invalid requests raise an exception and leave the clock unchanged.
+
+Read `start`, `end`, `previous`, `current`, `next`, `previous_dt`, `step`,
+`at_start` and `at_end` as properties. The native methods also remain available. These include
+`get_start_time`, `get_end_time`, `get_previous_time`, `get_current_time`,
+`get_next_time`, `get_previous_step_size`, `get_next_step_size`,
+`get_step_number`, `is_at_start`, `is_at_end` and
+`set_desired_next_step_size`. At the end, `next` equals `end`, `dt` is
+zero and advancing raises an error. `restart()` restores the initial step
+and resets the current and previous times and the step count.
+
 ## Solves and reports
 
 ```text wrap

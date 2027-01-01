@@ -23,6 +23,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native_pairs.inc" CONTENT "${p
 
 nanobind_add_module(_native
   cpp/assembly/error_norms.cc
+  cpp/discrete_time.cc
   cpp/discretization/data_out.cc
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
@@ -69,6 +70,16 @@ if(BUILD_TESTING)
   target_include_directories(test_native_quadrature PRIVATE cpp)
   target_link_libraries(test_native_quadrature PRIVATE dealii::dealii)
   add_test(NAME native_quadrature COMMAND test_native_quadrature)
+
+  add_executable(test_reference_discrete_time ../tests/discretization/reference_discrete_time.cc)
+  target_link_libraries(test_reference_discrete_time PRIVATE dealii::dealii)
+  add_test(
+    NAME native_discrete_time
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_discrete_time_check.py"
+            "$<TARGET_FILE:test_reference_discrete_time>"
+  )
 
   add_executable(test_reference_manifold ../tests/discretization/reference_manifold.cc)
   target_link_libraries(test_reference_manifold PRIVATE dealii::dealii)
