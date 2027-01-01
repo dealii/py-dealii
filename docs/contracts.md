@@ -40,6 +40,19 @@ a snapshot after redistribution, renumbering, refinement or owner deletion.
 A consumer that uses a set with a DoF handler should call
 `indices.validate_for(dh)` first to check layout provenance whenever available.
 
+### Sample a discrete solution at physical points
+
+Use `u.at((x, y))` or `VectorTools.point_value(u, (x, y))` to sample a
+committed continuous scalar or vector finite element solution. An array with
+shape `(n, spacedim)` evaluates the whole batch against one field snapshot.
+Results keep the input order and repeats. The mesh's default mapping applies
+unless an explicit mapping is supplied. Numerical point location uses a
+reference-cell tolerance of `1e-10` and also checks the physical mapping
+residual. A point outside the mapped mesh raises an error with its input index.
+
+`Function.at` is separate from analytic `SpatialFunction` evaluation and
+from `FEValues` sampling on a cell's quadrature points.
+
 ## 2. UFL to a pointwise representation
 
 1. Read the actual UFL domain, arguments, coefficients, constants and integral metadata. Check rank 0, 1 or 2, test argument 0 and trial argument 1 where present. Reject unsupported integrals, mixed domains, complex data and unsupported elements with a diagnostic identifying the offending form or terminal.

@@ -95,6 +95,7 @@ CASES = {
         "native_mapping_q_cache": ("test_native_mapping_q_cache",),
         "native_affine_constraints": ("_native", "test_reference_cells"),
         "native_fesystem": ("_native", "test_reference_cells"),
+        "native_point_values": ("_native", "test_reference_point_values"),
         "native_boundary_values": ("_native", "test_reference_boundary_values"),
         "native_solution_transfer": ("_native", "test_reference_solution_transfer"),
         "native_dof_support_points": ("_native", "test_reference_support_points"),

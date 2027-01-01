@@ -14,7 +14,7 @@ from .affine_constraints import _add_boundary_values, _check_boundary_population
 from .assembly import _check_curved_field_space, _curved_mapping_degree, _resolve_mapping
 from .cell_data import CellData
 from .dimensions import _check_dimensions
-from .model.objects import DoFHandler, Function, Triangulation, _native, _real_scalar
+from .model.objects import DoFHandler, Function, Triangulation, _native, _real_array, _real_scalar
 from .quadrature import _native_quadrature
 from .spatial_function import _evaluate_scalar_callback, _is_spatial_callback
 
@@ -126,12 +126,56 @@ class _BoundaryValues(Mapping):
 
 
 class VectorTools:
-    """Interpolate prescribed values and measure discrete field errors."""
+    """Sample discrete fields, interpolate prescribed values and measure errors."""
 
     L2_norm = _ErrorNorm.L2_norm
     H1_norm = _ErrorNorm.H1_norm
     H1_seminorm = _ErrorNorm.H1_seminorm
     Linfty_norm = _ErrorNorm.Linfty_norm
+
+    @staticmethod
+    def point_value(u, point, *, mapping=None):
+        """Sample one committed continuous Function at physical points.
+
+        A point has shape `(spacedim,)` and returns a float or an independent
+        array with the field value shape. A batch has shape `(n, spacedim)`
+        and adds a leading axis of length `n`, preserving input order and
+        repeats. Outside points raise ValueError with their zero-based index
+        in the batch. The mesh's default mapping applies unless specified.
+        """
+        if not isinstance(u, Function):
+            raise TypeError("Expected a dealii Function")
+        _check_dimensions("VectorTools.point_value", u, mapping)
+        space = u.function_space
+        space.validate_layout()
+        tria = space.triangulation
+        handler = space.dof_handler
+        mesh_generation = tria.generation
+        layout_generation = handler.layout_generation
+
+        points = _real_array(point)
+        single = points.ndim == 1
+        if single:
+            points = points[None, :]
+        if points.ndim != 2 or points.shape[1] != tria.spacedim:
+            raise ValueError(
+                f"Expected point coordinates of shape ({tria.spacedim},) or (n, {tria.spacedim})"
+            )
+
+        native = _native()
+        if mapping is None:
+            mapping = tria.get_default_mapping()
+        if not isinstance(mapping, native.Mapping):
+            raise TypeError("Expected a dealii Mapping")
+        _, coefficients = u.snapshot()
+        values = native._point_values(
+            handler._handle, mapping, points, coefficients, mesh_generation, layout_generation,
+        )
+        value_shape = space.ufl_element().reference_value_shape
+        values = values.reshape((len(points), *value_shape))
+        if not single:
+            return values
+        return values[0] if value_shape else float(values[0])
 
     @staticmethod
     def integrate_difference(u, exact, *, quadrature, norm, mapping=None):
