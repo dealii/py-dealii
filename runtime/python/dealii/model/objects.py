@@ -487,13 +487,16 @@ class Function(ufl.Coefficient):
                              title=title, window_size=window_size,
                              component=component, mode=mode, scale=scale, mapping=mapping)
 
-    def at(self, point, *, mapping=None):
-        """Sample this discrete field at a physical point or a batch of points."""
+    def at(self, point, *, mapping=None, cell=None, traces=None):
+        """Sample this field at physical points, optionally selecting interface traces.
+
+        See VectorTools.point_value for trace ordering and batch shapes.
+        """
         from ..dimensions import Dimensions
 
         tria = self.function_space.triangulation
         return Dimensions(tria.dim, tria.spacedim).VectorTools.point_value(
-            self, point, mapping=mapping,
+            self, point, mapping=mapping, cell=cell, traces=traces,
         )
 
     def snapshot(self):

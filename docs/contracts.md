@@ -52,12 +52,23 @@ A consumer that uses a set with a DoF handler should call
 ### Sample a discrete solution at physical points
 
 Use `u.at((x, y))` or `VectorTools.point_value(u, (x, y))` to sample a
-committed continuous scalar or vector finite element solution. An array with
-shape `(n, spacedim)` evaluates the whole batch against one field snapshot.
+committed scalar or vector finite element solution. An array with shape
+`(n, spacedim)` evaluates the whole batch against one field snapshot.
 Results keep the input order and repeats. The mesh's default mapping applies
 unless an explicit mapping is supplied. Numerical point location uses a
 reference-cell tolerance of `1e-10` and also checks the physical mapping
 residual. A point outside the mapped mesh raises an error with its input index.
+
+For a discontinuous field, a point on more than one active cell requires a
+trace selection. Pass an active triangulation or DoF cell with `cell=` to
+choose a side where those cell handles are available. The point must lie in
+that mapped cell, and a DoF cell must come from the field's layout.
+`traces="all"` returns an array with one row per incident active cell in
+ascending `active_cell_index` order, with one array per point for a batch.
+To identify a particular row, check the candidate cells in that order using
+`cell=` and retain the ones that contain the point. `traces="average"`
+returns the componentwise arithmetic mean with the ordinary value shape.
+Shared points on continuous fields still return a single value by default.
 
 `Function.at` is separate from analytic `SpatialFunction` evaluation and
 from `FEValues` sampling on a cell's quadrature points.

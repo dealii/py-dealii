@@ -134,17 +134,28 @@ class VectorTools:
     Linfty_norm = _ErrorNorm.Linfty_norm
 
     @staticmethod
-    def point_value(u, point, *, mapping=None):
-        """Sample one committed continuous Function at physical points.
+    def point_value(u, point, *, mapping=None, cell=None, traces=None):
+        """Sample one committed Function at physical points.
 
         A point has shape `(spacedim,)` and returns a float or an independent
         array with the field value shape. A batch has shape `(n, spacedim)`
         and adds a leading axis of length `n`, preserving input order and
         repeats. Outside points raise ValueError with their zero-based index
         in the batch. The mesh's default mapping applies unless specified.
+
+        A discontinuous field at an interface requires an explicit trace.
+        Use `cell=` to sample an active cell, or `traces="average"` for
+        the componentwise arithmetic mean. With `traces="all"`, each point
+        returns an array with one row per incident active cell, ordered by
+        active cell index. A batch returns a list of these arrays. Use
+        `cell=` to query a particular cell from the mesh or DoF layout.
         """
         if not isinstance(u, Function):
             raise TypeError("Expected a dealii Function")
+        if traces is not None and (not isinstance(traces, str) or traces not in ("all", "average")):
+            raise ValueError('traces must be "all" or "average"')
+        if cell is not None and traces is not None:
+            raise ValueError("cell and traces are mutually exclusive")
         _check_dimensions("VectorTools.point_value", u, mapping)
         space = u.function_space
         space.validate_layout()
@@ -168,11 +179,16 @@ class VectorTools:
         if not isinstance(mapping, native.Mapping):
             raise TypeError("Expected a dealii Mapping")
         _, coefficients = u.snapshot()
-        values = native._point_values(
+        values, offsets = native._point_values(
             handler._handle, mapping, points, coefficients, mesh_generation, layout_generation,
+            cell, traces if traces is not None else "",
         )
         value_shape = space.ufl_element().reference_value_shape
-        values = values.reshape((len(points), *value_shape))
+        values = values.reshape((len(values), *value_shape))
+        if traces == "all":
+            if single:
+                return values
+            return [values[begin:end] for begin, end in zip(offsets, offsets[1:])]
         if not single:
             return values
         return values[0] if value_shape else float(values[0])
