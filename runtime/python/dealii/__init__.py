@@ -25,6 +25,7 @@ from .linear import LinearSolveError, solve
 from .linear_protocol import AlgebraicMatrix, LinearPreconditioner, LinearSolver, LinearSolverResult
 from .local_assembly import LocalAssembler
 from .matrix_tools import MatrixTools
+from .material_coefficient import MaterialCoefficient
 from .multigrid import MGConstrainedDoFs, MGTools
 from .nonlinear import SolveReport
 from .system_assembler import SystemAssembler
@@ -80,6 +81,7 @@ __all__ = [
     "LinearSolver",
     "LinearSolverResult",
     "LocalAssembler",
+    "MaterialCoefficient",
     "MatrixTools",
     "MGConstrainedDoFs",
     "MGTools",

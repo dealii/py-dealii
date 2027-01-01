@@ -77,6 +77,7 @@ namespace py_dealii
     double diameter() const;
     double measure() const;
     dealii::types::material_id material_id() const;
+    void set_material_id(std::uint64_t id) const;
     bool has_children() const;
     std::vector<TriangulationCellHandle> children() const;
 

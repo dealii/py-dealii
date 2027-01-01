@@ -222,8 +222,21 @@ namespace py_dealii::assembly
     prepare(const Values &values, const std::optional<unsigned int> face)
     {
       for (std::size_t i = 0; i < form.inputs.size(); ++i)
-        if (form.inputs[i].source == Source::cell_diameter)
-          input[i] = values.get_cell()->diameter();
+        {
+          const auto &slot = form.inputs[i];
+          if (slot.source == Source::cell_diameter)
+            input[i] = values.get_cell()->diameter();
+          else if (slot.source == Source::material)
+            {
+              const auto id = values.get_cell()->material_id();
+              const auto &table = form.material_tables.at(slot.index);
+              const auto entry = table.find(id);
+              if (entry == table.end())
+                throw std::invalid_argument("No material coefficient value for material_id " +
+                                            std::to_string(id));
+              input[i] = entry->second;
+            }
+        }
 
       for (auto &field : fields)
         {
@@ -281,6 +294,7 @@ namespace py_dealii::assembly
                 break;
               case Source::constant:
               case Source::cell_diameter:
+              case Source::material:
                 break;
             }
         }

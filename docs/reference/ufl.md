@@ -146,6 +146,31 @@ The generated manifest records structural property descriptors. Numerical
 values, point coordinates, particle counts, IDs and source identities are
 supplied or bound by the caller independently of the compiled artifact.
 
+### Material coefficients
+
+`d.MaterialCoefficient(tria, {0: 1.0, 7: 2.5, 42: 10.0})` creates a scalar
+UFL operand on `tria`. Each active cell reads its current `cell.material_id`
+when the form is integrated. The native integration loop looks up the
+label once per cell for each material input. Labels can be sparse, and an
+unmapped label raises an error. `assign(table)` replaces the table for
+future calls while already prepared assemblies retain their snapshot.
+Changing values or cell labels reuses the compiled pointwise kernel.
+An active cell's material label is independent of its boundary IDs, active
+FE index and MPI subdomain ID. Refinement inherits the parent's label.
+
+For manual integration, fetch the value with `table[cell.material_id]`
+once before the cell's quadrature loop. For an equivalent finite-element
+field, create a scalar `d.FunctionSpace(tria, "DGQ", 0)`. For each cell
+of that space, put the table value at `cell.dof_indices` in the coefficient
+vector, then assign that vector to a `d.Function` on the DGQ space. Keep the
+field synchronized explicitly after changing labels.
+
+In the lowered form, a `material` input indexes the operand in
+`LoweredForm.constants`. To consume the kernel with a separate integration
+adapter, resolve that operand's owning domain and use the label of the
+cell on that domain. Pass the selected scalar in the corresponding input
+slot at each point. The kernel applies no quadrature weights.
+
 ### Exterior facet dispatch
 
 Scalar H¹ and L² identity-pullback linear and bilinear forms can use `ds` and `ds(id)`, alone or
