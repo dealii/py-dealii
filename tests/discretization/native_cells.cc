@@ -178,6 +178,14 @@ namespace
             break;
           }
 
+    for (const auto &cell : source.native().active_cell_iterators())
+      if (removed.find(cell) == removed.end())
+        {
+          cell->set_material_id(7);
+          cell->set_manifold_id(42);
+          break;
+        }
+
     Mesh destination;
     destination.create_triangulation_with_removed_cells(source, removed);
     dealii::Triangulation<2> reference;
@@ -188,10 +196,14 @@ namespace
     auto expected = reference.begin_active();
     double area = 0.;
     double perimeter = 0.;
+    bool retained_material = false;
     for (const auto &cell : actual.active_cell_iterators())
       {
         check(expected != reference.end(), "subtractive mesh contains extra cells");
         check(cell->material_id() == expected->material_id(), "subtractive material ID differs");
+        retained_material |= cell->material_id() == 7;
+        check(cell->manifold_id() == dealii::numbers::flat_manifold_id,
+              "subtractive mesh should start with flat geometry");
         for (const auto v : cell->vertex_indices())
           check(cell->vertex(v) == expected->vertex(v), "subtractive connectivity differs");
         area += cell->measure();
@@ -205,6 +217,7 @@ namespace
             }
         ++expected;
       }
+    check(retained_material, "subtractive mesh lost a retained material ID");
     check(expected == reference.end(), "subtractive mesh omitted cells");
     check(std::abs(area - 3.) < 1e-14 && std::abs(perimeter - 12.) < 1e-14,
           "incorrect subtractive area or boundary length");
