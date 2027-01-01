@@ -487,6 +487,15 @@ class Function(ufl.Coefficient):
                              title=title, window_size=window_size,
                              component=component, mode=mode, scale=scale, mapping=mapping)
 
+    def at(self, point, *, mapping=None):
+        """Sample this discrete field at a physical point or a batch of points."""
+        from ..dimensions import Dimensions
+
+        tria = self.function_space.triangulation
+        return Dimensions(tria.dim, tria.spacedim).VectorTools.point_value(
+            self, point, mapping=mapping,
+        )
+
     def snapshot(self):
         """Return the revision and an independent copy of the current values."""
         with self._lock:

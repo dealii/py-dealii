@@ -1,0 +1,77 @@
+#ifndef PY_DEALII_POINT_EVALUATION_H
+#define PY_DEALII_POINT_EVALUATION_H
+
+#include <deal.II/dofs/dof_handler.h>
+#include <deal.II/fe/fe_values.h>
+#include <deal.II/grid/grid_tools.h>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
+#include <vector>
+
+namespace py_dealii::point_evaluation
+{
+  inline constexpr double location_tolerance = 1e-10;
+
+  template <int dim, int spacedim>
+  bool
+  contains_mapped_point(const dealii::Mapping<dim, spacedim> &mapping,
+                        const typename dealii::Triangulation<dim, spacedim>::cell_iterator &cell,
+                        const dealii::Point<dim> &reference_point,
+                        const dealii::Point<spacedim> &physical_point)
+  {
+    // In codimension, an inverse mapping may project onto the cell. Check the
+    // physical residual too, at the same cell-relative tolerance plus roundoff.
+    const auto mapped = mapping.transform_unit_to_real_cell(cell, reference_point);
+    const auto diameter = cell->diameter();
+    double scale = diameter;
+    for (unsigned int axis = 0; axis < spacedim; ++axis)
+      scale = std::max(scale, std::abs(mapped[axis]));
+    const double tolerance = location_tolerance * diameter +
+                             16. * std::numeric_limits<double>::epsilon() * scale;
+    return mapped.distance(physical_point) <= tolerance;
+  }
+
+  template <int dim, int spacedim>
+  auto
+  locate(const dealii::Mapping<dim, spacedim> &mapping,
+         const dealii::DoFHandler<dim, spacedim> &dofs,
+         const dealii::Point<spacedim> &physical_point)
+  {
+    auto [cell, reference_point] = dealii::GridTools::find_active_cell_around_point(
+      mapping, dofs, physical_point, {}, location_tolerance);
+    if (cell.state() == dealii::IteratorState::valid && cell->is_locally_owned())
+      {
+        reference_point = cell->reference_cell().closest_point(reference_point);
+        if (!contains_mapped_point(mapping, cell, reference_point, physical_point))
+          cell = dofs.end();
+      }
+    return std::pair{cell, reference_point};
+  }
+
+  template <int dim, int spacedim>
+  void
+  evaluate(const dealii::Mapping<dim, spacedim> &mapping,
+           const typename dealii::DoFHandler<dim, spacedim>::active_cell_iterator &cell,
+           const dealii::Point<dim> &reference_point,
+           const double *coefficients,
+           double *result,
+           std::vector<dealii::types::global_dof_index> &local_indices)
+  {
+    const auto &element = cell->get_fe();
+    const auto n_components = element.n_components();
+    const dealii::Quadrature<dim> rule(reference_point);
+    dealii::FEValues<dim, spacedim> values(mapping, element, rule, dealii::update_values);
+    values.reinit(cell);
+    cell->get_dof_indices(local_indices);
+    std::fill_n(result, n_components, 0.);
+    for (const auto i : values.dof_indices())
+      for (unsigned int component = 0; component < n_components; ++component)
+        result[component] += coefficients[local_indices[i]] *
+                             values.shape_value_component(i, 0, component);
+  }
+} // namespace py_dealii::point_evaluation
+
+#endif

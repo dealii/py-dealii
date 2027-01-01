@@ -24,7 +24,7 @@
     "FE_SimplexP": {"n_dofs_per_cell": null},
     "FESystem": {"n_dofs_per_cell": null},
     "FunctionSpace": {"active_cells": "DoFCell", "dof_handler": null, "triangulation": null, "ufl_domain": null},
-    "Function": {"assign": null, "edit": null, "snapshot": null, "plot": "DataOut"},
+    "Function": {"assign": null, "edit": null, "snapshot": null, "plot": "DataOut", "at": "VectorTools.point_value"},
     "Constant": {"assign": null, "snapshot": null},
     "SystemAssembler": {"add": null, "finalize": null},
     "LocalAssembler": {"assemble": null, "cell": null, "face": null},
@@ -57,6 +57,7 @@
     {"operations": ["DataOut", "DataOut.add_data_vector", "DataOut.attach_dof_handler", "DataOut.build_patches", "DataOut.write_vtu", "write_vtu"], "tested": ["interval", "quad", "triangle", "surface", "volume"]},
     {"operations": ["DataOut.to_pyvista"], "tested": ["quad", "triangle", "surface"]},
     {"operations": ["DoFTools.make_hanging_node_constraints", "DoFTools.make_sparsity_pattern", "DoFRenumbering.Cuthill_McKee", "VectorTools.integrate_difference", "VectorTools.compute_global_error", "errornorm", "errornorms", "DoFHandler.plot", "Function.plot"], "tested": ["quad", "triangle"]},
+    {"operations": ["VectorTools.point_value", "Function.at"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
     {"operations": ["VectorTools.interpolate_boundary_values", "Triangulation.boundary_ids"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
     {"operations": ["assemble_residual", "assemble_tangent", "assemble_nonlinear_system", "newton_solve", "Function.assign", "Function.edit", "Constant", "Constant.assign", "Constant.snapshot", "prepare_constraints", "apply_constraints", "update_constraints"], "tested": ["quad"]}
   ],
