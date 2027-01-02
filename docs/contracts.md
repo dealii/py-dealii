@@ -188,6 +188,23 @@ resolves them alongside queued algebraic rows. A failed sampling or
 elimination leaves the original open object usable. Once closed, the
 result contains ordinary affine rows and no live UFL operands.
 
+### Apply serial multigrid components
+
+`MGCoarseGridHouseholder(matrix)` factors a dense snapshot of the coarsest
+sparse matrix. Call `initialize(matrix)` to use new entries. The factorization
+and the solution returned by `solve(rhs)` own their values.
+
+`MGSmootherRelaxation(matrices, smoother="sor", steps=2, symmetric=True)`
+keeps the original sparse matrices alive and accepts a contiguous mapping of
+level numbers or a sequence starting at zero. `apply(level, rhs)` starts at
+zero. `smooth(level, initial, rhs)` smooths a copy of the input iterate.
+Both follow the native deal.II sweep order and return independent arrays.
+The smoother observes edits to the retained matrices and rejects stale DoF
+layouts. Pass `MGSmootherRelaxation.AdditionalData(relaxation=1.2)` at
+initialization to set SOR relaxation. `additional_data` returns the effective
+settings as a copy. `steps`, `symmetric` and `transpose` can be changed on
+the initialized smoother.
+
 ## 2. UFL to a pointwise representation
 
 1. Read the actual UFL domain, arguments, coefficients, constants and integral metadata. Check rank 0, 1 or 2, test argument 0 and trial argument 1 where present. Reject unsupported integrals, mixed domains, complex data and unsupported elements with a diagnostic identifying the offending form or terminal.

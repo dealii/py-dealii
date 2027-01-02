@@ -26,7 +26,9 @@ from .linear import LinearSolveError, solve
 from .linear_protocol import AlgebraicMatrix, LinearPreconditioner, LinearSolver, LinearSolverResult
 from .local_assembly import LocalAssembler
 from .matrix_tools import MatrixTools
-from .multigrid import MGConstrainedDoFs, MGTools
+from .multigrid import (
+    MGCoarseGridHouseholder, MGConstrainedDoFs, MGSmootherRelaxation, MGTools,
+)
 from .nonlinear import SolveReport
 from .point_evaluation import PointEvaluation
 from .system_assembler import SystemAssembler
@@ -86,7 +88,9 @@ __all__ = [
     "LinearSolverResult",
     "LocalAssembler",
     "MatrixTools",
+    "MGCoarseGridHouseholder",
     "MGConstrainedDoFs",
+    "MGSmootherRelaxation",
     "MGTools",
     "PointEvaluation",
     "PreconditionBlockSSOR",
