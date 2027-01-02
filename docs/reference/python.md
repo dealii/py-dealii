@@ -2931,6 +2931,79 @@ the thread limit with `DEAL_II_NUM_THREADS` before starting Python. A failed
 assembly leaves the prepared constraints and earlier results available for
 reuse. Recreate the assembler and constraints after any layout change.
 
+## Distributed PETSc algebra
+
+`d.PETScWrappers.MPI.Vector` and `d.PETScWrappers.MPI.SparseMatrix` use the
+PETSc library installed with deal.II. Check
+`d.PETScWrappers.is_available()` for real double PETSc with MPI, and use
+`d.PETScWrappers.index_bits()` to inspect its signed index width. Distributed
+objects report `backend == "petsc"`. The serial assembly path retains its
+`backend="dealii"` behavior.
+
+Pass a live mpi4py intracommunicator as `comm=`, or use
+`d.Dimensions(dim, comm=comm).PETScWrappers.MPI`. Communicator membership
+and rank order must match for matrix-vector application. The native
+objects duplicate the communicator and own their local storage. A
+contiguous `d.IndexSet` on each rank specifies its owned range in a common
+global index space. The ranges must partition that space in rank order.
+Use separate row and column sets for a rectangular matrix. The supplied
+`DynamicSparsityPattern` or `SparsityPattern` describes its preallocation.
+
+```python
+import dealii as d
+from mpi4py import MPI
+
+comm = MPI.COMM_WORLD
+petsc = d.Dimensions(2, comm=comm).PETScWrappers.MPI
+mesh = d.Triangulation()
+d.GridGenerator.hyper_cube(mesh)
+space = d.FunctionSpace(mesh, "Q", 1)
+size = space.n_dofs
+rows = list(range(size * comm.rank // comm.size, size * (comm.rank + 1) // comm.size))
+owned = d.IndexSet(size, rows)
+pattern = d.DoFTools.make_sparsity_pattern(space.dof_handler)
+x = petsc.Vector(owned)
+y = petsc.Vector(owned)
+matrix = petsc.SparseMatrix(owned, owned, pattern)
+x.set(rows, [1.] * len(rows))
+for row in rows:
+    matrix.set(row, row, 2.)
+x.compress(d.VectorOperation.insert)
+matrix.compress(d.VectorOperation.insert)
+matrix.vmult(y, x)
+assert abs(y.l2_norm() - 2. * size**0.5) < 1e-12
+matrix.close()
+y.close()
+x.close()
+petsc.finalize()
+```
+
+Construction, `reinit()`, `compress()`, vector norms, matrix-vector
+application and `close()` are collective on the object's communicator.
+`add` buffers additive contributions. `set` (also available as `insert`)
+buffers replacements. Use one operation per phase and collectively
+compress it before changing operations or reading values. Entries can
+target remote owners. Use a single writer per entry during an insert
+phase. Ranks participate in compression even when they submit no entries.
+
+Use scalar indices and scalar values for single entries. Vector updates
+accept index sequences and a matching one-dimensional array. Matrix
+updates accept row and column sequences and a corresponding two-dimensional
+array. Vector reads and `local_values()` access owned entries. Matrices
+expose `shape`, `local_shape`, `locally_owned_rows` and
+`locally_owned_columns`. Matrix entry reads require a locally owned row.
+Vector ownership is available as `locally_owned_elements`.
+
+The first package-owned initialization uses all ranks of
+`MPI.COMM_WORLD`. Initialize explicitly with `petsc.initialize()` before
+starting work on a subcommunicator. Already initialized PETSc is borrowed
+from the application. Close distributed objects in the same order on all
+participating ranks before calling `petsc.finalize()` on the world. The
+application or mpi4py owns MPI initialization and finalization.
+`dealii.petsc4py.check_library(PETSc)` provides an opt-in identity check
+for programs that also import petsc4py.
+
+
 ## Entrywise sparse matrix assembly
 
 ```text wrap

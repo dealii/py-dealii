@@ -206,7 +206,7 @@ jobs:
             timed setup install-mpi4py uv pip install --strict --no-deps /mpi-runtime-wheels/*.whl
             # The pinned Open MPI image has only loopback with --network none.
             export OMPI_MCA_btl=self,tcp OMPI_MCA_btl_tcp_if_include=lo
-            timed execution mpi-communicators bash tests/mpi/run.sh
+            timed execution mpi-communicators bash tests/mpi/run.sh build/runtime/test_reference_petsc_mpi
           )
           mpi_status=$?
           set -e

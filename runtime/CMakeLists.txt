@@ -65,10 +65,48 @@ target_sources(_native PRIVATE cpp/discretization/multigrid_bindings.cc)
 target_sources(_native PRIVATE cpp/discretization/tagged_connectivity.cc
                                cpp/discretization/tagged_connectivity_bindings.cc)
 
-target_sources(_native PRIVATE cpp/mpi/communicator.cc)
+target_sources(_native PRIVATE cpp/mpi/communicator.cc cpp/mpi/petsc_bindings.cc)
+
+option(PY_DEALII_ENABLE_PETSC_MPI "Enable distributed PETSc wrappers when the SDK supports them" ON)
+set(py_dealii_petsc_mpi OFF)
+if(PY_DEALII_ENABLE_PETSC_MPI AND DEAL_II_WITH_MPI AND DEAL_II_WITH_PETSC)
+  include(CheckCXXSourceCompiles)
+  include(CMakePushCheckState)
+  cmake_push_check_state(RESET)
+  if(TARGET "${DEAL_II_TARGET_RELEASE}")
+    set(CMAKE_REQUIRED_LIBRARIES "${DEAL_II_TARGET_RELEASE}")
+  else()
+    set(CMAKE_REQUIRED_LIBRARIES "${DEAL_II_TARGET_DEBUG}")
+  endif()
+  check_cxx_source_compiles([[
+#include <petscsys.h>
+#include <limits>
+#include <type_traits>
+static_assert(std::is_same<PetscScalar, double>::value, "Expected real double PETSc");
+static_assert(std::numeric_limits<PetscInt>::is_signed &&
+              (sizeof(PetscInt) == 4 || sizeof(PetscInt) == 8),
+              "Expected signed 32-bit or 64-bit PETSc indices");
+int main()
+{
+  PetscBool initialized = PETSC_FALSE;
+  return PetscInitialized(&initialized);
+}
+  ]] PY_DEALII_REAL_PETSC_MPI_ABI)
+  cmake_pop_check_state()
+  if(PY_DEALII_REAL_PETSC_MPI_ABI)
+    set(py_dealii_petsc_mpi ON)
+    set_source_files_properties(cpp/mpi/petsc_bindings.cc PROPERTIES COMPILE_DEFINITIONS PY_DEALII_WITH_PETSC_MPI)
+  endif()
+endif()
+message(STATUS "py-dealii distributed PETSc wrappers: ${py_dealii_petsc_mpi}")
 
 include(CTest)
 if(BUILD_TESTING)
+  if(py_dealii_petsc_mpi)
+    add_executable(test_reference_petsc_mpi ../tests/mpi/reference_petsc.cc)
+    target_link_libraries(test_reference_petsc_mpi PRIVATE dealii::dealii)
+  endif()
+
   add_executable(test_native_quadrature
     ../tests/discretization/native_quadrature.cc cpp/discretization/quadrature_rule.cc)
   target_include_directories(test_native_quadrature PRIVATE cpp)

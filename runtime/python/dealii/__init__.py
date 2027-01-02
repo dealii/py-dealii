@@ -25,6 +25,7 @@ from .kelly_estimator import ComponentMask, KellyErrorEstimator
 from .linear import LinearSolveError, solve
 from .linear_protocol import AlgebraicMatrix, LinearPreconditioner, LinearSolver, LinearSolverResult
 from .local_assembly import LocalAssembler
+from .petsc import PETScWrappers, VectorOperation
 from .matrix_tools import MatrixTools
 from .multigrid import MGConstrainedDoFs, MGTools
 from .nonlinear import SolveReport
@@ -88,6 +89,7 @@ __all__ = [
     "MatrixTools",
     "MGConstrainedDoFs",
     "MGTools",
+    "PETScWrappers",
     "PointEvaluation",
     "PreconditionBlockSSOR",
     "PreconditionJacobi",
@@ -110,6 +112,7 @@ __all__ = [
     "TableHandler",
     "Triangulation",
     "VectorFunctionSpace",
+    "VectorOperation",
     "VectorTools",
     "SolutionTransfer",
     "adapt",

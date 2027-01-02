@@ -11,6 +11,7 @@
 #include "discretization/point_source.h"
 #include "linear/solver_data_bindings.h"
 #include "mpi/communicator.h"
+#include "mpi/petsc_bindings.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -42,6 +43,7 @@ NB_MODULE(_native, module)
   py_dealii::register_parameter_handler(module);
   py_dealii::linear::register_solver_data(module);
   py_dealii::register_mpi_communicators(module);
+  py_dealii::register_petsc_mpi(module);
 
   std::map<std::pair<int, int>, std::string> modules;
   const auto add_pair = [&](const int dim, const int spacedim, auto register_types) {

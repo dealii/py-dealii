@@ -32,6 +32,7 @@ _SHARED_EXPORTS = {
     "ComponentMask": "kelly_estimator",
     "DiscreteTime": "_native",
     "IndexSet": "index_set",
+    "VectorOperation": "petsc",
     "MergeConflictBehavior": "_native",
     "ConvergenceTable": "convergence_table",
     "TableHandler": "convergence_table",
@@ -310,6 +311,13 @@ class Dimensions:
         from .spatial_function import _SPATIAL_FUNCTION_TYPES
 
         return _SPATIAL_FUNCTION_TYPES[self.dim, self.spacedim]
+
+    @property
+    def PETScWrappers(self):
+        """Use distributed PETSc with this context's default communicator."""
+        from .petsc import PETScWrappers, _ContextPETSc
+
+        return PETScWrappers if self.comm is None else _ContextPETSc(self.comm)
 
     def vectorized(self, callback):
         """Adapt a callback that accepts a batch of physical points."""

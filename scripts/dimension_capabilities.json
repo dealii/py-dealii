@@ -9,6 +9,7 @@
     {"id": "volume", "pair": [3, 3], "label": "(3, 3) hexahedron"}
   ],
   "owners": {
+    "PETScWrappers": {"is_available": null, "index_bits": null},
     "Triangulation": {
       "active_cells": "native", "active_cells_on_level": "native", "cells": "native", "boundary_ids": null,
       "refine_global": null, "get_default_mapping": null, "n_active_cells": null,
@@ -44,6 +45,7 @@
     "SpatialFunction": {"from_ufl": null, "value": null, "value_list": null, "gradient": null, "gradient_list": null, "hessian": null, "hessian_list": null}
   },
   "evidence": [
+    {"operations": ["PETScWrappers.is_available", "PETScWrappers.index_bits"], "tested": ["quad"]},
     {"operations": ["FEPointEvaluation", "FEPointEvaluation.reinit", "FEPointEvaluation.evaluate", "FEPointEvaluation.evaluate_local", "FEPointEvaluation.values", "FEPointEvaluation.gradients"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["PointEvaluation", "PointEvaluation.evaluate", "PointEvaluation.found"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["BlockFunctionSpace", "BlockFunctionSpace.spaces", "BlockFunctionSpace.dof_handlers", "BlockFunctionSpace.domains", "BlockFunctionSpace.block_sizes", "BlockFunctionSpace.block_offsets", "BlockFunctionSpace.n_dofs"], "tested": ["quad", "volume"]},
