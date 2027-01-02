@@ -32,7 +32,7 @@
     "FESystem": {"n_dofs_per_cell": null},
     "PointEvaluation": {"evaluate": null, "found": null},
     "FunctionSpace": {"active_cells": "DoFCell", "interior_faces": "InteriorFace", "dof_handler": null, "triangulation": null, "ufl_domain": null},
-    "Function": {"assign": null, "edit": null, "snapshot": null, "plot": "DataOut", "at": "VectorTools.point_value", "gradient_at": "evaluate", "hessian_at": "evaluate"},
+    "Function": {"assign": null, "edit": null, "snapshot": null, "swap": null, "plot": "DataOut", "at": "VectorTools.point_value", "gradient_at": "evaluate", "hessian_at": "evaluate"},
     "Constant": {"assign": null, "snapshot": null},
     "SystemAssembler": {"add": null, "finalize": null},
     "LocalAssembler": {"assemble": null, "cell": null, "face": null},
@@ -92,7 +92,8 @@
     {"operations": ["evaluate", "Function.gradient_at"], "tested": ["curve3"]},
     {"operations": ["VectorTools.point_value", "Function.at", "VectorTools.create_point_source_vector"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
     {"operations": ["VectorTools.interpolate_boundary_values", "Triangulation.boundary_ids"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
-    {"operations": ["assemble_residual", "assemble_tangent", "assemble_nonlinear_system", "newton_solve", "Function.assign", "Function.edit", "Constant", "Constant.assign", "Constant.snapshot", "prepare_constraints", "apply_constraints", "update_constraints"], "tested": ["quad"]}
+    {"operations": ["assemble_residual", "assemble_tangent", "assemble_nonlinear_system", "newton_solve", "Function.assign", "Function.edit", "Constant", "Constant.assign", "Constant.snapshot", "prepare_constraints", "apply_constraints", "update_constraints"], "tested": ["quad"]},
+    {"operations": ["Function.swap"], "tested": ["quad"]}
   ],
   "variants": {
     "assemble · cell dx": {"operation": "assemble", "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},

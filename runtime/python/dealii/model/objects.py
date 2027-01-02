@@ -1,6 +1,6 @@
 """Python owners and UFL descriptions for native triangulations and fields."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import import_module
 from numbers import Integral, Real
@@ -759,6 +759,32 @@ class Function(ufl.Coefficient):
                 raise ValueError(f"Expected coefficient values of shape {values.shape}")
             values[:] = data
         return self
+
+    def swap(self, other):
+        """Exchange owned values with a Function on the same live DoF layout."""
+        if type(self) is not Function or type(other) is not Function:
+            raise TypeError("Function.swap requires two owned serial Functions")
+        first, second = (self, other) if id(self) <= id(other) else (other, self)
+        with first._lock, (second._lock if second is not first else nullcontext()):
+            space, other_space = self.function_space, other.function_space
+            space.validate_layout()
+            other_space.validate_layout()
+            if (space.dof_handler is not other_space.dof_handler
+                    or self.ufl_shape != other.ufl_shape):
+                raise ValueError("Function.swap requires the same DoF layout and field shape")
+            shape = (space.n_dofs,)
+            for field in (self, other):
+                if field._editing:
+                    raise RuntimeError("The coefficient is being edited")
+                values = field._values
+                if (type(values) is not np.ndarray or values.dtype != np.float64
+                        or values.shape != shape or not values.flags.owndata
+                        or not values.flags.c_contiguous or not values.flags.writeable):
+                    raise TypeError("Function.swap requires owned contiguous real coefficient buffers")
+            if self is not other:
+                self._values, other._values = other._values, self._values
+                self._generation += 1
+                other._generation += 1
 
     def edit(self):
         """Edit a temporary array and commit it on successful exit."""
