@@ -2355,6 +2355,33 @@ raise `ValueError` on evaluation by default. Use
 An interface point samples the same default cell as `p.at(points)`
 for a continuous field.
 
+## Signed cell contributions
+
+Use `assemble_cells` on a real scalar UFL functional with cell and/or interior
+facet integrals. It returns one signed value per active cell in a generation-
+checked `CellData` object. The caller supplies the signs in the form. Each
+physical interior face or hanging subface is integrated once, and half its
+value is added to each adjacent active cell.
+
+```python
+import dealii as d
+import numpy as np
+import ufl
+
+mesh = d.Triangulation()
+d.GridGenerator.subdivided_hyper_rectangle(mesh, [2, 1], (0., 0.), (2., 1.))
+x = ufl.SpatialCoordinate(mesh.ufl_domain())
+volume = (x[0] - 1.) * ufl.dx
+interior = 1. * ufl.dS(domain=mesh.ufl_domain())
+values = d.assemble_cells(volume + interior, quadrature=d.QGauss(3))
+signed_total = np.asarray(values).sum()
+```
+
+In this example, the two volume contributions are `-0.5` and `0.5`. The
+interior face adds `0.5` to each cell, so `signed_total` is `1.0`. Use
+`FEValues` and `FEInterfaceValues` for direct access to the integration
+weights and the two physical traces.
+
 ## Quadrature extrema
 
 ```text wrap

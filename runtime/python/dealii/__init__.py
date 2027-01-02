@@ -2,7 +2,7 @@
 
 from importlib import import_module as _import_module
 
-from .assembly import AssembledSystem, DirichletBC, assemble, assemble_system
+from .assembly import AssembledSystem, DirichletBC, assemble, assemble_cells, assemble_system
 from .action import apply
 from .binding.rebind import rebind
 from .block_function_space import BlockFunctionSpace
@@ -114,6 +114,7 @@ __all__ = [
     "SolutionTransfer",
     "adapt",
     "assemble",
+    "assemble_cells",
     "apply",
     "rebind",
     "cell_max",
