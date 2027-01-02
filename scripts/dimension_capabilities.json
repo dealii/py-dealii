@@ -52,6 +52,7 @@
     {"operations": ["Triangulation.copy", "Triangulation.copy_triangulation"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["GridTools.move", "Triangulation.edit_vertices", "Triangulation.geometry_generation"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["QuadratureData"], "tested": ["quad", "triangle", "volume"]},
+    {"operations": ["QuadratureFunction"], "tested": ["quad", "volume"]},
     {"operations": ["GridGenerator.hyper_cube", "GridGenerator.subdivided_hyper_rectangle"], "tested": ["interval", "quad", "volume"], "unsupported": ["triangle"]},
     {"operations": ["GridGenerator.hyper_L"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["Triangulation.active_cells_on_level"], "tested": ["quad", "volume"]},

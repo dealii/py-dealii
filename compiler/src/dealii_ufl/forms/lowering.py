@@ -16,6 +16,7 @@ from ufl.domain import extract_domains
 
 from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
 from ..particles import ParticleSamples, _particle_property_space
+from ..quadrature import _is_quadrature_coefficient
 
 
 class FormLoweringError(ValueError):
@@ -161,7 +162,16 @@ class _Factorization:
         self.cell_integral = cell_integral
         self.cell_hessians = cell_hessians
         self.particle_numbers = {value: i for i, value in enumerate(particle_properties)}
-        self.coefficient_numbers = {value: i for i, value in enumerate(coefficients)}
+        self.coefficient_numbers = {
+            value: i for i, value in enumerate(
+                field for field in coefficients if not _is_quadrature_coefficient(field)
+            )
+        }
+        self.quadrature_numbers = {
+            value: i for i, value in enumerate(
+                field for field in coefficients if _is_quadrature_coefficient(field)
+            )
+        }
         self.constant_numbers = {value: i for i, value in enumerate(constants)}
         self.inputs = {}
         self.argument_slots = {i: set() for i in range(len(arguments))}
@@ -193,6 +203,13 @@ class _Factorization:
             (terminal,) = terminal.ufl_operands
 
         if isinstance(terminal, classes.Coefficient):
+            if _is_quadrature_coefficient(terminal):
+                if axes:
+                    raise FormLoweringError("Spatial derivatives of quadrature coefficients are unsupported")
+                return self._input(
+                    "quadrature_coefficient", self.quadrature_numbers[terminal],
+                    Slot("value", component),
+                )
             space = _particle_property_space(terminal)
             if space is not None:
                 if axes:
@@ -461,10 +478,14 @@ def _reference_cell(domain):
     return cell.cellname
 
 
-def _check_fields(fields, *, allow_scalar_dg=False):
+def _check_fields(fields, *, allow_scalar_dg=False, allow_quadrature=False):
     for field in fields:
         if _particle_property_space(field) is not None:
             raise FormLoweringError("Particle properties are samples on ParticleMeasure")
+        if _is_quadrature_coefficient(field):
+            if not allow_quadrature or not isinstance(field, classes.Coefficient):
+                raise FormLoweringError("Quadrature coefficients require a cell integral")
+            continue
         element = field.ufl_function_space().ufl_element()
         supported_space = element.sobolev_space == ufl.H1 or (
             allow_scalar_dg and not field.ufl_shape and element.sobolev_space == ufl.L2
@@ -535,6 +556,8 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
         if kind == "interior_facet" and isinstance(node, classes.Coefficient) and node.ufl_shape:
             raise FormLoweringError("interior_facet requires scalar coefficient fields")
         if isinstance(node, classes.Coefficient):
+            if _is_quadrature_coefficient(node) and kind != "cell":
+                raise FormLoweringError("Quadrature coefficients require a cell integral")
             property_space = _particle_property_space(node)
             if property_space is not None and (
                 kind != "particle" or property_space.source is not integral.subdomain_data()
@@ -653,7 +676,10 @@ def lower_form(form, *, complex_mode=False):
         particle_properties = ()
     coefficients = tuple(c for c in form.coefficients() if _particle_property_space(c) is None)
     constants = tuple(form.constants())
-    _check_fields((arguments if mixed_layout is None else ()) + coefficients, allow_scalar_dg=True)
+    _check_fields(
+        (arguments if mixed_layout is None else ()) + coefficients,
+        allow_scalar_dg=True, allow_quadrature=True,
+    )
     try:
         data = compute_form_data(
             form,

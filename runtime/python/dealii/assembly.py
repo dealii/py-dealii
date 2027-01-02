@@ -25,6 +25,7 @@ from ._communicator import _UNSPECIFIED_COMM, _resolve_communicator
 from .model import Function, FunctionSpace
 from .model.objects import _Domain, _native
 from .quadrature import QGauss, Quadrature, _native_quadrature
+from .quadrature_function import QuadratureFunction
 from .spatial_function import _SpatialFunction, _is_spatial_callback
 
 
@@ -162,6 +163,9 @@ def _common_cell_quadrature(forms, reference_space, quadrature, *, mapping_degre
     """Keep the supplied prescription, or choose the same Gauss rule for a pair."""
     if quadrature is not None:
         return quadrature
+    quadrature = _stored_cell_rule(forms)
+    if quadrature is not None:
+        return quadrature
 
     affine = mapping_degree is None and reference_space.triangulation._handle.has_affine_cells()
 
@@ -172,6 +176,18 @@ def _common_cell_quadrature(forms, reference_space, quadrature, *, mapping_degre
         )
         for form in forms
     ))
+
+
+def _stored_cell_rule(forms):
+    if any(group.pointwise.quadrature_degree is not None
+           for form in forms for group in form.lowered.groups
+           if group.pointwise.integral_type == "cell"):
+        return None
+    return next(
+        (field.quadrature for form in forms for field in form.lowered.coefficients
+         if isinstance(field, QuadratureFunction)),
+        None,
+    )
 
 
 def _native_assembly_rule(forms, triangulation, quadrature):
@@ -211,7 +227,7 @@ def _group_quadrature_order(pointwise, coefficients, element_degree, affine):
         return (explicit_degree + 2) // 2
 
     field_degrees = [
-        c.function_space.finite_element.degree for c in coefficients
+        c.function_space.finite_element.degree for c in coefficients if isinstance(c, Function)
     ]
 
     @cache
@@ -258,8 +274,9 @@ def _group_quadrature_order(pointwise, coefficients, element_degree, affine):
 def _reference_space(bound):
     if bound.test_space is not None:
         return bound.test_space
-    if bound.lowered.coefficients:
-        return bound.lowered.coefficients[0].function_space
+    for coefficient in bound.lowered.coefficients:
+        if isinstance(coefficient, Function):
+            return coefficient.function_space
     return FunctionSpace(bound.triangulation, "Lagrange", 1)
 
 
@@ -328,6 +345,8 @@ def _mapping_for_forms(*forms, mapping, allow_curved=False):
 
 def _native_kernel(prepared, *, component_aware=False, reference_space=None):
     pointwise = prepared.pointwise
+    sampled = {}
+    component_aware |= any(inp.source == "quadrature_coefficient" for inp in pointwise.inputs)
 
     def basis_slot(slot):
         return 0 if slot.quantity == "value" else 1 + slot.axis
@@ -347,6 +366,12 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
             source, operand = inp.source, inp.slot.component[0]
         elif inp.source == "cell_diameter":
             source, operand = inp.source, 0
+        elif inp.source == "quadrature_coefficient":
+            source = "quadrature_sample"
+            operand = sampled.setdefault(inp.number, len(sampled))
+            samples = prepared.quadrature_coefficients[inp.number]
+            if inp.slot.component:
+                component = int(np.ravel_multi_index(inp.slot.component, samples.values.shape[2:]))
         elif inp.slot.quantity == "hessian":
             axes = "xyz"
             source = f"d{axes[inp.slot.axis]}{axes[inp.slot.second_axis]}"
@@ -376,7 +401,7 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
             for coeff in prepared.coefficients):
         coefficient_layouts = [(coeff.space.dof_handler._handle, coeff.space._layout_generation)
                                for coeff in prepared.coefficients]
-    return constructor(
+    kernel = constructor(
         str(prepared.kernel.path),
         pointwise.rank,
         [describe_slot(s) for s in pointwise.test_slots],
@@ -386,6 +411,14 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
         [c.values.tolist() for c in prepared.coefficients],
         coefficient_layouts,
     )
+    if sampled:
+        buffers = []
+        for number in sampled:
+            samples = prepared.quadrature_coefficients[number]
+            buffers.append((samples.reference_cell, math.prod(samples.values.shape[2:]),
+                            samples.points.tolist(), samples.cells, samples.values.ravel().tolist()))
+        kernel._set_quadrature_coefficients(buffers)
+    return kernel
 
 
 def _mapping_quadrature_order(pointwise, coefficients, element_degree, affine, mapping_degree):
@@ -419,6 +452,8 @@ def _integration_rules(forms, space, quadrature, *, mapping_degree=None):
         default=1,
     )
     rules = {}
+    stored = _stored_cell_rule(forms)
+    cell_rule = _native_quadrature(stored) if stored is not None else None
 
     def native_rule(order):
         if order not in rules:
@@ -426,7 +461,8 @@ def _integration_rules(forms, space, quadrature, *, mapping_degree=None):
         return rules[order]
 
     return tuple(
-        tuple(native_rule(volume_order if group.pointwise.integral_type == "cell" else order)
+        tuple((cell_rule if cell_rule is not None else native_rule(volume_order))
+              if group.pointwise.integral_type == "cell" else native_rule(order)
               for group, order in zip(form.lowered.groups, form_orders))
         for form, form_orders in zip(forms, orders)
     )

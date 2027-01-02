@@ -417,6 +417,14 @@ integration reference cell in cache keys for reference quadrature data.
 A point count alone cannot identify points or weights. A cache of physical
 samples also needs the geometry and the lifetime or generation of its inputs.
 
+Quadrature coefficients in cell forms use a distinct input source in the JIT
+manifest. The source indexes an assembly snapshot in active-cell order. Native
+assembly verifies the reference cell and ordered nodes before indexing the
+snapshot at the current cell and quadrature point. Components use row-major
+ordering, and the assembly rule still supplies physical integration weights.
+Stored values follow reference points during mesh motion. Topology changes
+invalidate the source.
+
 For Python-to-native calls, convert the selected prescription with
 `dealii.quadrature._native_quadrature(rule)` and accept the result as
 `const py_dealii::QuadratureRule &` in the nanobind entry point. The

@@ -12,6 +12,7 @@ from dealii_ufl.jit.kernel import Kernel
 from ..dimensions import _check_dimensions
 from ..model import Constant, Function, FunctionSpace, Triangulation
 from ..model.objects import _Domain
+from ..quadrature_function import QuadratureFunction
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,16 @@ class CoefficientSnapshot:
 
     space: FunctionSpace
     generation: int
+    values: np.ndarray
+
+
+@dataclass(frozen=True)
+class QuadratureSnapshot:
+    """Samples in active-cell order and the rule defining their point order."""
+
+    reference_cell: str
+    points: np.ndarray
+    cells: tuple[int, ...]
     values: np.ndarray
 
 
@@ -43,6 +54,7 @@ class PreparedForm:
     trial_space: FunctionSpace | None
     pointwise: PointwiseForm
     coefficients: tuple[CoefficientSnapshot, ...]
+    quadrature_coefficients: tuple[QuadratureSnapshot, ...]
     constant_inputs: np.ndarray
     triangulation_generation: int
 
@@ -92,7 +104,15 @@ class BoundForm:
             return operand.snapshot() if snapshots is None else snapshots[id(operand)]
 
         coefficients = []
+        quadrature_coefficients = []
         for field in self.lowered.coefficients:
+            if isinstance(field, QuadratureFunction):
+                data = field.data.copy()
+                quadrature_coefficients.append(QuadratureSnapshot(
+                    field.reference_cell, data.reference_points,
+                    tuple(cell.active_cell_index for cell in data.cells), data.values,
+                ))
+                continue
             revision, values = capture(field)
             values.setflags(write=False)
             coefficients.append(CoefficientSnapshot(field.function_space, revision, values))
@@ -108,7 +128,8 @@ class BoundForm:
             constant_inputs.setflags(write=False)
             group = PreparedForm(
                 kernel, self.triangulation, self.test_space, self.trial_space,
-                pointwise, coefficients, constant_inputs, self.triangulation_generation,
+                pointwise, coefficients, tuple(quadrature_coefficients),
+                constant_inputs, self.triangulation_generation,
             )
             group.validate_layout()
             prepared.append(group)
@@ -144,8 +165,13 @@ def bind_form(form, *, cache_dir, compiler="c++"):
     for space in spaces:
         _check_space(space, triangulation, domain)
     for field in lowered.coefficients:
+        if isinstance(field, QuadratureFunction):
+            if field.triangulation is not triangulation:
+                raise ValueError("A quadrature coefficient belongs to a different triangulation")
+            field.data._validate()
+            continue
         if not isinstance(field, Function):
-            raise ValueError("Form coefficients must be dealii.model.Function objects")
+            raise ValueError("Form coefficients must be dealii Function or QuadratureFunction objects")
         _check_space(field.function_space, triangulation, domain)
     for constant in lowered.constants:
         if not isinstance(constant, Constant):
