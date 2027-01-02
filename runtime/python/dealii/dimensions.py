@@ -98,7 +98,6 @@ _PLANNED_OPERATIONS = {
 
 _NAMESPACES = {
     "GridTools": {"minimal_cell_diameter", "maximal_cell_diameter", "move"},
-    "Particles": {"Particle", "ParticleAccessor", "ParticleHandler"},
     "FETools": {"interpolate", "interpolation_difference"},
     "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise"},
     "DoFTools": {
@@ -115,6 +114,7 @@ _NAMESPACES = {
         "interpolate_boundary_values", "integrate_difference", "compute_global_error",
         "point_value", "create_point_source_vector",
     },
+    "Particles": {"Particle", "ParticleAccessor", "ParticleHandler"},
     "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
         "hyper_L",

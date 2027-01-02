@@ -179,15 +179,6 @@ coordinate axis. Previously returned arrays are independent snapshots.
 Reinitialize after a pure geometry change and construct a new evaluator
 if the DoF layout changes.
 
-### Deferred UFL constraint equations
-
-A planar affine-constraint object can retain rank-one UFL forms as queued
-linear equations on its exact DoF layout. At closure it captures all form
-operands once, uses raw assembly to form the global coefficient vectors and
-resolves them alongside queued algebraic rows. A failed sampling or
-elimination leaves the original open object usable. Once closed, the
-result contains ordinary affine rows and no live UFL operands.
-
 ### Store and insert particles on a fixed mesh
 
 Use `ParticleHandler(tria, mapping, n_properties=2)` for numbered slots or
@@ -212,6 +203,15 @@ native order, while a batch returns new accessors in its input order.
 Property reads return float64 copies and writes update the same native
 slots without changing generation. Keep the mesh fixed while its particles
 exist. After mesh topology or geometry changes, construct a new handler.
+
+### Deferred UFL constraint equations
+
+A planar affine-constraint object can retain rank-one UFL forms as queued
+linear equations on its exact DoF layout. At closure it captures all form
+operands once, uses raw assembly to form the global coefficient vectors and
+resolves them alongside queued algebraic rows. A failed sampling or
+elimination leaves the original open object usable. Once closed, the
+result contains ordinary affine rows and no live UFL operands.
 
 ## 2. UFL to a pointwise representation
 
