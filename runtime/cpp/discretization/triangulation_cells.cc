@@ -120,41 +120,47 @@ namespace py_dealii
     return checked_index(subface, cell->face(face)->n_children(), "subface index out of range");
   }
 
-  TriangulationFace::TriangulationFace(std::shared_ptr<Mesh> owner,
-                                       const NativeTriangulation::face_iterator &face,
+  template <int dim>
+  TriangulationFaceHandle<dim>::TriangulationFaceHandle(std::shared_ptr<Owner> owner,
+                                       const Iterator &face,
                                        const std::uint64_t generation)
     : owner(std::move(owner))
     , face(face)
     , generation(generation)
   {}
 
-  const NativeTriangulation::face_iterator &
-  TriangulationFace::native() const
+  template <int dim>
+  const typename TriangulationFaceHandle<dim>::Iterator &
+  TriangulationFaceHandle<dim>::native() const
   {
     check_triangulation_generation(*owner, generation);
     return face;
   }
 
-  CellPoint
-  TriangulationFace::center() const
+  template <int dim>
+  typename TriangulationFaceHandle<dim>::Coordinates
+  TriangulationFaceHandle<dim>::center() const
   {
     return point_coordinates(native()->center());
   }
 
+  template <int dim>
   bool
-  TriangulationFace::at_boundary() const
+  TriangulationFaceHandle<dim>::at_boundary() const
   {
     return native()->at_boundary();
   }
 
+  template <int dim>
   unsigned int
-  TriangulationFace::n_children() const
+  TriangulationFaceHandle<dim>::n_children() const
   {
     return native()->n_children();
   }
 
+  template <int dim>
   dealii::types::boundary_id
-  TriangulationFace::boundary_id() const
+  TriangulationFaceHandle<dim>::boundary_id() const
   {
     const auto &face = native();
     if (!face->at_boundary())
@@ -162,8 +168,9 @@ namespace py_dealii
     return face->boundary_id();
   }
 
+  template <int dim>
   void
-  TriangulationFace::set_boundary_id(const std::uint64_t id) const
+  TriangulationFaceHandle<dim>::set_boundary_id(const std::uint64_t id) const
   {
     const auto &face = native();
     if (!face->at_boundary())
@@ -173,14 +180,16 @@ namespace py_dealii
     face->set_boundary_id(checked_boundary_id(id));
   }
 
+  template <int dim>
   dealii::types::manifold_id
-  TriangulationFace::manifold_id() const
+  TriangulationFaceHandle<dim>::manifold_id() const
   {
     return native()->manifold_id();
   }
 
+  template <int dim>
   void
-  TriangulationFace::set_manifold_id(const std::uint64_t id) const
+  TriangulationFaceHandle<dim>::set_manifold_id(const std::uint64_t id) const
   {
     const auto &face = native();
     if (owner->evaluating_boundary_predicate)
@@ -195,6 +204,7 @@ namespace py_dealii
       }
   }
 
+  template <>
   void
   TriangulationFace::mark_boundary(const std::shared_ptr<Mesh> &owner,
                                    const std::function<bool(const CellPoint &)> &predicate,
@@ -343,21 +353,21 @@ namespace py_dealii
     return children;
   }
 
-  template <>
-  std::vector<TriangulationFace>
-  TriangulationCellHandle<2>::faces() const
+  template <int dim>
+  std::vector<TriangulationFaceHandle<dim>>
+  TriangulationCellHandle<dim>::faces() const
   {
     const auto &cell = native();
-    std::vector<TriangulationFace> faces;
+    std::vector<TriangulationFaceHandle<dim>> faces;
     faces.reserve(cell->n_faces());
     for (const auto index : cell->face_indices())
       faces.emplace_back(owner, cell->face(index), generation);
     return faces;
   }
 
-  template <>
-  TriangulationFace
-  TriangulationCellHandle<2>::face(const std::int64_t index) const
+  template <int dim>
+  TriangulationFaceHandle<dim>
+  TriangulationCellHandle<dim>::face(const std::int64_t index) const
   {
     const auto &cell = native();
     const auto face = checked_index(index, cell->n_faces(), "face index out of range");
@@ -487,6 +497,8 @@ namespace py_dealii
       }
   }
 
+  template class TriangulationFaceHandle<2>;
+  template class TriangulationFaceHandle<3>;
   template class TriangulationCellHandle<2>;
   template class TriangulationCellHandle<3>;
 

@@ -118,7 +118,7 @@ _NAMESPACES = {
     "GridGenerator": {
         "hyper_L",
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
-        "hyper_ball", "hyper_cube", "hyper_shell", "hyper_sphere", "parallelogram",
+        "cylinder_shell", "hyper_ball", "hyper_cube", "hyper_shell", "hyper_sphere", "parallelogram",
         "line_segment", "create_triangulation_with_removed_cells",
     },
     "GridRefinement": {

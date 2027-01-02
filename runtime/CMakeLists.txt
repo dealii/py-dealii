@@ -24,6 +24,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native_pairs.inc" CONTENT "${p
 nanobind_add_module(_native
   cpp/assembly/error_norms.cc
   cpp/discrete_time.cc
+  cpp/discretization/cylinder_shell.cc
   cpp/discretization/data_out.cc
   cpp/discretization/dof_cell_bindings.cc
   cpp/discretization/dof_cells.cc
@@ -380,6 +381,15 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:test_reference_cells>"
   )
 
+  add_executable(test_reference_cylinder_shell ../tests/discretization/reference_cylinder_shell.cc)
+  target_link_libraries(test_reference_cylinder_shell PRIVATE dealii::dealii)
+  add_test(
+    NAME native_cylinder_shell
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_cylinder_shell_check.py"
+            "$<TARGET_FILE:test_reference_cylinder_shell>"
+  )
   add_executable(test_native_hexahedron
     ../tests/discretization/native_hexahedron.cc
     cpp/pairs/types_3_3.cc)

@@ -382,6 +382,31 @@ class GridGenerator:
         )
 
 
+    @staticmethod
+    def cylinder_shell(tria, length, inner_radius, outer_radius, n_radial_cells=0,
+                       n_axial_cells=0, *, colorize=False):
+        """Generate a cylindrical shell along the z-axis in the 3D context.
+
+        The ends are at z=0 and z=length. Zero cell counts use deal.II's
+        aspect-ratio defaults. With colorize=True the inner cylinder, outer
+        cylinder, bottom and top have boundary IDs 0 through 3 in that order.
+        """
+        _check_dimensions("GridGenerator.cylinder_shell", tria)
+        if not isinstance(tria, Triangulation):
+            raise TypeError("Expected a dealii Triangulation")
+        generate = _native_operation(tria._handle, "cylinder_shell")
+        for name, count in (("n_radial_cells", n_radial_cells), ("n_axial_cells", n_axial_cells)):
+            if isinstance(count, bool) or not isinstance(count, Integral):
+                raise TypeError(f"{name} must be an integer")
+            if not 0 <= count <= np.iinfo(np.uintc).max:
+                raise ValueError(f"{name} is outside the native unsigned integer range")
+        generate(
+            _real_scalar(length, "length"), _real_scalar(inner_radius, "inner_radius"),
+            _real_scalar(outer_radius, "outer_radius"), int(n_radial_cells), int(n_axial_cells),
+            colorize=colorize,
+        )
+
+
 def _real_scalar(value, name):
     if isinstance(value, bool) or not isinstance(value, Real):
         raise TypeError(f"{name} must be a real number")
