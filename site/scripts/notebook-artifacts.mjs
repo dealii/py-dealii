@@ -113,6 +113,17 @@ export function readExecutedBundle(entry, repository, artifactRoot) {
     const notebookPath = sourcePath.replace(/\.py$/, '.ipynb')
     load(manifest.source, sourcePath, entry.python)
     const notebook = JSON.parse(load(manifest.notebook, notebookPath))
+    const mpi = entry.run_profile.mpi
+    if (mpi) {
+      load(manifest.launcher, 'py_dealii_notebook_mpi.py', 'scripts/notebook_mpi.py')
+      requireArtifact(manifest.execution.mpi?.ranks === mpi.ranks
+        && isDeepStrictEqual(manifest.execution.settings.mpi, {
+          ranks: mpi.ranks, capabilities: [...(mpi.capabilities ?? [])].sort(),
+        }), 'invalid MPI execution provenance')
+    } else {
+      requireArtifact(!manifest.launcher && !manifest.execution.mpi && !manifest.execution.settings.mpi,
+        'serial bundle unexpectedly contains MPI execution data')
+    }
     requireArtifact(Array.isArray(manifest.inputs) && manifest.inputs.length === entry.inputs.length,
       'manifest inputs do not match the catalog')
     const inputs = new Map(manifest.inputs.map((input) => [input.path, input]))

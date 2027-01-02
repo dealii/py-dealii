@@ -51,8 +51,21 @@
       "properties": {
         "command": { "$ref": "#/definitions/text" },
         "description": { "$ref": "#/definitions/text" },
+        "mpi": { "$ref": "#/definitions/mpi_profile" },
         "execution": { "$ref": "#/definitions/execution_profile" },
         "full": { "$ref": "#/definitions/execution_profile" }
+      }
+    },
+    "mpi_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ranks"],
+      "properties": {
+        "ranks": { "type": "integer", "minimum": 2, "maximum": 8 },
+        "capabilities": {
+          "type": "array", "uniqueItems": true,
+          "items": { "enum": ["petsc"] }
+        }
       }
     },
     "execution_profile": {

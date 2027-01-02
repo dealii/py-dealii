@@ -12,7 +12,12 @@ runtime_id=$(git ls-tree HEAD -- compiler runtime docker/Dockerfile | sha256sum 
 # Use the same native dependency and wheel build as notebook CI. Only the
 # checkout and isolated work directory enter the execution container.
 docker tag "$base_image" pages-notebook-dependencies:ci
-time docker build --pull=false --file docker/Dockerfile --target installed \
+build_options=(--target installed)
+if [[ "$execute" == true ]]; then
+  bash docker/ci/stage-notebook-mpi.sh amd64 "$work/mpi-wheels"
+  build_options=(--target notebook-runtime --build-context "notebook-mpi-wheels=$work/mpi-wheels")
+fi
+time docker build --pull=false --file docker/Dockerfile "${build_options[@]}" \
   --build-arg BASE_IMAGE=pages-notebook-dependencies:ci --tag pages-notebook-runtime:ci .
 time docker run --rm --pull never --network none \
   --mount "type=bind,src=$PWD,dst=/source,readonly" \

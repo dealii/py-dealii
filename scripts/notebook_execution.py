@@ -53,6 +53,12 @@ def effective_profile(entry, profile):
     if not isinstance(declared, dict) or set(declared) - {*LIMITS, "args", "checks"}:
         raise ValueError("invalid execution profile settings")
     settings = {**LIMITS, "args": [], "checks": [], **declared}
+    if "mpi" in run_profile:
+        if __package__:
+            from .notebook_mpi import mpi_profile
+        else:
+            from notebook_mpi import mpi_profile
+        settings["mpi"] = mpi_profile(run_profile)
     for key in LIMITS:
         if type(settings[key]) is not int or settings[key] < 1:
             raise ValueError(f"{key} must be a positive integer")
@@ -303,6 +309,17 @@ def kernel_environment(scratch, script, settings):
     return env
 
 
+def validate_mpi_provenance(record, profile):
+    if profile is None and record is None:
+        return
+    if (profile is None or not isinstance(record, dict)
+            or set(record) != {"mode", "ranks", "implementation", "version"}
+            or record["mode"] != "mpiexec" or record["ranks"] != profile["ranks"]
+            or any(not isinstance(record[key], str) or not record[key].strip()
+                   for key in ("implementation", "version"))):
+        raise ValueError("Invalid MPI execution provenance")
+
+
 def run_kernel(notebook, converted, script, settings):
     from jupyter_client import AsyncKernelManager
     from jupyter_client.kernelspec import KernelSpecManager
@@ -331,6 +348,16 @@ def run_kernel(notebook, converted, script, settings):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         env = kernel_environment(scratch, script, settings)
+        launch_record = scratch / "mpi-launch.json"
+        timeout = settings["timeout_seconds"]
+        if "mpi" in settings:
+            env.update(PY_DEALII_MPI_NOTEBOOK_RECORD=str(launch_record),
+                       PY_DEALII_MPI_NOTEBOOK_SETTINGS=json.dumps(settings))
+            if "HOME" in os.environ:
+                # Open MPI expects its invoking user's home in the environment.
+                env["HOME"] = os.environ["HOME"]
+            # The MPI launcher owns the deadline and needs time to stop workers.
+            timeout += 10
         spec = scratch / "python3"
         spec.mkdir()
         (spec / "kernel.json").write_text(json.dumps({
@@ -344,15 +371,14 @@ def run_kernel(notebook, converted, script, settings):
             kernel_spec_manager=KernelSpecManager(kernel_dirs=[str(scratch)], ensure_native_kernel=False),
         )
         client = NotebookClient(notebook, km=manager, on_cell_start=mark_cell,
-                                startup_timeout=settings["timeout_seconds"],
-                                timeout=settings["timeout_seconds"], shutdown_kernel="immediate",
+                                startup_timeout=timeout, timeout=timeout, shutdown_kernel="immediate",
                                 store_widget_state=False, record_timing=False,
                                 force_raise_errors=True, raise_on_iopub_timeout=True)
 
         async def execute():
             task = asyncio.create_task(client.async_execute(cwd=str(work), env=env, cleanup_kc=True))
             try:
-                done, _ = await asyncio.wait({task}, timeout=settings["timeout_seconds"])
+                done, _ = await asyncio.wait({task}, timeout=timeout)
                 if not done:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
@@ -376,7 +402,9 @@ def run_kernel(notebook, converted, script, settings):
             raise ValueError(f"{cell_id}: {redact(error.ename + ': ' + error.evalue, private_paths)}") from None
         except (DeadKernelError, RuntimeError) as error:
             raise ValueError(f"{cell_id}: {redact(str(error), private_paths)}") from None
-        return private_paths
+        mpi = json.loads(launch_record.read_text(encoding="utf-8")) if launch_record.exists() else None
+        validate_mpi_provenance(mpi, settings.get("mpi"))
+        return private_paths, mpi
 
 
 def validate_cells(notebook, converted):
@@ -412,7 +440,7 @@ def execute_bundle(entry, converted, profile):
     notebook_name = manifest["notebook"]["path"]
     original = nbformat.reads(converted[notebook_name].decode(), as_version=4)
     notebook = nbformat.reads(converted[notebook_name].decode(), as_version=4)
-    private_paths = run_kernel(notebook, converted, manifest["source"]["path"], settings)
+    private_paths, mpi = run_kernel(notebook, converted, manifest["source"]["path"], settings)
     notebook.metadata = original.metadata
     clean_outputs(notebook, settings, private_paths)
     validate_cells(notebook, original)
@@ -422,6 +450,8 @@ def execute_bundle(entry, converted, profile):
     manifest.update(stage="executed", notebook=file_record(notebook_name, executed), outputs=outputs,
                     execution={"profile": profile, "settings": settings, "environment": environment_record(),
                                "tools": tool_versions(), "checks": checks})
+    if mpi is not None:
+        manifest["execution"]["mpi"] = mpi
     return {**converted, notebook_name: executed, "manifest.json": json_bytes(manifest)}
 
 
@@ -448,6 +478,7 @@ def verify_bundle(entry, converted, existing, profile):
     settings = effective_profile(entry, profile)
     if execution["profile"] != profile or execution["settings"] != settings:
         raise ValueError("stale execution profile")
+    validate_mpi_provenance(execution.get("mpi"), settings.get("mpi"))
     if execution["tools"] != tool_versions():
         raise ValueError("stale execution tools")
     if execution["environment"] != environment_record():

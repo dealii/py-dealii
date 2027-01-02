@@ -17,15 +17,19 @@ def rerun(entry, bundle, name):
     assert os.geteuid() != 0, "The notebook kernel must inherit a non-root identity"
     manifest = json.loads((bundle / "manifest.json").read_bytes())
     notebook = nbformat.read(bundle / name, as_version=4)
+    records = [manifest["source"], *manifest["inputs"]]
+    if "launcher" in manifest:
+        records.append(manifest["launcher"])
     files = {file["path"]: (bundle / file["path"]).read_bytes()
-             for file in [manifest["source"], *manifest["inputs"]]}
+             for file in records}
     settings = manifest["execution"]["settings"]
     started = monotonic()
-    private_paths = run_kernel(notebook, files, manifest["source"]["path"], settings)
+    private_paths, mpi = run_kernel(notebook, files, manifest["source"]["path"], settings)
     elapsed = monotonic() - started
     clean_outputs(notebook, settings, private_paths)
     outputs, _ = inspect_outputs(notebook, entry, settings)
     assert outputs == manifest["outputs"], f"Output kinds changed during rerun of {name}"
+    assert mpi == manifest["execution"].get("mpi"), f"MPI provenance changed during rerun of {name}"
     print(f"Reran {entry['id']} as UID {os.geteuid()} in {elapsed:.1f} s and verified saved output kinds.")
 
 

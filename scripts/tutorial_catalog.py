@@ -70,7 +70,16 @@ def local_options(directory, files, read, *, fields=()):
 
 def notebook_options(source, directory, options, files):
     options = dict(options)
-    profile = {"command": f"python {PurePosixPath(source).name}", **options.pop("run_profile", {})}
+    profile = options.pop("run_profile", {})
+    command = f"python {PurePosixPath(source).name}"
+    if "mpi" in profile:
+        if __package__:
+            from .notebook_mpi import mpi_profile
+        else:
+            from notebook_mpi import mpi_profile
+        mpi = mpi_profile(profile)
+        command = f"mpiexec -n {mpi['ranks']} {command}"
+    profile = {"command": command, **profile}
     inputs = list(options.pop("inputs", []))
     declared = {item["path"] for item in inputs}
     asset_root = directory + "/assets/"

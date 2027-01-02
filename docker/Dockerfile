@@ -32,8 +32,16 @@ RUN --network=none --mount=type=bind,from=wheels,source=/home/dealii/wheels,targ
     python -c "import dealii, dealii._native, dealii_ufl, PyDealII.Release, ufl, basix.ufl, gmsh"
 
 FROM scratch AS verified-notebooks
+FROM scratch AS notebook-mpi-wheels
 
-FROM installed AS contents
+FROM installed AS notebook-runtime
+RUN --network=none --mount=type=bind,from=notebook-mpi-wheels,target=/mpi-wheels \
+    if test -n "$(find /mpi-wheels -maxdepth 1 -name '*.whl' -print -quit)"; then \
+        uv pip install --offline --strict --no-deps /mpi-wheels/*.whl && \
+        python -c "from mpi4py import MPI; print(MPI.Get_library_version())"; \
+    fi
+
+FROM notebook-runtime AS contents
 ARG BASE_IMAGE
 ARG NOTEBOOK_BASE_ID=${BASE_IMAGE}
 WORKDIR /home/dealii/notebook-source
@@ -41,7 +49,7 @@ COPY --chown=dealii:dealii notebooks/Start.ipynb notebooks/Poisson.ipynb ./noteb
 COPY --chown=dealii:dealii site/catalog/catalog.json site/catalog/upstream.json site/catalog/guides.schema.json ./site/catalog/
 COPY --chown=dealii:dealii site/scripts/tutorial-guides.json ./site/scripts/
 COPY --chown=dealii:dealii examples/ ./examples/
-COPY --chown=dealii:dealii scripts/tutorial_catalog.py scripts/guide_catalog.py scripts/generate_notebooks.py scripts/notebook_execution.py scripts/notebook_kernel.py scripts/notebook_reuse.py ./scripts/
+COPY --chown=dealii:dealii scripts/tutorial_catalog.py scripts/guide_catalog.py scripts/generate_notebooks.py scripts/notebook_execution.py scripts/notebook_kernel.py scripts/notebook_mpi.py scripts/notebook_reuse.py ./scripts/
 COPY --chown=dealii:dealii docker/notebook_downloads.py docker/notebook_index.py ./docker/
 RUN --network=none --mount=type=bind,from=verified-notebooks,target=/verified \
     --mount=type=bind,from=wheels,source=/home/dealii/source-id,target=/source-id \
@@ -52,7 +60,7 @@ RUN --network=none --mount=type=bind,from=verified-notebooks,target=/verified \
         --smoke-target /home/dealii/.notebook-smoke-target && \
     cp notebooks/Poisson.ipynb /home/dealii/notebooks/
 
-FROM installed AS notebook
+FROM notebook-runtime AS notebook
 LABEL org.opencontainers.image.source="https://github.com/dealii/py-dealii" \
       org.opencontainers.image.description="Jupyter Notebook with deal.II 9.8.0, UFL and PyVista"
 

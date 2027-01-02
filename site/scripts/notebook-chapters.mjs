@@ -264,6 +264,9 @@ export async function renderNotebookChapter(entry, bundle, repository, slug, not
     '<div class="notebook-downloads">',
     `[Python source](${url}${sourcePath}) · [View rendered notebook](#rendered-notebook) · [Download executed notebook (.ipynb)](${url}${notebookPath}) · [Complete bundle (ZIP)](${url}bundle.zip) · [Execution manifest](${url}manifest.json)`,
     `Recorded profile: **${manifest.execution.profile}**. Run from the extracted bundle directory.`,
+    ...(manifest.execution.mpi
+      ? [`Execution used **${manifest.execution.mpi.ranks} MPI ranks**. The notebook runs the source once and shows the rank-zero result.`]
+      : []),
     codeBlock(entry.run_profile.command, 'sh'),
     '</div>',
   ].join('\n\n')

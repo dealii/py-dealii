@@ -131,6 +131,11 @@ def stage(entries, repository, destination, *, seed=None, runtime_id):
                 "settings": settings,
                 "expected_outputs": entry["expected_outputs"],
             }
+            if "mpi" in settings:
+                # MPI executes the complete script, including code shown as
+                # teaching text in the generated notebook.
+                execution_inputs["mpi_program"] = [manifest["source"]["sha256"],
+                                                    manifest["launcher"]["sha256"]]
             key = {name: digest(json_bytes(value)) for name, value in execution_inputs.items()}
             files = None
             reason = "no previous result for this chapter"

@@ -12,6 +12,9 @@ docker run --rm --network none --cpus=2 \
         python /checkout/docker/smoke_notebooks.py /checkout
         python /checkout/docker/smoke_gmsh_notebook.py /checkout/.github/dependencies/gmsh-smoke.py
         python /checkout/docker/test_notebook_downloads.py -v
+        command -v mpiexec
+        python -c "from mpi4py import MPI"
+        python -m unittest discover -s /checkout/scripts/tests -p test_notebook_mpi.py -v
         PY_DEALII_REQUIRE_PYVISTA=1 python -m pytest -q -p no:cacheprovider \
             /checkout/tests/discretization/test_function_plot.py
     '
