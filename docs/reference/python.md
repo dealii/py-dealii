@@ -2058,6 +2058,10 @@ again. Rebuild any discrete spaces and boundary conditions after adaptation.
 ```text wrap
 d.CellData(tria, values=None)
 tria.cell_diameters()
+d.GridTools.minimal_cell_diameter(tria, *, mapping=None)
+d.GridTools.maximal_cell_diameter(tria, *, mapping=None)
+tria.hmin
+tria.hmax
 d.GridRefinement.refine_and_coarsen_fixed_number(tria, eta, *, refine_fraction, coarsen_fraction)
 d.GridRefinement.refine_and_coarsen_fixed_fraction(tria, eta, *, refine_fraction, coarsen_fraction)
 ```
@@ -2066,6 +2070,15 @@ d.GridRefinement.refine_and_coarsen_fixed_fraction(tria, eta, *, refine_fraction
 cell in active-cell index order. Use `diameters ** 2 * gradient_norms` to
 scale a current `CellData` field on the same mesh. Both operations return
 fresh cell data. Multiplication checks the mesh and generation of each operand.
+
+`tria.hmin` and `tria.hmax` reduce the current active-cell diameters directly
+in deal.II, without creating an array of cell values. Each property uses the
+triangulation's default mapping. Pass a compatible mapping explicitly to the
+`GridTools` functions. These diameters use the mapped vertices and may
+underestimate the diameter of a severely distorted or curved cell. A cell
+diameter measures its extent across vertices, distinct from its shortest edge.
+Empty triangulations raise `ValueError`. The public scope covers serial
+triangulations in the supported dimensions, including embedded cells.
 
 `ufl.CellDiameter(tria)` supplies the same constant value to compiled cell
 integrals in local and global assembly. Exterior integrals and coordinate-only

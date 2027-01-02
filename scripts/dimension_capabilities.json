@@ -12,6 +12,7 @@
     "Triangulation": {
       "active_cells": "native", "active_cells_on_level": "native", "cells": "native", "boundary_ids": null,
       "refine_global": null, "get_default_mapping": null, "n_active_cells": null,
+      "hmin": "GridTools.minimal_cell_diameter", "hmax": "GridTools.maximal_cell_diameter",
       "ufl_domain": null, "mark_boundary": "native", "set_manifold": "native",
       "copy": "native", "copy_triangulation": "native",
       "edit_vertices": "GridTools.move", "geometry_generation": "GridTools.move",
@@ -38,6 +39,7 @@
     "DataOut": {"add_data_vector": null, "attach_dof_handler": null, "build_patches": null, "write_vtu": null, "to_pyvista": null, "time_series": null},
     "GridIn": {"attach_triangulation": null, "read_gmsh": null, "read_msh": null, "read_ucd": null, "read_vtk": null, "read_vtu": null},
     "GridOut": {"to_pyvista": null, "to_vtk": null, "write_gnuplot": null, "write_msh": null, "write_svg": null, "write_vtk": null, "write_vtu": null},
+    "GridTools": {"move": null, "minimal_cell_diameter": null, "maximal_cell_diameter": null},
     "MGConstrainedDoFs": {"initialize": null, "clear": null, "make_zero_boundary_constraints": null, "get_boundary_indices": null, "get_refinement_edge_indices": null, "is_interface_matrix_entry": null, "level_constraints": null},
     "MGTools": {"make_sparsity_pattern": null, "make_interface_sparsity_pattern": null},
     "SolutionTransfer": {"prepare": null, "interpolate": null},
@@ -53,6 +55,7 @@
     {"operations": ["Triangulation", "Triangulation.refine_global", "Triangulation.get_default_mapping", "Triangulation.n_active_cells", "Triangulation.ufl_domain", "DoFHandler", "DoFHandler.distribute_dofs", "DoFHandler.n_dofs", "FunctionSpace", "FunctionSpace.dof_handler", "FunctionSpace.triangulation", "FunctionSpace.ufl_domain", "Function", "Function.snapshot", "DirichletBC", "assemble", "assemble_system", "solve", "QGauss"], "tested": ["triangle"]},
     {"operations": ["Triangulation.copy", "Triangulation.copy_triangulation"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["GridTools.move", "Triangulation.edit_vertices", "Triangulation.geometry_generation"], "tested": ["quad", "triangle", "volume"]},
+    {"operations": ["GridTools.minimal_cell_diameter", "GridTools.maximal_cell_diameter", "Triangulation.hmin", "Triangulation.hmax"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
     {"operations": ["QuadratureData"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["GridGenerator.hyper_cube", "GridGenerator.subdivided_hyper_rectangle"], "tested": ["interval", "quad", "volume"], "unsupported": ["triangle"]},
     {"operations": ["GridGenerator.hyper_L"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},

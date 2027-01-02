@@ -216,6 +216,20 @@ class Triangulation:
 
         return CellData(self, self._handle.cell_diameters())
 
+    @property
+    def hmin(self):
+        """Return the smallest active cell diameter with the default mapping."""
+        from ..dimensions import Dimensions
+
+        return Dimensions(self.dim, self.spacedim).GridTools.minimal_cell_diameter(self)
+
+    @property
+    def hmax(self):
+        """Return the largest active cell diameter with the default mapping."""
+        from ..dimensions import Dimensions
+
+        return Dimensions(self.dim, self.spacedim).GridTools.maximal_cell_diameter(self)
+
     def cells(self):
         """Return a restartable traversal including inactive parent cells."""
         return _native_operation(self._handle, "cells")()

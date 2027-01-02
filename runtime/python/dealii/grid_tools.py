@@ -1,12 +1,33 @@
 """Operations on existing triangulations."""
 
 from ._mesh_motion import _motion_backend
+from .assembly import _resolve_mapping
 from .dimensions import _check_dimensions
 from .model.objects import Function, Triangulation
 
 
+def _cell_diameter(tria, mapping, operation):
+    if not isinstance(tria, Triangulation):
+        raise TypeError("Expected a dealii Triangulation")
+    _check_dimensions(f"GridTools.{operation}", tria, mapping)
+    if not tria.n_active_cells():
+        raise ValueError("Cell diameters require a triangulation with active cells")
+    mapping = _resolve_mapping(tria, mapping, allow_curved=True)
+    return getattr(tria._handle, f"_{operation}")(mapping)
+
+
 class GridTools:
-    """Modify the geometry of native triangulations."""
+    """Measure and modify the geometry of native triangulations."""
+
+    @staticmethod
+    def minimal_cell_diameter(tria, *, mapping=None):
+        """Return the smallest active cell's native mapped-vertex diameter."""
+        return _cell_diameter(tria, mapping, "minimal_cell_diameter")
+
+    @staticmethod
+    def maximal_cell_diameter(tria, *, mapping=None):
+        """Return the largest active cell's native mapped-vertex diameter."""
+        return _cell_diameter(tria, mapping, "maximal_cell_diameter")
 
     @staticmethod
     def move(tria, du):
