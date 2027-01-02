@@ -84,6 +84,15 @@ rows. Active inhomogeneous and hanging-node constraints use active numbering.
 The interface predicate follows deal.II's directed edge-row to interior-column
 test, excluding both endpoints on selected Dirichlet boundaries.
 
+`MGMatrixBuilder` accumulates caller-computed local blocks from the level
+cells and retains the native matrices, their sparsity and per-level
+constraint snapshots. Each addition uses deal.II's matrix-only constrained
+scatter for the level matrix. The separate interface matrix accumulates the
+original local block entries selected by the directed interface predicate.
+Both contributions are staged before either matrix changes. A finalized
+hierarchy shares the same handler and level-generation checks as its
+individual matrices.
+
 ### Nodal expression interpolation
 
 A planar scalar destination obtains its interpolation points in native

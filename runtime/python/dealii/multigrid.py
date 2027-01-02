@@ -1,14 +1,15 @@
-"""Serial geometric multigrid constraints, coarse solves and relaxation."""
+"""Serial geometric multigrid constraints, assembly and solvers."""
 
 from collections.abc import Mapping, Sequence
-from numbers import Integral
+from dataclasses import dataclass
+from numbers import Integral, Real
 
 import numpy as np
 
 from .dimensions import _check_dimensions
 from .dof_tools import _boundary_ids
 from .index_set import IndexSet
-from .model.objects import DoFHandler, _native, _real_array
+from .model.objects import DoFHandler, FunctionSpace, _native, _real_array
 
 
 def _check_handler(dh, operation):
@@ -29,6 +30,12 @@ class MGConstrainedDoFs:
         _check_handler(dh, "MGConstrainedDoFs.initialize")
         self._handle.initialize(dh._handle)
         self._owner = dh
+
+    def _snapshot_for(self, dh):
+        result = MGConstrainedDoFs.__new__(MGConstrainedDoFs)
+        result._handle = self._handle._snapshot(dh._handle)
+        result._owner = dh
+        return result
 
     def clear(self):
         """Discard the current handler and the boundary and interface sets."""
@@ -241,3 +248,150 @@ class MGSmootherRelaxation:
         return np.asarray(self._handle.smooth(
             _integer(level, "level", 0), _coefficients(solution), _coefficients(rhs),
         ))
+
+
+class _LevelObjects(Sequence):
+    def __init__(self, views, values):
+        self._views = views
+        self._values = tuple(values)
+
+    def __len__(self):
+        self._views[0]._validated_handler()
+        return len(self._values)
+
+    def __getitem__(self, level):
+        size = len(self)
+        if isinstance(level, slice):
+            return self._values[level]
+        if isinstance(level, bool) or not isinstance(level, Integral):
+            raise TypeError("Expected an integer multigrid level")
+        if not 0 <= level < size:
+            raise IndexError("multigrid level is out of range")
+        return self._values[level]
+
+
+@dataclass(frozen=True)
+class _MGMatrixHierarchy:
+    """The level-numbered storage and constraints retained by MG assembly."""
+
+    patterns: _LevelObjects
+    matrices: _LevelObjects
+    interface_patterns: _LevelObjects
+    interface_matrices: _LevelObjects
+    level_constraints: _LevelObjects
+    _constraints: MGConstrainedDoFs
+
+    @property
+    def levels(self):
+        """The stable range of multigrid levels."""
+        return range(len(self.matrices))
+
+    @property
+    def constraints(self):
+        """Return an independent snapshot of boundary and refinement-edge selection."""
+        return self._constraints._snapshot_for(self._constraints._owner)
+
+
+def _compressed_level_matrix(dh, level, mg_constraints=None):
+    size = dh.n_dofs(level)
+    native = _native()
+    dynamic = native.DynamicSparsityPattern(size, size)
+    if mg_constraints is None:
+        MGTools.make_sparsity_pattern(dh, dynamic, level)
+    else:
+        MGTools.make_interface_sparsity_pattern(dh, mg_constraints, dynamic, level)
+    pattern = native.SparsityPattern()
+    pattern.copy_from(dynamic)
+    return pattern, native.SparseMatrix(pattern, backend="dealii")
+
+
+def _homogeneous_mg_constraints(space, conditions):
+    from .assembly import DirichletBC
+
+    dh = space.dof_handler
+    boundaries = set()
+    for condition in conditions:
+        if not isinstance(condition, DirichletBC) or condition.space.dof_handler is not dh:
+            raise ValueError("Multigrid boundary conditions must use the builder's DoF handler")
+        condition.space.validate_layout()
+        if not isinstance(condition.value, Real) or condition.value != 0:
+            raise ValueError("Multigrid assembly requires homogeneous scalar boundary values")
+        if condition.boundary == "on_boundary":
+            boundaries.update(space.triangulation.boundary_ids())
+        else:
+            boundaries.add(condition.boundary)
+    result = MGConstrainedDoFs()
+    result.initialize(dh)
+    if boundaries:
+        result.make_zero_boundary_constraints(dh, boundaries)
+    return result
+
+
+class MGMatrixBuilder:
+    """Assemble user-supplied cell blocks into a planar scalar multigrid hierarchy.
+
+    Distribute multigrid DoFs before construction. Pass homogeneous scalar
+    Dirichlet conditions or an initialized MGConstrainedDoFs snapshot for the
+    same handler. Each call to add uses a DoFLevelCell and its local basis
+    ordering. Finalize to obtain the level and directed interface matrices
+    with their native sparsity and constraints.
+    """
+
+    def __init__(self, space, *, bcs=(), constraints=None):
+        if not isinstance(space, FunctionSpace):
+            raise TypeError("Expected a dealii FunctionSpace")
+        _check_dimensions("MGMatrixBuilder", space)
+        views = space.levels()
+        if not views:
+            raise ValueError("Multigrid assembly requires a populated level layout")
+        conditions = tuple(bcs)
+        if constraints is not None:
+            if conditions:
+                raise ValueError("Choose bcs or explicit multigrid constraints")
+            if not isinstance(constraints, MGConstrainedDoFs):
+                raise TypeError("Expected a dealii MGConstrainedDoFs")
+            mg = constraints._snapshot_for(space.dof_handler)
+        else:
+            mg = _homogeneous_mg_constraints(space, conditions)
+
+        levels = range(len(views))
+        patterns, matrices = zip(*(
+            _compressed_level_matrix(space.dof_handler, level) for level in levels
+        ))
+        interface_patterns, interface_matrices = zip(*(
+            _compressed_level_matrix(space.dof_handler, level, mg) for level in levels
+        ))
+        self._result = _MGMatrixHierarchy(
+            _LevelObjects(views, patterns),
+            _LevelObjects(views, matrices),
+            _LevelObjects(views, interface_patterns),
+            _LevelObjects(views, interface_matrices),
+            _LevelObjects(views, (mg.level_constraints(level) for level in levels)),
+            mg,
+        )
+        self._finalized = False
+
+    def _open(self):
+        if self._finalized:
+            raise ValueError("The multigrid matrix builder is already finalized")
+        return self._result
+
+    def add(self, cell, local_matrix):
+        """Accumulate one level cell and its original directed interface entries."""
+        result = self._open()
+        native = _native()
+        if not isinstance(cell, native.DoFLevelCell):
+            raise TypeError("Expected a dealii DoFLevelCell")
+        level = cell.level
+        native._scatter_mg_level_cell(
+            result.level_constraints[level], result._constraints._handle,
+            cell, np.asarray(local_matrix), result.matrices[level],
+            result.interface_matrices[level],
+        )
+
+    def finalize(self):
+        """Finish assembly and return the owned multigrid matrix hierarchy."""
+        result = self._open()
+        len(result.matrices)
+        self._finalized = True
+        return result

@@ -359,6 +359,44 @@ uses its own hanging-node relations and may have inhomogeneous boundary
 data. Reinitialize after a mesh change or redistribution. `clear()` drops
 the current selection and handler.
 
+### Assemble multigrid matrices from cell blocks
+
+Use `MGMatrixBuilder` after distributing level DoFs on a serial planar
+scalar Q1 space. The example uses NumPy as `np` and fixes boundary ID 0
+for homogeneous corrections.
+
+```python
+dh = V.dof_handler
+dh.distribute_mg_dofs()
+builder = d.MGMatrixBuilder(V, bcs=[d.DirichletBC(V, 0.0, 0)])
+fe = d.FEValues(V, d.QGauss(2))
+for level in V.levels():
+    for cell in level.cells():
+        fe.reinit(cell)
+        gradients = fe.shape_gradients
+        local = np.einsum("q,qid,qjd->ij", fe.JxW, gradients, gradients)
+        builder.add(cell, local)
+mg = builder.finalize()
+A0 = mg.matrices[0]
+E0 = mg.interface_matrices[0]
+```
+
+The hierarchy exposes `levels`, `patterns`, `interface_patterns` and
+`level_constraints` alongside the native sparse matrices. The
+`constraints` property returns an independent snapshot of the boundary
+and refinement-edge selection. Supply an initialized
+`MGConstrainedDoFs` using `constraints=` to choose that selection
+explicitly. A mesh change or redistribution invalidates the hierarchy
+and any level matrices retained separately.
+
+For direct assembly, allocate matrices from the patterns made by
+`MGTools`. Use `level_constraints.distribute_local_to_global(local, cell, matrix)`
+to add the constrained block to its level matrix. Select the corresponding
+original local entries using `is_interface_matrix_entry(level, row, column)`
+and pass them to the interface matrix's `add` operation. The row is the
+refinement-edge DoF and the column is the interior DoF. Empty interfaces
+produce a zero operator with the same level dimensions.
+
 ### Meshes with cells removed
 
 `d.GridGenerator.create_triangulation_with_removed_cells(source, cells, destination)`

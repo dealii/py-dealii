@@ -1,4 +1,5 @@
-#include "assembly/system_constraints.h"
+#include "assembly/explicit_cell_scatter.h"
+#include "discretization/dof_cells.h"
 #include "discretization/sparsity_patterns.h"
 
 #include <deal.II/multigrid/mg_constrained_dofs.h>
@@ -15,6 +16,9 @@ namespace py_dealii
   {
     using ConstraintState = assembly::LayoutConstraints<DofLayout, 2>;
     using DofIndex = dealii::types::global_dof_index;
+    using LevelMatrix = assembly::SparseOperator<DofLayout>;
+    using assembly::explicit_scatter::CheckSparsity;
+    using assembly::explicit_scatter::PendingMatrix;
 
     class MGConstraints
     {
@@ -59,6 +63,12 @@ namespace py_dealii
         if (layout.get() != &owner)
           throw std::invalid_argument("multigrid constraints belong to another DoF handler");
         return constraints;
+      }
+
+      std::shared_ptr<MGConstraints> snapshot(const DofLayout &owner) const
+      {
+        native(owner);
+        return std::make_shared<MGConstraints>(*this);
       }
 
       void make_zero_boundary_constraints(const DofLayout &owner,
@@ -112,6 +122,88 @@ namespace py_dealii
       }
     };
 
+    dealii::FullMatrix<double>
+    read_level_block(const nb::object &block, const std::size_t n)
+    {
+      const auto numpy = nb::module_::import_("numpy");
+      const auto values = assembly::explicit_scatter::as_array(numpy, block);
+      if (!values.attr("shape").equal(nb::make_tuple(n, n)))
+        throw std::invalid_argument("local matrix shape must match the multigrid cell DoF count");
+      const auto entries = assembly::explicit_scatter::local_values<2>(numpy, values);
+      dealii::FullMatrix<double> local(n, n);
+      for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = 0; j < n; ++j)
+          {
+            if (!std::isfinite(entries(i, j)))
+              throw std::invalid_argument("local matrix entries must be finite");
+            local(i, j) = entries(i, j);
+          }
+      return local;
+    }
+
+    void stage_constrained_level_block(const ConstraintState &state,
+                                       const dealii::FullMatrix<double> &local,
+                                       const std::vector<DofIndex> &indices,
+                                       const LevelMatrix &target, PendingMatrix &pending)
+    {
+      CheckSparsity pattern(target.entries.get_sparsity_pattern());
+      state.constraints.add_entries_local_to_global(indices, pattern, false);
+      state.constraints.distribute_local_to_global(local, indices, pending);
+    }
+
+    void scatter_level_cell(const ConstraintState &state, const nb::object &block,
+                            const DoFLevelCell &cell, LevelMatrix &target)
+    {
+      const auto &owner = *cell.dof_handler();
+      const auto level = cell.native_level_cell()->level();
+      state.validate_for_level(owner, level);
+      target.validate_level_layout(owner, level);
+      target.require_uncondensed();
+      const auto indices = cell.dof_indices();
+      const auto local = read_level_block(block, indices.size());
+
+      PendingMatrix pending(target.entries);
+      stage_constrained_level_block(state, local, indices, target, pending);
+      pending.commit();
+      target.mark_constrained();
+    }
+
+    void scatter_level_and_interface_cell(const ConstraintState &state,
+                                          const MGConstraints &constraints,
+                                          const DoFLevelCell &cell,
+                                          const nb::object &block,
+                                          LevelMatrix &target, LevelMatrix &interface)
+    {
+      const auto &owner = *cell.dof_handler();
+      const auto level = cell.native_level_cell()->level();
+      state.validate_for_level(owner, level);
+      const auto &boundary = constraints.native(owner);
+      target.validate_level_layout(owner, level);
+      interface.validate_level_layout(owner, level);
+      target.require_uncondensed();
+      interface.require_uncondensed();
+      if (&target == &interface)
+        throw std::invalid_argument("level and interface matrices must be distinct");
+
+      const auto indices = cell.dof_indices();
+      const auto local = read_level_block(block, indices.size());
+      PendingMatrix level_values(target.entries), interface_values(interface.entries);
+      stage_constrained_level_block(state, local, indices, target, level_values);
+      const auto &pattern = interface.entries.get_sparsity_pattern();
+      for (std::size_t i = 0; i < indices.size(); ++i)
+        for (std::size_t j = 0; j < indices.size(); ++j)
+          if (boundary.is_interface_matrix_entry(level, indices[i], indices[j]))
+            {
+              if (!pattern.exists(indices[i], indices[j]))
+                throw std::invalid_argument("interface sparsity is missing a required multigrid coupling");
+              interface_values.add(indices[i], indices[j], local(i, j));
+            }
+
+      level_values.commit();
+      interface_values.commit();
+      target.mark_constrained();
+    }
+
     void make_level_pattern(const std::shared_ptr<DofLayout> &owner,
                             const MGConstraints *constraints,
                             DynamicPattern &output, const std::int64_t level)
@@ -146,11 +238,19 @@ namespace py_dealii
       .def(nb::init<>())
       .def("initialize", &MGConstraints::initialize)
       .def("clear", &MGConstraints::clear)
+      .def("_snapshot", &MGConstraints::snapshot)
       .def("make_zero_boundary_constraints", &MGConstraints::make_zero_boundary_constraints)
       .def("get_refinement_edge_indices", &MGConstraints::get_refinement_edge_indices)
       .def("get_boundary_indices", &MGConstraints::get_boundary_indices)
       .def("is_interface_matrix_entry", &MGConstraints::is_interface_matrix_entry)
       .def("level_constraints", &MGConstraints::level_constraints);
+    auto affine = nb::borrow<nb::class_<ConstraintState>>(module.attr("AffineConstraints"));
+    affine.def("distribute_local_to_global", &scatter_level_cell,
+               "local_matrix"_a, "cell"_a, "matrix"_a,
+               "Add a cell matrix to its constrained multigrid level.");
+    module.def("_scatter_mg_level_cell", &scatter_level_and_interface_cell,
+               "level_constraints"_a, "mg_constraints"_a, "cell"_a, "local_matrix"_a,
+               "matrix"_a, "interface_matrix"_a);
     module.def("_make_mg_sparsity_pattern", &make_level_pattern,
                "layout"_a, "constraints"_a.none(), "pattern"_a, "level"_a);
   }
