@@ -1,4 +1,5 @@
 #include "assembly/system_constraints.h"
+#include "discretization/multigrid_transfer.h"
 #include "discretization/sparsity_patterns.h"
 
 #include <deal.II/multigrid/mg_constrained_dofs.h>
@@ -153,5 +154,10 @@ namespace py_dealii
       .def("level_constraints", &MGConstraints::level_constraints);
     module.def("_make_mg_sparsity_pattern", &make_level_pattern,
                "layout"_a, "constraints"_a.none(), "pattern"_a, "level"_a);
+    register_multigrid_transfer(module);
+    module.def("_build_mg_transfer",
+               [](const std::shared_ptr<DofLayout> &owner, const MGConstraints &constraints) {
+                 return std::make_shared<MGTransferState>(owner, constraints.native(*owner));
+               }, "layout"_a, "constraints"_a);
   }
 }
