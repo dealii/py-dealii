@@ -1,10 +1,14 @@
 """Write finite element, derived and active-cell fields with deal.II's DataOut."""
 
+import math
 import os
 import re
-from numbers import Integral
+from numbers import Integral, Real
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
+from typing import NamedTuple
+from uuid import uuid4
 
 from ufl import classes
 
@@ -12,7 +16,7 @@ from dealii_ufl.forms import FormLoweringError
 
 from .binding.output import OutputExpression, bind_output_expression
 from .cell_data import CellData
-from .dimensions import _check_dimensions, _current_dimensions, _native_backend
+from .dimensions import _check_dimensions, _current_dimensions, _in_dimensions, _native_backend
 from .model.objects import DoFHandler, Function
 
 
@@ -184,6 +188,14 @@ class DataOut:
                 raise OSError(f"Could not write VTU output to {destination}") from error
             os.replace(temporary, destination)
 
+    def time_series(self, path, *, n_subdivisions=None, mapping=None, invalid="raise"):
+        """Create a PVD context manager on this dimension pair.
+
+        Supply the named fields to each append. A successful exit publishes
+        the collection and its numbered VTUs together.
+        """
+        return _TimeSeries(self._pair, path, n_subdivisions, mapping, invalid)
+
     def to_pyvista(self, *, invalid="raise"):
         """Return an independent PyVista UnstructuredGrid from the native patches."""
         try:
@@ -199,6 +211,111 @@ class DataOut:
         grid.point_data.update(point_data)
         grid.cell_data.update(patches.cell_arrays())
         return grid
+
+
+class _Frame(NamedTuple):
+    time: float
+    path: str
+
+
+class _TimeSeries:
+    def __init__(self, pair, path, n_subdivisions, mapping, invalid):
+        self._pair = pair
+        self._path = Path(path).absolute()
+        if self._path.suffix.lower() != ".pvd":
+            raise ValueError("a DataOut time series needs a .pvd path")
+        self._options = dict(n_subdivisions=n_subdivisions, mapping=mapping, invalid=invalid)
+        self._directory = f"frames-{uuid4().hex}"
+        self._work = None
+        self._used = False
+        self._published = False
+        self._schema = None
+        self._records = []
+        self._lock = Lock()
+
+    @property
+    def frames(self):
+        """Return immutable (time, relative POSIX path) records after publication."""
+        with self._lock:
+            return tuple(self._records) if self._published else ()
+
+    def __enter__(self):
+        with self._lock:
+            if self._used:
+                raise RuntimeError("a DataOut time series may only be entered once")
+            self._work = TemporaryDirectory(prefix=".py-dealii-series-", dir=self._path.parent)
+            self._used = True
+            return self
+
+    def append(self, time, /, **fields):
+        """Write one frame's current field values at a strictly increasing time."""
+        with self._lock:
+            if self._work is None:
+                raise RuntimeError("append must be called inside a DataOut time series context")
+            if isinstance(time, bool) or not isinstance(time, Real):
+                raise TypeError("frame time must be a real number")
+            try:
+                time = float(time)
+            except OverflowError as error:
+                raise ValueError("frame time must be finite") from error
+            if not math.isfinite(time):
+                raise ValueError("frame time must be finite")
+            if self._records and time <= self._records[-1].time:
+                raise ValueError("frame times must be strictly increasing")
+
+            output = _in_dimensions(DataOut, self._pair)(**fields)
+            schema = self._field_schema(output)
+            if self._schema is not None and schema != self._schema:
+                raise ValueError("frame field names, associations and shapes must match the first frame")
+            output.build_patches(**self._options)
+            relative = f"{self._directory}/frame-{len(self._records):06d}.vtu"
+            destination = Path(self._work.name) / relative
+            destination.parent.mkdir(exist_ok=True)
+            try:
+                output.write_vtu(destination, invalid=self._options["invalid"])
+            except OSError:
+                destination.unlink(missing_ok=True)
+                raise
+            self._records.append(_Frame(time, relative))
+            self._schema = schema
+
+    def _field_schema(self, output):
+        names = {name: ("cell", (), False) for name in output._cell_fields}
+        for name, value in output._fields.items():
+            if isinstance(value, Function):
+                components = value.function_space.finite_element.n_components
+                names[name] = ("point", () if components == 1 else (components,), False)
+            else:
+                shape = value.lowered.pointwise.output_shape
+                names[name] = ("point", shape, self._options["invalid"] == "mask")
+        return names
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        with self._lock:
+            try:
+                if exc_type is None:
+                    self._publish()
+            finally:
+                self._work.cleanup()
+                self._work = None
+
+    def _publish(self):
+        if not self._records:
+            raise ValueError("a DataOut time series needs at least one frame")
+        work = Path(self._work.name)
+        collection = work / "collection.pvd"
+        try:
+            _native_backend(self._pair)._write_pvd_record(collection, self._records)
+        except (OSError, RuntimeError) as error:
+            raise OSError(f"Could not write PVD collection to {self._path}") from error
+        assets = self._path.parent / self._directory
+        os.replace(work / self._directory, assets)
+        try:
+            os.replace(collection, self._path)
+        except OSError:
+            os.replace(assets, work / self._directory)
+            raise
+        self._published = True
 
 
 def write_vtu(path, **fields):
