@@ -324,6 +324,15 @@ namespace py_dealii
   }
 
   template <int dim>
+  void
+  TriangulationCellHandle<dim>::set_material_id(const std::uint64_t id) const
+  {
+    if (id >= dealii::numbers::invalid_material_id)
+      throw std::invalid_argument("material_id is outside the native material ID range");
+    active_cell()->set_material_id(static_cast<dealii::types::material_id>(id));
+  }
+
+  template <int dim>
   bool
   TriangulationCellHandle<dim>::has_children() const
   {

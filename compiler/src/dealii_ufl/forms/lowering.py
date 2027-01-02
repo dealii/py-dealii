@@ -15,6 +15,7 @@ from ufl.corealg.traversal import unique_pre_traversal
 from ufl.domain import extract_domains
 
 from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
+from ..material import MaterialParameter
 from ..particles import ParticleSamples, _particle_property_space
 
 
@@ -240,7 +241,8 @@ class _Factorization:
             return self._input("coefficient", self.coefficient_numbers[terminal], slot)
 
         if isinstance(terminal, classes.Constant) and axis is None:
-            return self._input("constant", self.constant_numbers[terminal], slot)
+            source = "material" if isinstance(terminal, MaterialParameter) else "constant"
+            return self._input(source, self.constant_numbers[terminal], slot)
 
         if isinstance(terminal, classes.SpatialCoordinate) and axis is None:
             return self._input("coordinate", 0, slot)
@@ -529,6 +531,8 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
     ):
         raise FormLoweringError("An integrand references a foreign UFL mesh domain")
     for node in unique_pre_traversal(integrand):
+        if isinstance(node, MaterialParameter) and kind not in {"cell", "exterior_facet"}:
+            raise FormLoweringError("MaterialCoefficient requires a cell or exterior facet integral")
         if (isinstance(node, (classes.CellAvg, classes.FacetAvg))
                 or (kind != "interior_facet" and isinstance(node, classes.Restricted))):
             raise FormLoweringError("Restrictions, jumps and averages are not supported")

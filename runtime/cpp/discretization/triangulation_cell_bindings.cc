@@ -19,7 +19,7 @@ namespace py_dealii
   namespace
   {
     std::uint64_t
-    face_id(const nb::handle value, const char *name, const char *range_error)
+    unsigned_id(const nb::handle value, const char *name, const char *range_error)
     {
       const auto integer = nb::module_::import_("numbers").attr("Integral");
       const int valid = PyObject_IsInstance(value.ptr(), integer.ptr());
@@ -42,17 +42,17 @@ namespace py_dealii
     std::uint64_t
     boundary_id(const nb::handle value)
     {
-      return face_id(value,
-                     "boundary_id must be an integer",
-                     "boundary_id is outside the native boundary ID range");
+      return unsigned_id(value,
+                         "boundary_id must be an integer",
+                         "boundary_id is outside the native boundary ID range");
     }
 
     void
     set_manifold_id(const TriangulationFace &face, const nb::handle id)
     {
-      face.set_manifold_id(face_id(id,
-                                   "manifold_id must be an integer",
-                                   "manifold_id is outside the native manifold ID range"));
+      face.set_manifold_id(unsigned_id(id,
+                                       "manifold_id must be an integer",
+                                       "manifold_id is outside the native manifold ID range"));
     }
 
     void
@@ -204,7 +204,11 @@ namespace py_dealii
       .def_prop_ro("vertices", &Cell::vertices)
       .def_prop_ro("diameter", &Cell::diameter)
       .def_prop_ro("measure", &Cell::measure)
-      .def_prop_ro("material_id", &Cell::material_id)
+      .def_prop_rw("material_id", &Cell::material_id, [](const Cell &value, nb::handle id) {
+        value.set_material_id(unsigned_id(id,
+                                          "material_id must be an integer",
+                                          "material_id is outside the native ID range"));
+      })
       .def_prop_ro("has_children", &Cell::has_children)
       .def("children", &Cell::children);
 

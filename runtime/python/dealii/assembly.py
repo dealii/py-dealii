@@ -347,6 +347,8 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
             source, operand = inp.source, inp.slot.component[0]
         elif inp.source == "cell_diameter":
             source, operand = inp.source, 0
+        elif inp.source == "material":
+            source, operand = inp.source, inp.number
         elif inp.slot.quantity == "hessian":
             axes = "xyz"
             source = f"d{axes[inp.slot.axis]}{axes[inp.slot.second_axis]}"
@@ -385,6 +387,7 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
         prepared.constant_inputs.tolist(),
         [c.values.tolist() for c in prepared.coefficients],
         coefficient_layouts,
+        **({"material_tables": prepared.material_tables} if prepared.material_tables else {}),
     )
 
 

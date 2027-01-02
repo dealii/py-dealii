@@ -85,6 +85,7 @@ _LINEAR_OPERATIONS = {
     "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace", "Function",
     "Constant", "DirichletBC", "bind_form", "assemble", "assemble_system",
     "rebind",
+    "MaterialCoefficient",
     "prepare_constraints", "apply_constraints", "update_constraints", "solve", "BlockFunctionSpace",
 }
 

@@ -26,6 +26,8 @@ apply_matrix_free_components(const DofLayout &layout, const Mapping &mapping,
       const auto &input = form.inputs[i];
       if (input.source == KernelForm::Source::cell_diameter)
         throw std::invalid_argument("CellDiameter is unsupported in MatrixFree actions");
+      if (input.source == KernelForm::Source::material)
+        throw std::invalid_argument("MaterialCoefficient is unsupported in MatrixFree actions");
       if (input.source != KernelForm::Source::constant &&
           input.source != KernelForm::Source::coordinate &&
           input.component >= n_components)
