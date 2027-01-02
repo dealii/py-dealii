@@ -61,8 +61,9 @@ def test_mixed_system_keeps_degree_and_component_order(pairs, width):
         for component in range(element.n_components)
     ] == [list(range(9))] * pm + [list(range(4))] * qm
 
-    with pytest.raises(NotImplementedError, match="mixed FESystem"):
-        d.FunctionSpace(mesh, element, handler)
+    mixed = d.FunctionSpace(mesh, element, handler)
+    assert mixed.dof_handler is handler
+    assert (mixed.sub(0).n_dofs, mixed.sub(1).n_dofs) == (9 * pm, 4 * qm)
     for evaluator in (d.FEValues, d.FEFaceValues, d.FESubfaceValues):
         with pytest.raises(ValueError, match="mixed FESystem"):
             evaluator(d.MappingQ1(), element, d.QGauss(2))

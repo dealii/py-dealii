@@ -259,10 +259,17 @@ namespace py_dealii
           }), nb::arg("degree"));
       }
 
-    const auto checked_base = [](const nb::handle base) -> const ScalarElement & {
-      const ScalarElement *element = nullptr;
+    const auto checked_base = [](const nb::handle base) -> const Element & {
+      const Element *element = nullptr;
       if (nb::try_cast(base, element) && element)
-        return *element;
+        {
+          if (dynamic_cast<const ScalarElement *>(element) ||
+              dynamic_cast<const DiscontinuousElement *>(element))
+            return *element;
+          if constexpr (dim == 2 && spacedim == 2)
+            if (dynamic_cast<const dealii::FE_RaviartThomas<dim> *>(element))
+              return *element;
+        }
       if (nb::hasattr(base, "dim") && nb::hasattr(base, "spacedim"))
         {
           const auto actual_dim = nb::cast<int>(base.attr("dim"));
@@ -273,7 +280,7 @@ namespace py_dealii
               std::to_string(spacedim) + "), got (" + std::to_string(actual_dim) + ", " +
               std::to_string(actual_spacedim) + ")");
         }
-      throw nb::type_error("FESystem expects a native FE_Q base element");
+      throw nb::type_error("FESystem expects a native FE_Q, FE_DGQ, or Raviart–Thomas base element");
     };
     const auto checked_multiplicity = [](const nb::handle count,
                                          const unsigned int dofs_per_copy,
@@ -298,10 +305,11 @@ namespace py_dealii
       .def(nb::new_([checked_base, make_system](
                       const nb::handle base,
                       const nb::typed<nb::handle, nb::int_> multiplicity) {
-        const DiscontinuousElement *discontinuous = nullptr;
-        if (nb::try_cast(base, discontinuous) && discontinuous)
-          return make_system(*discontinuous, multiplicity);
-        return make_system(checked_base(base), multiplicity);
+        const auto &element = checked_base(base);
+        if (!dynamic_cast<const ScalarElement *>(&element) &&
+            !dynamic_cast<const DiscontinuousElement *>(&element))
+          throw nb::type_error("a one-base FESystem expects a native FE_Q or FE_DGQ element");
+        return make_system(element, multiplicity);
       }), nb::arg("base_element"), nb::arg("multiplicity"))
       .def(nb::new_([checked_base, checked_multiplicity](
                       const nb::handle first_base, const nb::handle first_multiplicity,
@@ -328,12 +336,24 @@ namespace py_dealii
           elements.append(nb::make_tuple(fe.base_element(i).degree, fe.element_multiplicity(i)));
         return nb::tuple(elements);
       })
+      .def("base_element", [](const SystemElement &fe, const unsigned int i) -> const Element & {
+        if (i >= fe.n_base_elements())
+          throw nb::index_error("FESystem base element index is out of range");
+        return fe.base_element(i);
+      }, nb::arg("index"), nb::rv_policy::reference_internal)
       .def_prop_ro("is_mixed", &is_mixed_system<dim, spacedim>)
       .def_prop_ro("is_discontinuous", &is_discontinuous_system<dim, spacedim>)
       .def("system_to_component_index", [](const SystemElement &fe, const unsigned int i) {
         if (i >= fe.n_dofs_per_cell())
           throw nb::index_error("FESystem local DoF index is out of range");
+        if (!fe.is_primitive(i))
+          throw std::invalid_argument("the selected FESystem DoF is nonprimitive");
         return fe.system_to_component_index(i);
+      }, nb::arg("index"))
+      .def("system_to_base_index", [](const SystemElement &fe, const unsigned int i) {
+        if (i >= fe.n_dofs_per_cell())
+          throw nb::index_error("FESystem local DoF index is out of range");
+        return fe.system_to_base_index(i);
       }, nb::arg("index"));
     nb::borrow<nb::class_<ScalarElement, Element>>(nb::type<ScalarElement>())
       .def("__pow__", make_system, nb::arg("multiplicity"), nb::is_operator());
@@ -354,6 +374,38 @@ namespace py_dealii
       }, nb::arg("target_component"))
       .def("_block_wise", [](DofLayout &layout) {
         return own_dof_permutation(layout.block_wise());
+      })
+      .def("_system_field_indices", [](const DofLayout &layout) {
+        using Index = dealii::types::global_dof_index;
+        const auto &native = layout.native();
+        const auto *fe = dynamic_cast<const SystemElement *>(&native.get_fe());
+        if (!fe || !is_mixed_system(*fe))
+          throw std::invalid_argument("field indices require a mixed FESystem layout");
+        const auto invalid = dealii::numbers::invalid_unsigned_int;
+        std::vector<unsigned int> fields(native.n_dofs(), invalid);
+        std::vector<Index> local(fe->n_dofs_per_cell());
+        std::vector<unsigned int> local_fields(local.size());
+        for (unsigned int i = 0; i < local_fields.size(); ++i)
+          local_fields[i] = fe->system_to_base_index(i).first.first;
+        for (const auto &cell : native.active_cell_iterators())
+          {
+            cell->get_dof_indices(local);
+            for (unsigned int i = 0; i < local.size(); ++i)
+              {
+                auto &field = fields[local[i]];
+                if (field != invalid && field != local_fields[i])
+                  throw std::logic_error("a mixed DoF belongs to more than one field");
+                field = local_fields[i];
+              }
+          }
+        std::vector<std::vector<Index>> result(fe->n_base_elements());
+        for (Index i = 0; i < fields.size(); ++i)
+          {
+            if (fields[i] == invalid)
+              throw std::logic_error("a mixed DoF has no field");
+            result[fields[i]].push_back(i);
+          }
+        return result;
       })
       .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
     if constexpr (dim == 2 && spacedim == 2)

@@ -490,10 +490,11 @@ class FunctionSpace(ufl.FunctionSpace):
     The explicit `"DGQ"` spelling selects tensor-product cells.
     """
 
-    def __init__(self, triangulation, element, degree_or_handler):
+    def __init__(self, triangulation, element, degree_or_handler=None):
         self._initialize(triangulation, element, degree_or_handler)
 
-    def _initialize(self, triangulation, element, degree_or_handler, *, vector=False, shape=None):
+    def _initialize(self, triangulation, element, degree_or_handler, *, vector=False,
+                    shape=None, ordering="block_wise"):
         _check_dimensions("FunctionSpace", triangulation, element, degree_or_handler)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
@@ -512,12 +513,22 @@ class FunctionSpace(ufl.FunctionSpace):
             handler.distribute_dofs(element)
         else:
             handler = degree_or_handler
-            if not isinstance(handler, DoFHandler):
-                raise TypeError("Expected a dealii DoFHandler")
 
         native = _native()
+        mixed = None
         if isinstance(element, native.FESystem) and element.is_mixed:
-            raise NotImplementedError("FunctionSpace does not support mixed FESystem elements")
+            if (triangulation.dim, triangulation.spacedim) != (2, 2):
+                raise NotImplementedError("mixed spaces are available for planar quadrilaterals")
+            from .mixed_spaces import _describe_mixed_element
+
+            mixed = _describe_mixed_element(element, cell)
+        if handler is None and mixed is not None:
+            handler = DoFHandler(triangulation)
+            handler.distribute_dofs(element)
+            if ordering == "block_wise":
+                handler._handle._block_wise()
+        if not isinstance(handler, DoFHandler):
+            raise TypeError("Expected a dealii DoFHandler")
 
         if handler.triangulation is not triangulation:
             raise ValueError("The DoF handler belongs to a different triangulation")
@@ -528,8 +539,9 @@ class FunctionSpace(ufl.FunctionSpace):
             or isinstance(element, getattr(native, "FE_SimplexDGP", ()))
             or (isinstance(element, native.FESystem) and element.is_discontinuous)
         )
-        if (element.degree < 1 and not discontinuous
-                or not discontinuous and not 1 <= element.n_components <= triangulation.spacedim):
+        if mixed is None and not discontinuous and (
+            element.degree < 1 or not 1 <= element.n_components <= triangulation.spacedim
+        ):
             raise ValueError(
                 f"Expected a positive degree element with up to {triangulation.spacedim} components"
             )
@@ -550,7 +562,34 @@ class FunctionSpace(ufl.FunctionSpace):
             symbolic_type = _RaviartThomasElement
         else:
             symbolic_type = _DiscontinuousLagrangeElement if discontinuous else _LagrangeElement
-        super().__init__(domain, symbolic_type(element.degree, cell, shape))
+        if mixed is not None:
+            self._mixed_field_indices = tuple(
+                tuple(indices) for indices in handler._handle._system_field_indices()
+            )
+            super().__init__(domain, mixed)
+        else:
+            super().__init__(domain, symbolic_type(element.degree, cell, shape))
+
+    def __mul__(self, other):
+        if not isinstance(other, FunctionSpace):
+            return NotImplemented
+        from .mixed_spaces import MixedFunctionSpace
+
+        return MixedFunctionSpace((self, other))
+
+    def sub(self, index):
+        """Select a checked field of a mixed parent."""
+        self.validate_layout()
+        from .mixed_spaces import MixedSubspace
+
+        fields = getattr(self, "_mixed_field_indices", None)
+        if fields is None:
+            raise TypeError("sub requires a mixed FunctionSpace")
+        if isinstance(index, bool) or not isinstance(index, Integral):
+            raise TypeError("the mixed field index must be an integer")
+        if not 0 <= index < len(fields):
+            raise IndexError("mixed field index out of range")
+        return MixedSubspace(self, int(index))
 
     @property
     def triangulation(self):
