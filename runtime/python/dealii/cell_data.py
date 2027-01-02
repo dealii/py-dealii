@@ -5,6 +5,7 @@ from operator import index
 
 import numpy as np
 
+from .dimensions import Dimensions, _check_dimensions, _native_backend
 from .model.objects import Triangulation, _native
 
 
@@ -14,6 +15,7 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
     def __init__(self, tria, values=None):
         if not isinstance(tria, Triangulation):
             raise TypeError("CellData expects a dealii Triangulation")
+        _check_dimensions("CellData", tria)
         if values is None:
             self._handle = _native()._CellData(tria._handle)
             self._value_shape = ()
@@ -62,7 +64,8 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
         return (len(self), *self._value_shape)
 
     def _index(self, key):
-        if isinstance(key, _native().TriangulationCell):
+        tria = self.triangulation
+        if isinstance(key, _native_backend((tria.dim, tria.spacedim)).TriangulationCell):
             return self._handle.index(key)
         if isinstance(key, (bool, np.bool_)):
             raise TypeError("CellData expects an integer index or a cell")
@@ -105,19 +108,21 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
         if not indices or len(indices) > len(self.value_shape):
             raise ValueError("component selection needs one index per selected value axis")
         selected = tuple(index(i) for i in indices)
-        return CellData(self.triangulation, np.asarray(self)[(slice(None), *selected)])
+        return self._wrap_values(np.asarray(self)[(slice(None), *selected)])
 
     def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
         if method not in {"__call__", "reduce"} or ufunc.signature is not None:
             return NotImplemented
         if kwargs.get("out") is not None:
             raise TypeError("CellData NumPy operations do not write to out")
+        tria = self.triangulation
         arrays = []
         is_cell_data = []
         for value in inputs:
             associated = isinstance(value, CellData)
             if associated:
-                value._handle.validate_for(self.triangulation._handle)
+                _check_dimensions("CellData NumPy operations", value, expected=(tria.dim, tria.spacedim))
+                value._handle.validate_for(tria._handle)
             arrays.append(np.asarray(value))
             is_cell_data.append(associated)
         if method == "reduce":
@@ -147,7 +152,8 @@ class CellData(np.lib.mixins.NDArrayOperatorsMixin):
         if isinstance(result, np.ndarray) and result.ndim and result.dtype.kind in "iuf":
             if result.shape[0] != len(self):
                 raise ValueError("the NumPy result does not preserve the CellData cell axis")
-            return CellData(self.triangulation, result)
+            tria = self.triangulation
+            return Dimensions(tria.dim, tria.spacedim).CellData(tria, result)
         return result
 
     def _wrap_reduction(self, result, axis):

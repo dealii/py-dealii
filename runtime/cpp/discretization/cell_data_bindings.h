@@ -5,6 +5,7 @@
 
 namespace py_dealii
 {
+  template <int dim>
   void register_cell_data(nanobind::module_ &module);
 } // namespace py_dealii
 

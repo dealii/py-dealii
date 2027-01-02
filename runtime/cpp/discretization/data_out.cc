@@ -164,7 +164,7 @@ namespace py_dealii
       }
 
       void
-      set_cell_fields(const std::vector<std::pair<std::string, const CellData *>> &fields)
+      set_cell_fields(const std::vector<std::pair<std::string, const CellDataHandle<dim> *>> &fields)
       {
         const auto &mesh = *layout->triangulation();
         const auto &tria = mesh.native();
@@ -266,7 +266,7 @@ namespace py_dealii
           .def("write_vtu", &Patches::write_vtu, nb::arg("path"))
           .def("vtk_arrays", &Patches::vtk_arrays)
           .def("cell_arrays", &Patches::cell_arrays);
-        if constexpr (dim == 2 && spacedim == 2)
+        if constexpr (dim == spacedim && (dim == 2 || dim == 3))
           patches.def("_set_cell_fields", &Patches::set_cell_fields, nb::arg("fields"));
         module.def("_build_data_out_patches",
                    [](std::shared_ptr<typename Patches::Layout> layout,
