@@ -93,7 +93,7 @@
     {"operations": ["evaluate", "Function.gradient_at"], "tested": ["curve3"]},
     {"operations": ["VectorTools.point_value", "Function.at", "VectorTools.create_point_source_vector"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
     {"operations": ["VectorTools.interpolate_boundary_values", "Triangulation.boundary_ids"], "tested": ["interval", "curve2", "curve3", "quad", "triangle", "surface", "volume"]},
-    {"operations": ["assemble_residual", "assemble_tangent", "assemble_nonlinear_system", "newton_solve", "Function.assign", "Function.edit", "Constant", "Constant.assign", "Constant.snapshot", "prepare_constraints", "apply_constraints", "update_constraints"], "tested": ["quad"]},
+    {"operations": ["assemble_residual", "assemble_tangent", "assemble_nonlinear_system", "newton_solve", "NewtonSolver", "Function.assign", "Function.edit", "Constant", "Constant.assign", "Constant.snapshot", "prepare_constraints", "apply_constraints", "update_constraints"], "tested": ["quad"]},
     {"operations": ["Function.swap"], "tested": ["quad"]}
   ],
   "variants": {

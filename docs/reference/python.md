@@ -3169,7 +3169,8 @@ and resets the current and previous times and the step count.
 
 ```text wrap
 d.solve(equation, u, rhs_or_bcs=Ellipsis, *, bcs=Ellipsis, mapping=None, quadrature=None, solver=..., linear_solver=..., nonlinear_solver=..., cache_dir=None, compiler="c++", J=None, initial_guess=..., **solver_options)
-d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials, algebraic_residual_norm=None, monitored_residual_norm=None, free_residual_norm=None, residual_tolerance=None, initial_algebraic_residual_norm=None)
+d.SolveReport(converged, iterations, residual_history, step_lengths, termination_reason, residual_evaluations, tangent_evaluations, linear_solves, rejected_trials, inadmissible_trials, algebraic_residual_norm=None, monitored_residual_norm=None, free_residual_norm=None, residual_tolerance=None, initial_algebraic_residual_norm=None, linear_reports=())
+d.NewtonSolver(*, linear_solver=..., linear_options=..., **options)
 d.LinearSolveError(message, report)
 ```
 
@@ -3196,8 +3197,8 @@ the same constraint and reporting conventions.
 Use one of `solver=` and `linear_solver=`. Both select the same linear
 algorithm, including the inner solve for a nonlinear residual. Calls using
 the former `backend=` name or both linear selectors raise `TypeError`.
-For a residual, `nonlinear_solver="newton"` selects the outer method and
-is the default. The outer selector applies only to residual equations.
+For a residual, `nonlinear_solver="newton"` selects the default outer
+method. The outer selector also accepts a configured `NewtonSolver`.
 
 The serial default `solver="umfpack"` requires deal.II with UMFPACK.
 `solver="gmres"` starts from zero. By default it uses identity
@@ -3298,8 +3299,8 @@ The solver copies constructor input. Its own `additional_data` is writable
 and field edits affect subsequent solves. Each solve captures its settings
 before assembly or iteration. Retrieve `report.additional_data` to obtain
 a detached copy of the effective settings, including on a
-`LinearSolveError` report. An outer Newton solve can use `additional_data`
-for its inner solver but has no single linear-solver report of its own.
+`LinearSolveError` report. In a Newton solve, use `additional_data` for the
+inner solver and read the snapshots from `report.linear_reports`.
 
 GMRES exposes the Arnoldi basis size, right preconditioning, default
 residual selection, forced reorthogonalization, batched mode, and
@@ -3327,8 +3328,9 @@ Use `preconditioner="ssor"` with `omega=1.2` (the CG defaults), or
 `preconditioner="identity"`. SSOR requires `0 < omega < 2` and identity
 rejects `omega`. Tolerances must be finite and nonnegative. UMFPACK
 rejects these iterative controls. In `R == 0`, `rtol`, `atol` and
-`max_iterations` retain their Newton meanings. CG is available for linear
-systems only.
+`max_iterations` control the outer iteration. Put inner stopping controls
+in `linear_options`. The chosen inner solver checks each tangent for
+compatibility.
 
 ```python
 options = dict(solver="cg", preconditioner="ssor", omega=1.2,
@@ -3380,6 +3382,36 @@ rows after reconstructing the field. CG and configured GMRES check both
 recomputed norms against `residual_tolerance`. A failure report leaves unavailable norms as
 `None`. Newton reports accepted updates and the free residual history, with
 trial and backtracking counts separate.
+
+### Composing Newton with a linear solver
+
+Use a name, a configured native solver or a Python `LinearSolver` for the
+inner step. Configure preconditioning and inner tolerances for the chosen
+solver. The named preconditioner is prepared again for each tangent.
+
+```python
+report = d.solve(R == 0, u, bcs=bcs, J=K, nonlinear_solver="newton",
+                 solver="gmres", preconditioner="jacobi", max_iterations=30,
+                 linear_options={"rtol": 1e-10, "atol": 1e-13})
+```
+
+A configured outer object owns its options and can be reused with another
+residual or boundary configuration. Pass the forms and boundary conditions
+on each call. Specify inner settings and Newton controls once when creating
+the object. When the inner solver is a configured native object, its
+`SolverControl` and `AdditionalData` supply the inner controls.
+
+```python
+inner = d.SolverGMRES(d.SolverControl(200, 1e-13))
+newton = d.NewtonSolver(linear_solver=inner, preconditioner="jacobi", max_iterations=30)
+report = d.solve(R == 0, u, bcs=bcs, nonlinear_solver=newton)
+```
+
+Each element of `report.linear_reports` describes a tangent solve in order,
+including the effective typed solver settings when available. On a
+`NewtonSolveError` with `termination_reason == "linear_solve_failure"`, the
+last inner report describes the failure and `u` holds the last accepted
+Newton iterate. Backtracking trials stay private during the solve.
 
 ### BlockSSOR preconditioning
 

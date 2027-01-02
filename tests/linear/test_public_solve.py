@@ -123,12 +123,13 @@ def test_cg_invalid_controls_and_iteration_limit(tmp_path):
         assert report.free_residual_norm is None
 
     residual = ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx - L
-    with pytest.raises(TypeError, match="require a linear system"):
-        d.solve(residual == 0, u, bcs, solver="cg", cache_dir=tmp_path)
-    with pytest.raises(TypeError, match="require a linear system"):
+    with pytest.raises(TypeError, match="Linear solver controls require"):
         d.solve(residual == 0, u, bcs, omega=1.2, cache_dir=tmp_path)
     assert u.snapshot()[0] == revision
     np.testing.assert_array_equal(u.snapshot()[1], values)
+    report = d.solve(residual == 0, u, bcs, solver="cg", cache_dir=tmp_path)
+    assert report.converged and report.linear_reports
+    assert all(inner.converged for inner in report.linear_reports)
 
 
 @pytest.mark.parametrize("bad_block,match", [

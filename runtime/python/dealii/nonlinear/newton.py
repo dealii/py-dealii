@@ -13,8 +13,9 @@ class SolveReport:
 
     For Newton, ``iterations`` counts accepted updates and ``residual_history``
     contains the initial and accepted residual norms. Rejected trials appear
-    in the rejection counters. The optional residual diagnostics describe
-    a standalone linear solve.
+    in the rejection counters. Variational Newton solves also expose the
+    report from each inner linear solve. The optional scalar diagnostics
+    describe a standalone linear solve.
     """
 
     converged: bool
@@ -32,6 +33,7 @@ class SolveReport:
     free_residual_norm: float | None = None
     residual_tolerance: float | None = None
     initial_algebraic_residual_norm: float | None = None
+    linear_reports: tuple["SolveReport", ...] = ()
     _additional_data: object = field(init=False, default=None, repr=False, compare=False)
     _preconditioner_additional_data: object = field(init=False, default=None, repr=False, compare=False)
 
@@ -49,6 +51,7 @@ class SolveReport:
     def __post_init__(self):
         object.__setattr__(self, "residual_history", tuple(float(v) for v in self.residual_history))
         object.__setattr__(self, "step_lengths", tuple(float(v) for v in self.step_lengths))
+        object.__setattr__(self, "linear_reports", tuple(self.linear_reports))
 
 
 class NewtonSolveError(RuntimeError):

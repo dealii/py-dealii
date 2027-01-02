@@ -31,6 +31,7 @@ from .multigrid import (
     MGCoarseGridHouseholder, MGConstrainedDoFs, MGSmootherRelaxation, MGTools,
 )
 from .nonlinear import SolveReport
+from .nonlinear.variational import NewtonSolver
 from .point_evaluation import PointEvaluation
 from .system_assembler import SystemAssembler
 from .model import (
@@ -106,6 +107,7 @@ __all__ = [
     "Quadrature",
     "QuadratureData",
     "SolveReport",
+    "NewtonSolver",
     "SolverCG",
     "SolverControl",
     "ReductionControl",

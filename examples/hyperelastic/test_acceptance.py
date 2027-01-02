@@ -1,6 +1,8 @@
 """Check acceptance independently, including deliberately unacceptable data."""
+import json
+
 import pytest
-from hyperelastic import accept
+from hyperelastic import accept, run
 
 
 def test_exact_equilibrium():
@@ -42,3 +44,15 @@ def test_reassembled_stress_detects_perturbed_equilibrium(tmp_path):
     # Boundary values remain exact while equilibrium is deliberately broken.
     np.testing.assert_array_equal(assembly.apply_constraints(constraints, values), values)
     assert np.linalg.norm(assembly.assemble_residual(stress_R, constraints, **opts)) > 1e-5
+
+
+def test_verification_report_exports_nested_linear_diagnostics(tmp_path):
+    result = json.loads(json.dumps(run(cells=4, degree=2, cache_dir=tmp_path)))
+    for case in result["runs"].values():
+        report = case["report"]
+        assert report["converged"]
+        assert len(report["linear_reports"]) == report["linear_solves"] > 0
+        for linear in report["linear_reports"]:
+            assert linear["converged"]
+            assert linear["termination_reason"] == "solved"
+            assert linear["algebraic_residual_norm"] is not None
