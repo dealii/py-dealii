@@ -44,6 +44,7 @@ nanobind_add_module(_native
   cpp/pairs/module.cc
   cpp/discretization/cell_data.cc
   cpp/discretization/cell_data_bindings.cc
+  cpp/discretization/face_data_bindings.cc
   cpp/discretization/step_one_grids.cc
   cpp/discretization/triangulation_cells.cc
   cpp/discretization/triangulation_cell_bindings.cc

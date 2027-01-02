@@ -651,6 +651,54 @@ subface once and assigns half its integral to each adjoining active cell.
 With the runtime installed, run `python examples/flux_jump/flux_jump.py` from
 the repository root. The example uses explicit evaluator calls and NumPy.
 
+## Face piece and cell-side data
+
+`d.FaceData(tria, values=None, include_boundary=False, association="piece")`
+stores real scalar, vector or tensor data on a serial planar mesh. Its first
+axis follows the physical piece order. Interior faces use the same traversal
+as `space.interior_faces()`. A coarse face at a hanging interface has one
+piece per active fine face. Set `include_boundary=True` to append exterior
+pieces in active-cell and local-face order. `values` defaults to zeros and
+an input array of shape `(n_pieces, *value_shape)` is copied.
+
+```python
+data = d.FaceData(tria, include_boundary=True)
+for piece in data.pieces:
+    data[piece] = piece.length
+
+for face in space.interior_faces():
+    length = data[face]
+```
+
+Each piece has a zero-based `index`, its physical `face`, current `length`
+and `boundary_id` (`None` on interior pieces). `piece.incidences` gives the
+incident cell IDs, local face numbers, optional coarse-side subface numbers,
+and orientations. The canonical first side has orientation +1. It is the
+coarse side at a hanging interface and the smaller active-cell index at a
+conforming interior face. The opposite side has orientation -1. A boundary
+piece has one incidence. These signs describe the side ordering and do not
+alter the stored values.
+
+Read or assign by integer row, piece, native triangulation face, interior
+interface or `data[cell, local_face]`. Enumerate a coarse face with
+`data.pieces_for(cell, local_face)` or `data.pieces_for(face)`. Select a
+particular coarse subface with `data[cell, local_face, subface]`. An access
+that matches several rows requires a subface or an explicit reducer over
+the rows returned by `data.indices(...)`.
+
+With `association="side"`, each incidence has a separate value row. Read
+it by its `index` or by cell, local face and, when needed, subface. The
+detached integer array `data.side_offsets` gives the start and end offsets
+for every piece in side-associated data. A boundary piece contributes one
+row and an interior piece contributes two. Dense cell-by-face arrays
+require a caller-selected reducer where one local face spans several pieces.
+
+`np.asarray(data)` and individual vector or tensor reads return detached,
+writable copies. `data.component(i, ...)` selects leading value axes.
+Reductions over value axes keep the piece or side association. Reductions
+that include the first axis return NumPy results. Mesh topology changes
+invalidate the layout and its pieces, while detached arrays remain usable.
+
 ## Interpolation on the same mesh
 
 ```python

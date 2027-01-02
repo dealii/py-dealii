@@ -63,6 +63,7 @@
     {"operations": ["Triangulation.set_manifold", "Triangulation.set_all_manifold_ids_on_boundary", "TriangulationCell.coarsen_flag", "TriangulationCell.clear_coarsen_flag", "SphericalManifold"], "tested": ["quad"]},
     {"operations": ["TriangulationCell.set_coarsen_flag"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["FEValues.reinit", "FEValues.JxW", "FEValues.quadrature_points", "FEValues.shape_values", "FEValues.shape_gradients", "FEValues.get_function_values", "FEValues.get_function_gradients"], "tested": ["quad", "triangle", "volume"]},
+    {"operations": ["FaceData"], "tested": ["quad", "triangle"]},
     {"operations": ["FEInterfaceValues", "InteriorFace", "FunctionSpace.interior_faces"], "tested": ["quad", "volume"]},
     {"operations": ["FEFaceValues.reinit", "FEFaceValues.JxW", "FEFaceValues.normal_vectors", "FESubfaceValues.reinit", "FESubfaceValues.JxW", "FESubfaceValues.normal_vectors"], "tested": ["quad", "triangle"]},
     {"operations": ["SystemAssembler", "SystemAssembler.add", "SystemAssembler.finalize"], "tested": ["quad", "triangle", "volume"]},
