@@ -328,6 +328,8 @@ def _mapping_for_forms(*forms, mapping, allow_curved=False):
 
 def _native_kernel(prepared, *, component_aware=False, reference_space=None):
     pointwise = prepared.pointwise
+    if pointwise.mixed_layout is not None:
+        raise NotImplementedError("native assembly of mixed FESystem forms is unavailable")
 
     def basis_slot(slot):
         return 0 if slot.quantity == "value" else 1 + slot.axis

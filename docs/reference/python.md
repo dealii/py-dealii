@@ -207,21 +207,57 @@ tensor-product operator kernels for these elements are unavailable.
 
 Power is equivalent to repeating a single FE_Q base with the two-argument
 `FESystem` constructor. A single `FE_DGQ` base with a multiplicity creates
-a homogeneous discontinuous system. For multiple FE_Q bases, supply consecutive pairs with
-positive integer multiplicities. deal.II copies each base, retains the
-supplied order and assigns components in that order. For example,
-`d.FESystem(d.FE_Q(2), 2, d.FE_Q(1), 1)` has three components and 22 local
-DoFs on a quadrilateral. Its read-only `base_elements` property gives the
-ordered `(degree, multiplicity)` pairs, and `system_to_component_index(i)`
-returns the native `(component, component_local_index)` pair for local DoF
-`i`. The same constructors work in explicit `Dimensions` contexts and all
-bases must belong to that context.
+a homogeneous discontinuous system. For multiple bases, pass consecutive
+`(element, multiplicity)` pairs with positive integer multiplicities.
+The multi-base constructor accepts FE_Q and FE_DGQ, and Raviart–Thomas on
+planar quadrilaterals. deal.II copies each base and assigns components in
+the supplied order. For example, `d.FESystem(d.FE_Q(2), 2, d.FE_Q(1), 1)`
+has three components and 22 local DoFs on one quadrilateral.
 
-`is_mixed` identifies systems that combine different FE_Q degrees. You can
-distribute these elements with `DoFHandler` and inspect their native DoF
-layout. `FunctionSpace` and the cell, face and subface evaluators explicitly
-reject mixed elements. Mixed UFL spaces, per-subspace boundary conditions,
-block operators and mixed solvers remain outside this interface.
+`base_elements` returns the ordered `(degree, multiplicity)` pairs and
+`base_element(i)` returns the native base so its family and order are
+inspectable. For a primitive local DoF, `system_to_component_index(i)`
+returns `(component, component_local_index)`. For every local DoF,
+including nonprimitive Raviart–Thomas DoFs, `system_to_base_index(i)`
+returns `((base, copy), local_index_in_base)`. All bases must use the
+same dimension context.
+
+`is_mixed` identifies systems that combine different native base elements.
+On a planar quadrilateral mesh, construct a mixed RT0/DGQ0 or Q2/Q1 space
+with one native FESystem, one DoFHandler, and one UFL argument for each
+test or trial. A two-component Q2 field can be grouped with scalar Q1.
+
+```python
+V = d.FunctionSpace(tria, "RT", 0)
+Q = d.FunctionSpace(tria, "DGQ", 0)
+W = V * Q
+W2 = d.MixedFunctionSpace([V, Q], ordering="block_wise")
+W3 = d.FunctionSpace(tria, d.FESystem(d.FE_RaviartThomas(0), 1, d.FE_DGQ(0), 1))
+u, p = ufl.TrialFunctions(W)
+v, q = ufl.TestFunctions(W)
+a = (ufl.inner(u, v) - p * ufl.div(v) - q * ufl.div(u)) * ufl.dx
+boundary_pressure = d.Constant(tria, 2.)
+boundary_load = -boundary_pressure * ufl.dot(v, ufl.FacetNormal(tria)) * ufl.ds
+```
+
+The product keeps the input order and allocates its own handler on the
+shared triangulation. The default `ordering="block_wise"` creates
+contiguous field blocks. Choose `ordering="native"` for the default
+deal.II numbering. To preserve an existing numbering, pass a current
+handler already distributed with the supplied FESystem to
+`FunctionSpace(tria, element, handler)`. Use `BlockFunctionSpace` for
+fields with independent handlers or different triangulations.
+
+`W.sub(i)` gives a checked descriptor retaining the parent. Its
+`value_shape`, `component_indices`, and `multiplicity` describe the field,
+and `dof_indices` is a detached sorted map to the parent DoFs.
+`n_dofs` counts the field entries. Recreate descriptors after changing
+the mesh or redistributing or renumbering the parent handler.
+
+The mixed parent supports symbolic UFL forms and field splitting through
+`ufl.TrialFunctions` and `ufl.TestFunctions`. Use the compiler for symbolic
+lowering. Native FEValues and assembly require a supported homogeneous
+layout for evaluation.
 
 Use `MappingQCache` to reuse physical support points for repeated geometric
 evaluations on one planar quadrilateral triangulation. Initialize it with a

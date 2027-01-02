@@ -10,10 +10,9 @@ namespace py_dealii
   bool
   is_mixed_system(const dealii::FESystem<dim, spacedim> &system)
   {
-    // The multi-base constructor accepts scalar FE_Q elements. Different
-    // degrees require a mixed UFL layout instead of a homogeneous vector layout.
+    // Compare the full family and degree, including distinct equal-degree bases.
     for (unsigned int i = 1; i < system.n_base_elements(); ++i)
-      if (system.base_element(i).degree != system.base_element(0).degree)
+      if (system.base_element(i).get_name() != system.base_element(0).get_name())
         return true;
     return false;
   }
