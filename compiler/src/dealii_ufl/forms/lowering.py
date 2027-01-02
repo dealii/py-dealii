@@ -14,6 +14,7 @@ from ufl.algorithms.check_arities import ArityMismatch
 from ufl.corealg.traversal import unique_pre_traversal
 from ufl.domain import extract_domains
 
+from ..cell_data import CellParameter
 from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
 from ..particles import ParticleSamples, _particle_property_space
 
@@ -240,6 +241,10 @@ class _Factorization:
             return self._input("coefficient", self.coefficient_numbers[terminal], slot)
 
         if isinstance(terminal, classes.Constant) and axis is None:
+            if isinstance(terminal, CellParameter):
+                if not self.cell_integral:
+                    raise FormLoweringError("CellData coefficients require cell integrals (dx)")
+                return self._input("cell_data", self.constant_numbers[terminal], slot)
             return self._input("constant", self.constant_numbers[terminal], slot)
 
         if isinstance(terminal, classes.SpatialCoordinate) and axis is None:
@@ -529,6 +534,8 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
     ):
         raise FormLoweringError("An integrand references a foreign UFL mesh domain")
     for node in unique_pre_traversal(integrand):
+        if isinstance(node, CellParameter) and kind != "cell":
+            raise FormLoweringError("CellData coefficients require cell integrals (dx)")
         if (isinstance(node, (classes.CellAvg, classes.FacetAvg))
                 or (kind != "interior_facet" and isinstance(node, classes.Restricted))):
             raise FormLoweringError("Restrictions, jumps and averages are not supported")

@@ -26,6 +26,7 @@
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/function.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
@@ -40,6 +41,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -153,6 +155,7 @@ namespace py_dealii::detail
       using Count = unsigned int (*)();
       using Batch = int (*)(int, const unsigned char *, const double *, double *);
       using CoefficientLayout = std::pair<std::shared_ptr<const DofLayout>, std::uint64_t>;
+      using CellValues = std::map<unsigned int, std::vector<double>>;
 
       Batch batch() const { return symbol<Batch>("dealii_ufl_batch_v1"); }
 
@@ -163,10 +166,12 @@ namespace py_dealii::detail
                  const InputList &inputs,
                  std::vector<double> constants,
                  std::vector<std::vector<double>> coefficients,
-                 std::vector<CoefficientLayout> coefficient_layouts)
+                 std::vector<CoefficientLayout> coefficient_layouts,
+                 CellValues cell_values)
         : KernelForm(path, {rank, basis_slots(test), basis_slots(trial)},
                      component_inputs(inputs), std::move(constants),
-                     std::move(coefficients), std::move(coefficient_layouts), false)
+                     std::move(coefficients), std::move(coefficient_layouts),
+                     std::move(cell_values), false)
       {}
 
       static std::shared_ptr<KernelForm>
@@ -177,12 +182,13 @@ namespace py_dealii::detail
                       const std::vector<ComponentInput> &inputs,
                       std::vector<double> constants,
                       std::vector<std::vector<double>> coefficients,
-                      std::vector<CoefficientLayout> coefficient_layouts)
+                      std::vector<CoefficientLayout> coefficient_layouts,
+                      CellValues cell_values)
       {
         return std::shared_ptr<KernelForm>(
           new KernelForm(path, {rank, basis_slots(test), basis_slots(trial)},
                          inputs, std::move(constants), std::move(coefficients),
-                         std::move(coefficient_layouts), true));
+                         std::move(coefficient_layouts), std::move(cell_values), true));
       }
 
       static std::shared_ptr<KernelForm>
@@ -213,7 +219,7 @@ namespace py_dealii::detail
         for (const auto &[source, index, side] : descriptors)
           {
             const bool global = source == "constant" || source == "coordinate";
-            if ((global ? side != 2 : side > 1) || source == "cell_diameter" ||
+            if ((global ? side != 2 : side > 1) || source == "cell_diameter" || source == "cell_data" ||
                 (source.size() == 3 && source[0] == 'd'))
               throw std::invalid_argument("invalid source or side in interior facet input");
             input_sides.push_back(side);
@@ -222,7 +228,7 @@ namespace py_dealii::detail
         auto form = std::shared_ptr<KernelForm>(
           new KernelForm(path, {rank, std::move(test_slots), std::move(trial_slots)},
                          inputs, std::move(constants), std::move(coefficients),
-                         std::move(coefficient_layouts), false));
+                         std::move(coefficient_layouts), {}, false));
         form->interior = true;
         form->test_sides = std::move(test_sides);
         form->trial_sides = std::move(trial_sides);
@@ -230,7 +236,7 @@ namespace py_dealii::detail
         return form;
       }
 
-      enum class Source { constant, coordinate, normal, cell_diameter, value, gradient, hessian };
+      enum class Source { constant, coordinate, normal, cell_diameter, cell_data, value, gradient, hessian };
 
       struct Input
       {
@@ -246,6 +252,7 @@ namespace py_dealii::detail
       std::vector<double>              constants;
       std::vector<std::vector<double>> coefficients;
       std::vector<CoefficientLayout>   coefficient_layouts;
+      CellValues                       cell_values;
       dealii::UpdateFlags              flags = dealii::update_default;
       Evaluate                         point;
       const bool                       component_aware;
@@ -261,11 +268,13 @@ namespace py_dealii::detail
                  std::vector<double> constants,
                  std::vector<std::vector<double>> coefficients,
                  std::vector<CoefficientLayout> coefficient_layouts,
+                 CellValues cell_values,
                  const bool component_aware)
         : layout(std::move(layout))
         , constants(std::move(constants))
         , coefficients(std::move(coefficients))
         , coefficient_layouts(std::move(coefficient_layouts))
+        , cell_values(std::move(cell_values))
         , component_aware(component_aware)
         , library(dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL))
       {
@@ -308,6 +317,7 @@ namespace py_dealii::detail
                   break;
                 case Source::constant:
                 case Source::cell_diameter:
+                case Source::cell_data:
                   break;
               }
           }
@@ -323,6 +333,8 @@ namespace py_dealii::detail
           return {Source::normal, index, component};
         if (source == "cell_diameter" && index == 0 && component == 0)
           return {Source::cell_diameter, index, component};
+        if (source == "cell_data" && cell_values.find(index) != cell_values.end() && component == 0)
+          return {Source::cell_data, index, component};
         if (source == "constant" && index < constants.size() && component == 0)
           return {Source::constant, index, component};
         if (index < coefficients.size())
@@ -966,11 +978,13 @@ namespace py_dealii::detail
         .def(nb::init<const std::string &, unsigned int,
                       const std::vector<unsigned int> &, const std::vector<unsigned int> &,
                       InputList, std::vector<double>, std::vector<std::vector<double>>,
-                      std::vector<typename KernelForm::CoefficientLayout>>(),
+                      std::vector<typename KernelForm::CoefficientLayout>,
+                      typename KernelForm::CellValues>(),
              "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
              "constants"_a = std::vector<double>{},
              "coefficients"_a = std::vector<std::vector<double>>{},
-             "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{})
+             "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{},
+             "cell_values"_a = typename KernelForm::CellValues{})
         .def_static("from_interior", &KernelForm::from_interior,
                     "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a,
                     "inputs"_a, "constants"_a, "coefficients"_a,
@@ -979,7 +993,8 @@ namespace py_dealii::detail
                     "path"_a, "rank"_a, "test_slots"_a, "trial_slots"_a, "inputs"_a,
                     "constants"_a = std::vector<double>{},
                     "coefficients"_a = std::vector<std::vector<double>>{},
-                    "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{});
+                    "coefficient_layouts"_a = std::vector<typename KernelForm::CoefficientLayout>{},
+                    "cell_values"_a = typename KernelForm::CellValues{});
       module.def("_require_algebra_backend", &require_algebra_backend, "backend"_a.noconvert());
       auto matrix_type = nb::class_<SparseOperator>(module, "SparseMatrix");
       if constexpr (dim == 2 && spacedim == 2)

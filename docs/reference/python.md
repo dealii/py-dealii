@@ -2393,6 +2393,34 @@ builder validates the dimension pair, handler and layout and applies the
 prepared constraints during native scatter. `finalize()` returns an
 `AssembledSystem` for `s.solve`.
 
+### Scalar cell coefficients
+
+Use scalar `CellData` directly on either side of a product with a UFL
+expression. Each active cell contributes its own value at every integration
+point in that cell. The quadrature used to compute the cell values can differ
+from the quadrature used for assembly.
+
+```python
+x, _ = ufl.SpatialCoordinate(tria)
+h = tria.cell_diameters()
+nu = h**2 * d.cell_max(1 + x, quadrature=d.QGauss(2))
+residual = nu * ufl.inner(ufl.grad(T_star), ufl.grad(w)) * ufl.dx
+load = d.assemble(residual, quadrature=d.QGauss(3))
+```
+
+For explicit UFL operations use `nu.as_coefficient()` to retrieve its
+symbol. Assembly reads a fresh snapshot of the current values, including
+edits by active-cell index. To build a replacement form on the same mesh,
+use `ufl.replace(form, {nu.as_coefficient(): new_nu.as_coefficient()})`.
+After a topology change, build new cell data and forms on the current
+mesh. These coefficients represent elementwise constants in `dx`
+integrals. Facet integrals require a separate trace policy. For directional
+operators use `d.apply(..., method="fe_values")`.
+
+Use CellData arithmetic on compatible datasets to retain mesh association.
+For general NumPy operations, construct `d.CellData(tria, result)` from the
+result in active-cell order before using it as a coefficient.
+
 Rank-zero volume groups can read physical Hessian components of continuous
 scalar `FE_Q` coefficients on affine planar quadrilaterals with a degree-one
 mapping. `ufl.div(ufl.grad(u_high))` traces those components to obtain the
