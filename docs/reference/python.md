@@ -2343,17 +2343,32 @@ for p in pressure_frames:
     samples = probes.evaluate(p)
 ```
 
-Each result is an independent array with one leading point axis and the
-field value shape. Updating coefficients through assignment or editing
-keeps the plan and changes the next result. Rebuild the plan after mesh,
-geometry, DoF numbering or mapping changes. For one-off physical queries,
-use `p.at(points)`.
+Each result is an independent array with one leading point axis followed
+by the field or expression value shape in UFL axis order. The same plan
+samples physical gradients and pointwise UFL expressions bound to current
+fields and constants on its mesh. The fields may have distinct DoF
+handlers on that mesh.
+
+```python
+gradient = probes.evaluate(ufl.grad(p))
+energy = 0.5 * (v*v + ufl.inner(ufl.grad(p), ufl.grad(p)))
+samples = probes.evaluate(energy, traces="average")
+```
+
+Updating operands reuses the locations and the compiled expression kernel.
+Rebuild the plan after mesh topology, geometry, its DoF numbering or
+mapping changes. Use `d.evaluate(expression, points)` for a one-off query.
 
 Read `probes.found` for the boolean mask in input order. Missing points
-raise `ValueError` on evaluation by default. Use
-`probes.evaluate(p, missing="nan")` to fill each missing row with NaN.
-An interface point samples the same default cell as `p.at(points)`
-for a continuous field.
+raise `ValueError` by default. Use `missing="nan"` to fill each missing
+result with NaN, or to obtain an empty trace array for a missing point in
+`traces="all"` mode. A continuous field value samples the default cell
+used by `p.at(points)`. A discontinuous value or gradient on an interface
+requires `cell=...`, `traces="all"` or `traces="average"`.
+`traces="all"` returns one array of available traces per input point.
+`traces="average"` evaluates the whole expression on each trace before
+averaging, including for nonlinear expressions.
+
 
 ## Quadrature extrema
 
