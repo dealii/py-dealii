@@ -846,6 +846,38 @@ Reductions over value axes keep the piece or side association. Reductions
 that include the first axis return NumPy results. Mesh topology changes
 invalidate the layout and its pieces, while detached arrays remain usable.
 
+### Export a face dataset
+
+`d.DataOutFaces(data, "flux")` snapshots a planar `FaceData` field, its
+physical line segments and their incident cell metadata. Each selected
+piece is one VTK line, including each fine subface at a hanging interface.
+`boundary_ids=17` or `boundary_ids=[17, 18]` selects only the matching
+boundary pieces already present in `data`. Omitting the filter exports all
+pieces in the input.
+
+```python
+faces = d.DataOutFaces(data, "flux")
+faces.write_vtu("flux.vtu")
+grid = faces.to_pyvista()
+```
+
+Piece-associated values appear in the cell array `flux`. Side-associated
+values appear in `flux_plus` and `flux_minus` on the same line. As in
+`FaceData`, the plus incidence is canonical and the minus incidence is
+opposite. A boundary piece has no minus incidence, and its minus value is
+NaN. Vector and tensor components follow NumPy C order in the cell array.
+Supply `component_names=("x", "y")` for a two-component field or one name
+per flattened tensor component.
+
+The `dealii_piece` and `dealii_boundary_id` arrays give the original piece
+index and boundary ID, with `-1` for an interior piece. For each of
+`dealii_plus_` and `dealii_minus_`, the metadata arrays store `owner`
+as the native CellId string, `local_face`, `subface` and `orientation`.
+An absent incidence uses an empty owner, `-1` for the local face and
+subface and orientation zero. A whole face has subface `-1`.
+The geometry connects the physical face's two vertices. Later mesh or
+field edits leave the snapshot and the exported datasets independent.
+
 ## Interpolation on the same mesh
 
 ```python
