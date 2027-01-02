@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -31,6 +32,8 @@ namespace py_dealii::assembly
   {
     const std::shared_ptr<Layout> layout;
     const std::uint64_t generation;
+    const std::optional<unsigned int> mg_level;
+    const std::uint64_t mg_generation = 0;
 
     // The sparsity pattern must outlive the matrix that references it.
     const std::shared_ptr<const dealii::SparsityPattern> sparsity;
@@ -65,9 +68,13 @@ namespace py_dealii::assembly
 
     SparseOperator(std::shared_ptr<const dealii::SparsityPattern> structure,
                    std::shared_ptr<Layout> source_layout,
-                   const std::uint64_t source_generation)
+                   const std::uint64_t source_generation,
+                   const std::optional<unsigned int> source_level = {},
+                   const std::uint64_t source_mg_generation = 0)
       : layout(std::move(source_layout))
       , generation(source_generation)
+      , mg_level(source_level)
+      , mg_generation(source_mg_generation)
       , sparsity(std::move(structure))
       , boundary_treatment(BoundaryTreatment::raw)
       , entries(*sparsity)
@@ -80,6 +87,8 @@ namespace py_dealii::assembly
           layout->native();
           if (layout->layout_generation() != generation)
             throw std::invalid_argument("the matrix refers to a stale DoF layout");
+          if (mg_level && layout->mg_generation() != mg_generation)
+            throw std::invalid_argument("the matrix refers to a stale multigrid level");
         }
     }
 
@@ -88,6 +97,15 @@ namespace py_dealii::assembly
       validate();
       if (layout.get() != &expected)
         throw std::invalid_argument("the matrix must use the same DoF handler");
+      if (mg_level)
+        throw std::invalid_argument("a multigrid matrix cannot use active DoF numbering");
+    }
+
+    void validate_level_layout(const Layout &expected, const unsigned int level) const
+    {
+      validate();
+      if (layout.get() != &expected || mg_level != level)
+        throw std::invalid_argument("the matrix belongs to a different multigrid level layout");
     }
 
     const Layout *associated_layout() const { return layout.get(); }

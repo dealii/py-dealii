@@ -10,6 +10,17 @@ from .index_set import IndexSet
 from .model.objects import DoFHandler, _native
 
 
+def _boundary_ids(values):
+    selected = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, Integral):
+            raise TypeError("boundary_ids must contain integers")
+        if not 0 <= value < np.iinfo(np.uintc).max:
+            raise ValueError("boundary ID is outside the native boundary ID range")
+        selected.append(int(value))
+    return selected
+
+
 class DoFTools:
     """Operations on a current DoF layout."""
 
@@ -26,15 +37,7 @@ class DoFTools:
             raise TypeError("Expected a dealii DoFHandler")
         _check_dimensions("DoFTools.extract_boundary_dofs", dh)
 
-        selected = None
-        if boundary_ids is not None:
-            selected = []
-            for value in boundary_ids:
-                if isinstance(value, bool) or not isinstance(value, Integral):
-                    raise TypeError("boundary_ids must contain integers")
-                if not 0 <= value < np.iinfo(np.uintc).max:
-                    raise ValueError("boundary ID is outside the native boundary ID range")
-                selected.append(int(value))
+        selected = None if boundary_ids is None else _boundary_ids(boundary_ids)
 
         return IndexSet._from_layout(_native()._extract_boundary_dofs(dh._handle, selected), dh)
 

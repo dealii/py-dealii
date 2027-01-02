@@ -247,6 +247,44 @@ and evaluator state. Any mesh or active layout change requires refreshing
 the level numbering. A level-only redistribution preserves active DoF
 indices and existing fields.
 
+### Multigrid correction constraints and patterns
+
+After distributing the active and level DoFs of a serial planar scalar Q1
+space, use `MGConstrainedDoFs` to collect the refinement edges and the
+homogeneous Dirichlet boundaries of each level.
+
+```python
+dh = V.dof_handler
+dh.distribute_mg_dofs()
+mg_constraints = d.MGConstrainedDoFs()
+mg_constraints.initialize(dh)
+mg_constraints.make_zero_boundary_constraints(dh, {0})
+
+level = 1  # Use an existing mesh level.
+size = dh.n_dofs(level)
+level_pattern = d.DynamicSparsityPattern(size, size)
+interface_pattern = d.DynamicSparsityPattern(size, size)
+d.MGTools.make_sparsity_pattern(dh, level_pattern, level)
+d.MGTools.make_interface_sparsity_pattern(dh, mg_constraints, interface_pattern, level)
+level_constraints = mg_constraints.level_constraints(level)
+```
+
+`get_boundary_indices(level)` and `get_refinement_edge_indices(level)`
+return owned `IndexSet` snapshots sized to the level DoF count. Call
+`indices.validate_for(dh, level=level)` before using them with a handler.
+`is_interface_matrix_entry(level, i, j)` follows the native directed
+refinement-edge row to interior column test and excludes selected
+Dirichlet indices. The patterns use the same orientation as
+[deal.II step-16](https://github.com/dealii/dealii/blob/v9.8.0/examples/step-16/step-16.cc).
+Compress a filled dynamic pattern with `SparsityPattern.copy_from`.
+
+`level_constraints(level)` returns a closed affine snapshot with zero
+lines on the union of those boundary and edge indices. Distributing this
+snapshot over a sequence uses the level's numbering. An active solution
+uses its own hanging-node relations and may have inhomogeneous boundary
+data. Reinitialize after a mesh change or redistribution. `clear()` drops
+the current selection and handler.
+
 ### Boundary IDs
 
 In the `(2, 2)` runtime, assign `face.boundary_id` or call

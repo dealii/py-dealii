@@ -889,7 +889,9 @@ namespace py_dealii::detail
           auto snapshot = pattern.snapshot();
           return std::make_unique<SparseOperator>(std::move(snapshot.entries),
                                                   std::move(snapshot.layout),
-                                                  snapshot.generation);
+                                                  snapshot.generation,
+                                                  snapshot.mg_level,
+                                                  snapshot.mg_generation);
         }), "pattern"_a, nb::kw_only(), "backend"_a.noconvert() = algebra_backend);
       bind_sparse_matrix_operations(matrix_type);
       register_matrix_tools<DofLayout>(module);

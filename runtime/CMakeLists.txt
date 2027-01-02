@@ -60,6 +60,7 @@ install(TARGETS _native LIBRARY DESTINATION dealii)
 target_sources(_native PRIVATE cpp/discretization/point_source.cc)
 target_sources(_native PRIVATE cpp/linear/block_ssor.cc)
 target_sources(_native PRIVATE cpp/discretization/sparsity_patterns.cc)
+target_sources(_native PRIVATE cpp/discretization/multigrid_bindings.cc)
 target_sources(_native PRIVATE cpp/discretization/tagged_connectivity.cc
                                cpp/discretization/tagged_connectivity_bindings.cc)
 
@@ -210,6 +211,15 @@ if(BUILD_TESTING)
             "${Python_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_mg_levels_check.py"
             "$<TARGET_FILE:test_reference_mg_levels>"
+  )
+  add_executable(test_reference_mg_constraints ../tests/discretization/reference_mg_constraints.cc)
+  target_link_libraries(test_reference_mg_constraints PRIVATE dealii::dealii)
+  add_test(
+    NAME native_mg_constraints
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_mg_constraints_check.py"
+            "$<TARGET_FILE:test_reference_mg_constraints>"
   )
   add_executable(test_reference_face_values ../tests/discretization/reference_face_values.cc)
   target_link_libraries(test_reference_face_values PRIVATE dealii::dealii)

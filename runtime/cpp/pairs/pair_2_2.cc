@@ -17,6 +17,7 @@
 namespace py_dealii
 {
   void register_derivative_approximation(nb::module_ &module);
+  void register_multigrid_constraints(nb::module_ &module);
 
   void
   register_pair_2_2(nb::module_ &module)
@@ -41,6 +42,7 @@ namespace py_dealii
     register_dof_support_points(module);
     register_grid_msh(module);
     register_assembly_2_2(module);
+    register_multigrid_constraints(module);
     register_grid_in(module);
     register_grid_out(module);
     register_solution_transfer(module);

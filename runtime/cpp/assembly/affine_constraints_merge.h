@@ -75,6 +75,8 @@ namespace py_dealii::assembly
     source.validate_current_layout();
     if (receiver.layout.get() != source.layout.get())
       throw std::invalid_argument("constraints belong to different DoF handlers");
+    if (receiver.mg_level != source.mg_level)
+      throw std::invalid_argument("constraints belong to different DoF index spaces");
     if (receiver.geometry_mapping && source.geometry_mapping &&
         receiver.geometry_mapping.get() != source.geometry_mapping.get())
       throw std::invalid_argument("constraints use different geometry-dependent mappings");

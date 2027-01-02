@@ -18,7 +18,7 @@ class IndexSet(Sequence):
     return independent integer arrays at the native global index width.
     """
 
-    __slots__ = ("_handle", "_owner", "_generation")
+    __slots__ = ("_handle", "_owner", "_generation", "_level")
 
     def __init__(self, size=0, indices=()):
         from . import _native
@@ -26,13 +26,18 @@ class IndexSet(Sequence):
         self._handle = _native._make_index_set(index(size), [index(i) for i in indices])
         self._owner = None
         self._generation = None
+        self._level = None
 
     @classmethod
-    def _from_layout(cls, handle, dh):
+    def _from_layout(cls, handle, dh, *, level=None):
         result = cls.__new__(cls)
         result._handle = handle
         result._owner = ref(dh)
-        result._generation = dh.triangulation.generation, dh.layout_generation
+        result._level = level
+        result._generation = (
+            (dh.triangulation.generation, dh.layout_generation)
+            if level is None else dh._handle._mg_generation()
+        )
         return result
 
     @property
@@ -73,11 +78,12 @@ class IndexSet(Sequence):
             raise ValueError("IndexSet conversion requires an independent copy")
         return np.asarray(self._handle.to_numpy(), dtype=dtype)
 
-    def validate_for(self, dh):
+    def validate_for(self, dh, *, level=None):
         """Require compatibility with a current DoF layout before using indices.
 
         Extracted sets require their original handler and the same mesh and DoF
-        generations. Standalone sets only carry an ambient size. Snapshots can
+        generations. Multigrid snapshots also require their original level via
+        the `level` keyword. Standalone sets only carry an ambient size. Snapshots can
         still be read after adaptation, renumbering or owner destruction.
         """
         from .model.objects import DoFHandler
@@ -87,7 +93,13 @@ class IndexSet(Sequence):
         if self._owner is not None:
             if self._owner() is not dh:
                 raise ValueError("IndexSet belongs to a different DoF layout")
-            if self._generation != (dh.triangulation.generation, dh.layout_generation):
+            if self._level != level:
+                raise ValueError("IndexSet belongs to a different index space")
+            generation = (
+                (dh.triangulation.generation, dh.layout_generation)
+                if level is None else dh._handle._mg_generation()
+            )
+            if self._generation != generation:
                 raise ValueError("IndexSet belongs to a stale DoF layout")
-        if self.size != dh.n_dofs():
+        if self.size != dh.n_dofs(level):
             raise ValueError("IndexSet ambient size does not match the DoF layout")
