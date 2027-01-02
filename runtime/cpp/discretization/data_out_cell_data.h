@@ -10,6 +10,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -18,11 +19,17 @@ namespace py_dealii::detail
   // Rows follow native patch order. Each patch in this exporter produces one
   // VTK cell, including the quadratic Lagrange patches.
   using VtkCellData = std::vector<std::pair<std::string, std::vector<double>>>;
+  using VtkStringCellData = std::vector<std::pair<std::string, std::vector<std::string>>>;
+  using VtkComponentCellData =
+    std::vector<std::tuple<std::string, std::vector<std::string>, std::vector<double>>>;
 
   inline void
-  append_vtu_cell_data(const std::filesystem::path &path, const VtkCellData &fields)
+  append_vtu_cell_data(const std::filesystem::path &path,
+                       const VtkCellData &fields,
+                       const VtkComponentCellData &components = {},
+                       const VtkStringCellData &strings = {})
   {
-    if (fields.empty())
+    if (fields.empty() && components.empty() && strings.empty())
       return;
 
     // deal.II writes a single Piece with inline arrays. Insert the cell
@@ -54,6 +61,29 @@ namespace py_dealii::detail
         for (const auto value : values)
           stream << value << '\n';
         stream << "    </DataArray>\n";
+      }
+    for (const auto &[name, names, values] : components)
+      {
+        stream << "    <DataArray type=\"Float64\" Name=\"" << name
+               << "\" NumberOfComponents=\"" << names.size() << "\"";
+        for (std::size_t component = 0; component < names.size(); ++component)
+          stream << " ComponentName" << component << "=\"" << names[component] << "\"";
+        stream << " format=\"ascii\">\n";
+        for (const auto value : values)
+          stream << value << '\n';
+        stream << "    </DataArray>\n";
+      }
+    for (const auto &[name, values] : strings)
+      {
+        stream << "    <Array type=\"String\" Name=\"" << name << "\" format=\"ascii\">\n";
+        // VTK ASCII stores a string as decimal bytes followed by a null.
+        for (const auto &value : values)
+          {
+            for (const unsigned char character : value)
+              stream << static_cast<unsigned int>(character) << ' ';
+            stream << "0\n";
+          }
+        stream << "    </Array>\n";
       }
     stream << "  </CellData>\n" << suffix;
     stream.close();

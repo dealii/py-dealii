@@ -178,15 +178,8 @@ class DataOut:
 
     def write_vtu(self, path, *, invalid="raise"):
         """Write native patches, replacing the destination after a successful write."""
-        destination = Path(path)
         patches = self._patches_for_output(invalid)
-        with TemporaryDirectory(prefix=".py-dealii-vtu-", dir=destination.parent) as temp:
-            temporary = Path(temp) / "output.vtu"
-            try:
-                patches.write_vtu(temporary)
-            except (OSError, RuntimeError) as error:
-                raise OSError(f"Could not write VTU output to {destination}") from error
-            os.replace(temporary, destination)
+        _write_vtu_atomically(path, patches.write_vtu)
 
     def time_series(self, path, *, n_subdivisions=None, mapping=None, invalid="raise"):
         """Create a PVD context manager on this dimension pair.
@@ -316,6 +309,17 @@ class _TimeSeries:
             os.replace(assets, work / self._directory)
             raise
         self._published = True
+
+
+def _write_vtu_atomically(path, writer):
+    destination = Path(path)
+    with TemporaryDirectory(prefix=".py-dealii-vtu-", dir=destination.parent) as temp:
+        temporary = Path(temp) / "output.vtu"
+        try:
+            writer(temporary)
+        except (OSError, RuntimeError) as error:
+            raise OSError(f"Could not write VTU output to {destination}") from error
+        os.replace(temporary, destination)
 
 
 def write_vtu(path, **fields):

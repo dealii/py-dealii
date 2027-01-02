@@ -15,6 +15,7 @@ from .dof_tools import DoFTools
 from .fe_interface_values import FEInterfaceValues
 from .fe_tools import FETools, interpolate
 from .face_data import FaceData
+from .face_output import DataOutFaces
 from .fe_point_evaluation import FEPointEvaluation
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
@@ -58,6 +59,7 @@ __all__ = [
     "Constant",
     "ConvergenceTable",
     "DataOut",
+    "DataOutFaces",
     "DerivativeApproximation",
     "Dimensions",
     "DirichletBC",
