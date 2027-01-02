@@ -2945,19 +2945,48 @@ an already treated system with `d.solve(d.AssembledSystem(A, b, constraints), u)
 use matching current layouts for the matrix, the prepared constraints and
 the solution field.
 
+### Sparse matrix copies and combinations
+
+```text wrap
+A = M.copy()
+A.copy_from(M)
+A.add(alpha, K)
+B = M + alpha * K
+C = M - K
+```
+
+Copies and arithmetic expressions own independent values in native sparse
+storage. The in-place operations require matching shapes, DoF layouts, and
+sparsity locations. Independently assembled matrices may have equivalent
+patterns. Level matrices retain their multigrid level and generation in
+copies and eager results. Linear combinations require the same boundary
+treatment. A failed operation leaves the inputs unchanged, including when
+a source and target are the same matrix.
+
+Use the read-only `value_revision` to detect value updates on a matrix.
+Successful mutations increment it, including entrywise and scaled addition,
+copying values, constrained scatter, condensation, and boundary elimination.
+A copy has its own revision.
+
 ### NumPy matvec and SciPy export
 
 ```text wrap
 y = A @ x
+q = A.matrix_norm_square(x)
 d.SparseMatrix.to_csr(self)
 ```
 
 `A @ x` accepts a one-dimensional NumPy array with an integer or
-floating-point dtype and length `A.shape[1]`. Strided and read-only input
-arrays are supported. The result is a new `float64` NumPy array of shape
+floating-point dtype and length `A.shape[1]`, or a `Function` with the
+matrix's current DoF layout. Strided and read-only input arrays are
+supported. The result is a new `float64` NumPy array of shape
 `(A.shape[0],)`. A wrong rank or length raises `ValueError`. Other
 operand types and dtypes raise `TypeError`. This operation runs without
 SciPy, and `A.vmult(values)` continues to accept a sequence and return a list.
+
+`A.matrix_norm_square(x)` computes `x.T @ A @ x` for a square matrix.
+Pass a compatible `Function` or a contiguous `float64` vector. The
+operation also works on singular stiffness matrices.
 
 `A.to_csr()` returns an independent `scipy.sparse.csr_array` with
 `float64` values and sorted column indices within each row. It preserves

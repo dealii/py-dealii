@@ -28,6 +28,8 @@ namespace py_dealii::assembly
     using Matrix = dealii::SparseMatrix<double>;
     using Vector = dealii::Vector<double>;
     using NumPyVector = nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig>;
+    using DoubleInput = nb::ndarray<nb::numpy, const double, nb::ndim<1>,
+                                    nb::c_contig, nb::device::cpu>;
 
     template <int rank>
     using Array = nb::ndarray<nb::numpy, nb::ro, nb::ndim<rank>, nb::device::cpu>;
@@ -129,14 +131,26 @@ namespace py_dealii::assembly
     }
 
     template <typename Operator>
+    nb::object coefficient_array(const Operator &matrix, const nb::handle x)
+    {
+      matrix.validate();
+      const auto numpy = nb::module_::import_("numpy");
+      const nb::object ndarray = numpy.attr("ndarray");
+      if (nb::isinstance(x, ndarray))
+        return numpy.attr("asarray")(x);
+      const auto function = nb::module_::import_("dealii.model").attr("Function");
+      if (!nb::isinstance(x, function))
+        throw nb::type_error("sparse matrix operations require a Function or a NumPy ndarray");
+      const auto handler = x.attr("function_space").attr("dof_handler").attr("_handle");
+      matrix.validate_layout(nb::cast<const typename Operator::LayoutType &>(handler));
+      return x.attr("snapshot")()[1];
+    }
+
+    template <typename Operator>
     NumPyVector
     matvec(const Operator &matrix, const nb::handle x)
     {
-      const auto numpy = nb::module_::import_("numpy");
-      const nb::object ndarray = numpy.attr("ndarray");
-      if (!PyObject_TypeCheck(x.ptr(), reinterpret_cast<PyTypeObject *>(ndarray.ptr())))
-        throw nb::type_error("sparse matrix matvec requires a NumPy ndarray");
-      const auto array = numpy.attr("asarray")(x);
+      const auto array = coefficient_array(matrix, x);
       if (nb::cast<int>(array.attr("ndim")) != 1)
         throw std::invalid_argument("sparse matrix matvec requires a one-dimensional vector");
       if (nb::cast<std::size_t>(array.attr("size")) != matrix.entries.n())
@@ -145,12 +159,10 @@ namespace py_dealii::assembly
       const auto kind = nb::cast<std::string>(array.attr("dtype").attr("kind"));
       if (kind != "f" && kind != "i" && kind != "u")
         throw nb::type_error("sparse matrix matvec requires a real numeric dtype");
-      const auto normalized = numpy.attr("require")(
+      const auto normalized = nb::module_::import_("numpy").attr("require")(
         array, "float64", nb::make_tuple("C", "A"));
-      using Input = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig>;
-      const auto values = nb::cast<Input>(normalized);
+      const auto values = nb::cast<DoubleInput>(normalized);
 
-      matrix.validate();
       auto result = std::make_unique<Vector>(matrix.entries.m());
       if (!matrix.entries.empty() && matrix.entries.n_nonzero_elements() != 0)
         {
@@ -163,6 +175,33 @@ namespace py_dealii::assembly
       });
       const auto output = result.release();
       return NumPyVector(output->begin(), {output->size()}, owner);
+    }
+
+    template <typename Operator>
+    double matrix_norm_square(const Operator &matrix, const nb::handle x)
+    {
+      const auto array = coefficient_array(matrix, x);
+      if (matrix.entries.m() != matrix.entries.n())
+        throw std::invalid_argument("matrix_norm_square requires a square sparse matrix");
+      if (nb::cast<int>(array.attr("ndim")) != 1 ||
+          nb::cast<std::size_t>(array.attr("size")) != matrix.entries.n())
+        throw std::invalid_argument("matrix_norm_square requires a vector matching the column count");
+      const auto numpy = nb::module_::import_("numpy");
+      if (!nb::cast<bool>(array.attr("flags").attr("c_contiguous")) ||
+          !nb::cast<bool>(array.attr("dtype").attr("__eq__")(numpy.attr("dtype")("float64"))))
+        throw nb::type_error("matrix_norm_square requires a contiguous float64 vector");
+      const auto aligned = numpy.attr("require")(array, "float64", nb::make_tuple("C", "A"));
+      const auto values = nb::cast<DoubleInput>(aligned);
+      for (std::size_t i = 0; i < values.size(); ++i)
+        if (!std::isfinite(values(i)))
+          throw std::invalid_argument("matrix_norm_square requires finite vector entries");
+      if (matrix.entries.empty() || matrix.entries.n_nonzero_elements() == 0)
+        return 0.;
+      const Vector source(values.data(), values.data() + values.size());
+      const double result = matrix.entries.matrix_norm_square(source);
+      if (!std::isfinite(result))
+        throw std::overflow_error("matrix_norm_square produced a non-finite result");
+      return result;
     }
   }
 
@@ -180,15 +219,36 @@ namespace py_dealii::assembly
         const auto j = detail::matrix_index(column, target.entries.n());
         const auto current = detail::validate_entry(target.entries, i, j);
         target.entries.set(i, j, detail::add_finite(current, increment));
+        target.mark_values_changed();
       }, "row"_a, "column"_a, "value"_a)
       .def("add", [](Operator &target, const detail::Array<1> &rows,
                      const detail::Array<1> &columns, const detail::Array<2> &values) {
         target.validate();
         target.require_uncondensed();
         detail::add_block(target.entries, rows, columns, values);
+        target.mark_values_changed();
       }, "rows"_a.noconvert(), "columns"_a.noconvert(), "values"_a.noconvert())
+      .def("add", &Operator::add_scaled, "factor"_a, "matrix"_a)
+      .def("copy", &Operator::copy, "Return an independent copy of the sparse matrix.")
+      .def("copy_from", &Operator::copy_from, "matrix"_a,
+           "Replace values from a matrix with a compatible layout and sparsity pattern.")
+      .def_prop_ro("value_revision", &Operator::value_revision)
+      .def("__add__", [](const Operator &left, const Operator &right) {
+        auto result = left.copy();
+        result->add_scaled(1., right);
+        return result;
+      }, "matrix"_a, nanobind::is_operator())
+      .def("__sub__", [](const Operator &left, const Operator &right) {
+        auto result = left.copy();
+        result->add_scaled(-1., right);
+        return result;
+      }, "matrix"_a, nanobind::is_operator())
+      .def("__mul__", &Operator::scaled_copy, "factor"_a, nanobind::is_operator())
+      .def("__rmul__", &Operator::scaled_copy, "factor"_a, nanobind::is_operator())
       .def("__matmul__", &detail::matvec<Operator>, "x"_a, nanobind::is_operator(),
-           "Multiply by a one-dimensional real NumPy array and return an independent float64 array.")
+           "Multiply by a compatible Function or real NumPy vector and return a float64 array.")
+      .def("matrix_norm_square", &detail::matrix_norm_square<Operator>, "x"_a,
+           "Return x.T @ A @ x for a compatible Function or contiguous float64 vector.")
       .def("_solver_snapshot", [](const Operator &source) {
         source.validate();
         std::vector<double> values;
