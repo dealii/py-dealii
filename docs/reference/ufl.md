@@ -287,6 +287,29 @@ vector L² families with inactive or discontinuous components still require
 an explicit lowering and dispatch contract. Collection construction is
 independent of that lowering decision.
 
+## Integration on a common refinement
+
+`dealii.CommonMeasure(source, test)` takes two triangulations in source,
+test order. The standalone `dealii_ufl.forms.CommonMeasure` takes their
+symbolic UFL meshes in the same order. Use the measure with a test from the
+test mesh and, for a bilinear form, a trial from the source mesh. Coefficients
+and constants can come from either mesh. To reverse the form, swap the
+meshes and use the corresponding test and trial.
+
+The compiler emits one `common` integral group with optional
+`metadata={"quadrature_degree": n}`. `LoweredForm.common_domains` records
+the ordered pair and resolves each coefficient or constant domain with
+`role(domain)`. Input entries identify the coefficient or constant and
+its value or physical derivative slot. Test slots index rows and trial slots
+index columns. The consumer must sample both meshes at the same physical
+point and integrate with the common-refinement quadrature weights.
+
+UFL's implicit `dx` cannot choose a domain when there are two meshes.
+An explicit `dx(domain=...)` still uses the compiler's single-mesh
+contract. UFL normalization discards the custom measure payload, so the
+compiler validates and carries the pair from the original integral.
+Native common-refinement traversal and assembly are provided separately.
+
 ## Expression analysis
 
 ```text wrap

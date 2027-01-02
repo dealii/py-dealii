@@ -131,6 +131,10 @@ def bind_form(form, *, cache_dir, compiler="c++"):
     """Lower a UFL form, check its native objects and compile its point kernels."""
     _check_dimensions("bind_form", form)
     lowered = lower_form(form)
+    if lowered.common_domains is not None:
+        raise FormLoweringError(
+            "CommonMeasure kernels require a two-mesh assembly adapter"
+        )
     domain = lowered.domain
     if not isinstance(domain, _Domain):
         raise ValueError("The form must be defined on a dealii Triangulation")

@@ -99,7 +99,7 @@ class PointwiseForm:
     outputs: tuple[Expr, ...]
     reference_cell: str | None = None
     topological_dimension: int | None = None
-    integral_type: Literal["cell", "exterior_facet", "interior_facet", "particle"] = "cell"
+    integral_type: Literal["cell", "exterior_facet", "interior_facet", "particle", "common"] = "cell"
     subdomain_id: int | Literal["everywhere"] = "everywhere"
     quadrature_degree: int | None = None
     particle_properties: tuple[ParticleProperty, ...] = ()
