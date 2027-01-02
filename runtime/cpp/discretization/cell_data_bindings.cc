@@ -19,15 +19,14 @@ namespace py_dealii
 
     template <typename Number>
     std::unique_ptr<CellData>
-    from_array(std::shared_ptr<Mesh> mesh, const Array<const Number> values)
+    from_array(std::shared_ptr<Mesh> mesh, const Array<const Number> values,
+               const std::size_t components)
     {
-      if (values.size() != mesh->native().n_active_cells())
-        throw std::invalid_argument("expected one CellData value per active cell");
       dealii::Vector<Number> native_values;
       native_values.reinit(values.size(), true);
       if (values.size() != 0)
         std::copy_n(values.data(), values.size(), native_values.begin());
-      return std::make_unique<CellData>(std::move(mesh), std::move(native_values));
+      return std::make_unique<CellData>(std::move(mesh), std::move(native_values), components);
     }
   } // namespace
 
@@ -39,13 +38,22 @@ namespace py_dealii
         return std::make_unique<CellData>(std::move(mesh));
       }), nb::arg("triangulation"))
       .def(nb::new_(&from_array<double>), nb::arg("triangulation"),
-           nb::arg("values").noconvert())
+           nb::arg("values").noconvert(), nb::arg("components") = 1)
       .def(nb::new_(&from_array<float>), nb::arg("triangulation"),
-           nb::arg("values").noconvert())
+           nb::arg("values").noconvert(), nb::arg("components") = 1)
       .def("__len__", &CellData::size)
       .def("index", &CellData::index, nb::arg("cell"))
       .def("get", &CellData::get, nb::arg("index"))
       .def("set", &CellData::set, nb::arg("index"), nb::arg("value"))
+      .def_prop_ro("n_components", &CellData::n_components)
+      .def("copy_cell_to", [](const CellData &data, const std::size_t index,
+                             const Array<double> destination) {
+        data.copy_cell_to(index, {destination.data(), destination.size()});
+      }, nb::arg("index"), nb::arg("destination").noconvert())
+      .def("set_cell", [](CellData &data, const std::size_t index,
+                          const Array<const double> source) {
+        data.set_cell(index, {source.data(), source.size()});
+      }, nb::arg("index"), nb::arg("source").noconvert())
       .def("validate_for", &CellData::validate_for, nb::arg("triangulation"))
       .def("copy_to", [](const CellData &data, const Array<double> destination) {
         data.copy_to({destination.data(), destination.size()});

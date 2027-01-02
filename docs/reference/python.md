@@ -1860,12 +1860,16 @@ integrals in local and global assembly. Exterior integrals and coordinate-only
 expressions do not accept this input.
 
 `CellData` retains `tria` and its current geometry generation. Omitting
-`values` gives one zero per active cell. An initial one-dimensional real
-numeric array is copied in deal.II's `active_cell_index` order, including for
-cells at different levels. `len(eta)` returns the number of active cells.
+`values` gives one zero per active cell. A real numeric array of shape
+`(n_active_cells, *value_shape)` is copied in deal.II's
+`active_cell_index` order, including for cells at different levels.
+`len(eta)` returns the number of active cells. `eta.shape` includes the
+cell axis and `eta.value_shape` contains only the component axes.
 Read or assign `eta[index]` with a zero-based nonnegative integer, or
 `eta[cell]` with a current active triangulation or DoF cell from the same
 mesh. Inactive cells, foreign cells and stale handles raise an error.
+Reading a vector or tensor value returns an independent snapshot. Assign a
+value of the same shape to change the stored cell data.
 Executing adaptation invalidates all existing `CellData` for the mesh
 even when the active-cell count stays the same.
 
@@ -1878,7 +1882,28 @@ because a view would bypass generation checks. Earlier snapshots survive
 changes to the data or mesh. Signed and nonfinite values can be stored for
 general cell output.
 
-Both marking functions require current `CellData` on the supplied mesh.
+Elementwise NumPy operations align the value axes of datasets on the same
+current mesh. A scalar field divides a vector or tensor field one cell at
+a time. Reductions over value axes retain the cell association. Reductions
+that include the cell axis and Boolean comparisons return ordinary NumPy
+values. Use `eta.component(i, ...)` to select value indices explicitly.
+Keep the first axis for cells, analogous to the entity-first convention
+for face data, with each field bound to its own entity order.
+
+For masked division, choose the missing-measure policy explicitly on
+snapshots. For example, given a vector field `directional` and scalar
+`measures` on the same mesh, use `np.divide` with an initialized array
+to mark missing values, then wrap the result.
+
+```python
+raw = np.asarray(directional)
+denominator = np.asarray(measures)[:, None]
+rates = np.divide(raw, denominator, out=np.full_like(raw, np.nan),
+                  where=denominator > 0)
+directional_rates = d.CellData(directional.triangulation, rates)
+```
+
+Both marking functions require current scalar `CellData` on the supplied mesh.
 Indicators must be finite and nonnegative. Fractions are in `[0, 1]` and
 their sum is at most one. Empty meshes are accepted. Both strategies support
 refinement marking on triangles with `coarsen_fraction=0`. A positive
