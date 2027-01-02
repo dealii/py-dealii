@@ -1,18 +1,34 @@
 """NumPy storage tied to cells and an ordered reference quadrature rule."""
 
 from contextlib import contextmanager
+from math import prod
 from numbers import Integral
 from threading import Lock
 
 import numpy as np
 
-from .dimensions import _check_dimensions, _native_backend
+from .dimensions import Dimensions, _check_dimensions, _native_backend
 from .model.objects import Triangulation, _real_array
 from .quadrature import _native_quadrature
 
 
 def _readonly(array):
     return np.asarray(memoryview(array).toreadonly())
+
+
+def _sample_components(values, spacedim, size):
+    shape = values.shape[2:]
+    if not shape:
+        return values.reshape(size), "Scalars"
+    if shape == (spacedim,):
+        flat = np.zeros((size, 3), dtype=values.dtype)
+        flat[:, :spacedim] = values.reshape(size, spacedim)
+        return flat, "Vectors"
+    if shape == (spacedim, spacedim):
+        flat = np.zeros((size, 3, 3), dtype=values.dtype)
+        flat[:, :spacedim, :spacedim] = values.reshape(size, spacedim, spacedim)
+        return flat.reshape(size, 9), "Tensors"
+    return values.reshape(size, prod(shape)), None
 
 
 class QuadratureData:
@@ -65,6 +81,88 @@ class QuadratureData:
     def _row(self, cell):
         active_index = self._cell_index(self._tria._handle, cell)
         return self._rows[active_index]
+
+    def _point_cloud_arrays(self, mapping):
+        data = self.copy()
+        tria = data.triangulation
+        pair = tria.dim, tria.spacedim
+        cells = data.cells
+        n_points = len(data.reference_points)
+        _check_dimensions("QuadratureData.to_vtk", mapping, expected=pair)
+        api = Dimensions(*pair)
+        if mapping is not None and not isinstance(mapping, api.Mapping):
+            raise TypeError("QuadratureData.to_vtk mapping must be a dealii Mapping")
+
+        points = np.zeros((len(cells), n_points, 3), dtype=np.float64)
+        if cells:
+            geometry_revision = tria.geometry_generation
+            if mapping is None:
+                mapping = tria.get_default_mapping()
+            tria._handle.validate_mapping_compatibility(mapping)
+            if tria._handle.reference_cell() == "triangle":
+                element = api.FE_SimplexP(1)
+            else:
+                element = api.FE_Nothing()
+            evaluator = api.FEValues(mapping, element, data.quadrature, flags=api.update_quadrature_points)
+            for row, cell in enumerate(cells):
+                evaluator.reinit(cell)
+                points[row, :, :tria.spacedim] = evaluator.quadrature_points
+
+        indices = np.fromiter((cell.active_cell_index for cell in cells), dtype=np.int64, count=len(cells))
+        cell_indices = np.repeat(indices, n_points)
+        quadrature_indices = np.tile(np.arange(n_points, dtype=np.int64), len(cells))
+        data._validate()
+        if cells and tria.geometry_generation != geometry_revision:
+            raise RuntimeError("quadrature mesh geometry changed during point-cloud export")
+        samples, role = _sample_components(data.values, tria.spacedim, len(cell_indices))
+        return points.reshape(-1, 3), cell_indices, quadrature_indices, samples, role
+
+    def to_vtk(self, name="samples", *, mapping=None):
+        """Return an independent rank-local vtkPolyData with one vertex per sample.
+
+        Point arrays include the named values, ``active_cell_index`` and
+        ``quadrature_index``. Coordinates use the current mesh geometry and
+        the supplied mapping or the triangulation's default mapping.
+        """
+        try:
+            from vtkmodules.util.numpy_support import numpy_to_vtk
+            from vtkmodules.vtkCommonCore import vtkPoints
+            from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        except ImportError as error:
+            raise ImportError("QuadratureData.to_vtk() requires VTK. Install it with pip install vtk.") from error
+
+        if not isinstance(name, str):
+            raise TypeError("The sample name must be a string")
+        if not name.strip() or name in ("active_cell_index", "quadrature_index"):
+            raise ValueError("The sample name must be nonempty and distinct from the index arrays")
+        coordinates, cell_indices, quadrature_indices, samples, role = self._point_cloud_arrays(mapping)
+        points = vtkPoints()
+        points.SetData(numpy_to_vtk(coordinates, deep=True))
+        vertices = vtkCellArray()
+        vertex_ids = np.arange(len(coordinates) + 1, dtype=np.int64)
+        vertices.SetData(numpy_to_vtk(vertex_ids, deep=True), numpy_to_vtk(vertex_ids[:-1], deep=True))
+        cloud = vtkPolyData()
+        cloud.SetPoints(points)
+        cloud.SetVerts(vertices)
+        point_data = cloud.GetPointData()
+        for key, values in (("active_cell_index", cell_indices), ("quadrature_index", quadrature_indices),
+                            (name, samples)):
+            array = numpy_to_vtk(values, deep=True)
+            array.SetName(key)
+            point_data.AddArray(array)
+        if role is not None:
+            getattr(point_data, f"SetActive{role}")(name)
+        return cloud
+
+    def to_pyvista(self, name="samples", *, mapping=None):
+        """Return an independent PyVista PolyData with the same points and arrays as to_vtk()."""
+        try:
+            import pyvista
+        except ImportError as error:
+            raise ImportError(
+                "QuadratureData.to_pyvista() requires PyVista. Install it with pip install pyvista."
+            ) from error
+        return pyvista.wrap(self.to_vtk(name, mapping=mapping))
 
     @property
     def triangulation(self):
