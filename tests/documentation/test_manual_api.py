@@ -50,6 +50,8 @@ def test_runtime_reference(tmp_path):
     assert_metadata("runtime", tmp_path / "second")
     assert (tmp_path / "first/runtime.json").read_bytes() == (tmp_path / "second/runtime.json").read_bytes()
     shown = inventory(artifact)
+    assert shown["dealii.hp"]["kind"] == "namespace"
+    assert set(members(shown["dealii.hp"])) == {"FECollection", "QCollection", "MappingCollection"}
     lazy_native = {
         name for name in dir(native)
         if not name.startswith("_") and getattr(runtime, name, None) is getattr(native, name)

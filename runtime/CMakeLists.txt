@@ -33,6 +33,7 @@ nanobind_add_module(_native
   cpp/discretization/fe_values_bindings.cc
   cpp/discretization/grid_msh.cc
   cpp/discretization/grid_out.cc
+  cpp/discretization/hp_collections.cc
   cpp/discretization/mesh_motion.cc
   cpp/discretization/point_values.cc
   cpp/discretization/quadrature_data.cc
@@ -77,6 +78,12 @@ if(BUILD_TESTING)
   target_include_directories(test_native_quadrature PRIVATE cpp)
   target_link_libraries(test_native_quadrature PRIVATE dealii::dealii)
   add_test(NAME native_quadrature COMMAND test_native_quadrature)
+
+  add_executable(test_native_hp_collections
+    ../tests/discretization/native_hp_collections.cc cpp/discretization/quadrature_rule.cc)
+  target_include_directories(test_native_hp_collections PRIVATE cpp)
+  target_link_libraries(test_native_hp_collections PRIVATE dealii::dealii)
+  add_test(NAME native_hp_collections COMMAND test_native_hp_collections)
 
   add_executable(test_reference_discrete_time ../tests/discretization/reference_discrete_time.cc)
   target_link_libraries(test_reference_discrete_time PRIVATE dealii::dealii)

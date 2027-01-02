@@ -2,6 +2,7 @@
 
 from importlib import import_module as _import_module
 
+from . import hp
 from .assembly import AssembledSystem, DirichletBC, assemble, assemble_system
 from .action import apply
 from .binding.rebind import rebind
@@ -130,6 +131,7 @@ __all__ = [
     "errornorm",
     "errornorms",
     "evaluate",
+    "hp",
     "interpolate",
     "solve",
     "solver_additional_data",

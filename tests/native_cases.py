@@ -102,6 +102,7 @@ CASES = {
         "native_face_values": ("_native", "test_reference_face_values"),
         "native_mapping_q": ("_native", "test_reference_mapping_q"),
         "native_mapping_q_cache": ("test_native_mapping_q_cache",),
+        "native_hp_collections": ("test_native_hp_collections",),
         "native_affine_constraints": ("_native", "test_reference_cells"),
         "native_fesystem": ("_native", "test_reference_cells"),
         "native_point_values": ("_native", "test_reference_point_values"),
