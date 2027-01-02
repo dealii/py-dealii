@@ -47,6 +47,8 @@ namespace py_dealii
                               std::uint64_t boundary_id);
 
   private:
+    friend class FaceDataLayout;
+
     const NativeTriangulation::face_iterator &native() const;
 
     std::shared_ptr<Mesh> owner;

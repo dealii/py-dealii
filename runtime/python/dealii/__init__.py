@@ -14,6 +14,7 @@ from .dof_renumbering import DoFRenumbering
 from .dof_tools import DoFTools
 from .fe_interface_values import FEInterfaceValues
 from .fe_tools import FETools, interpolate
+from .face_data import FaceData
 from .fe_point_evaluation import FEPointEvaluation
 from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
@@ -69,6 +70,7 @@ __all__ = [
     "FEPointEvaluation",
     "FESubfaceValues",
     "FETools",
+    "FaceData",
     "FEValues",
     "Function",
     "FunctionSpace",
