@@ -15,6 +15,7 @@ class SolutionTransfer:
         _check_dimensions("SolutionTransfer", source)
         space = source.function_space
         space.validate_layout()
+        space._require_real_dtype("SolutionTransfer")
         self._handle = _native()._SolutionTransfer(space.dof_handler._handle)
         self._source = source
 

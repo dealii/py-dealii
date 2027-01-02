@@ -11,6 +11,8 @@ def _transfer(source, target, *, difference):
     operation = "FETools.interpolation_difference" if difference else "FETools.interpolate"
     _check_dimensions(operation, source, target)
     origin = source.function_space
+    origin._require_real_dtype(operation)
+    target._require_real_dtype(operation)
     origin.validate_layout()
     target.validate_layout()
     _, values = source.snapshot()

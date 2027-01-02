@@ -17,6 +17,7 @@ class KellyErrorEstimator:
         if not isinstance(u, Function):
             raise TypeError("KellyErrorEstimator expects a dealii Function")
         space = u.function_space
+        space._require_real_dtype("KellyErrorEstimator.estimate")
         space.validate_layout()
         tria = space.triangulation
         native = _native()

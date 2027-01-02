@@ -52,6 +52,7 @@ def _error_integration_inputs(operation, u, exact, quadrature, mapping, *, defau
         raise TypeError("The exact solution must be a SpatialFunction or callable")
     space = u.function_space
     space.validate_layout()
+    space._require_real_dtype(operation)
     tria = space.triangulation
     handler = space.dof_handler
     mesh_generation = tria.generation

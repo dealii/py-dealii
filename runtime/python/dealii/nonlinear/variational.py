@@ -35,6 +35,7 @@ def solve_nonlinear(residual, u, bcs=(), *, J=None, mapping=None, quadrature=Non
     bcs = tuple(bcs)
     _check_dimensions("solve_nonlinear", residual, u, bcs, J, mapping)
     space = u.function_space
+    space._require_real_dtype("solve_nonlinear")
     if not isinstance(residual, ufl.Form) or len(residual.arguments()) != 1:
         raise ValueError("R == 0 requires a residual with one test argument")
     if J is None:

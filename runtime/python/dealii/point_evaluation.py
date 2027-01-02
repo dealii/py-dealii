@@ -42,6 +42,7 @@ def _point_arguments(tria, point, mapping, cell, traces, operation):
 def _samples(native, field, points, mapping, cell, traces, order, coefficients):
     space = field.function_space
     space.validate_layout()
+    space._require_real_dtype("Point field evaluation")
     tria = space.triangulation
     handler = space.dof_handler
     values, offsets = native._point_values(

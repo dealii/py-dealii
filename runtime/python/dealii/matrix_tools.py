@@ -25,6 +25,7 @@ class MatrixTools:
             raise ValueError("The right-hand side must be writable, aligned and C-contiguous")
 
         space = solution.function_space
+        space._require_real_dtype("MatrixTools.apply_boundary_values")
         n = space.n_dofs
         if rhs.shape != (n,):
             raise ValueError(f"Expected right-hand side shape ({n},)")

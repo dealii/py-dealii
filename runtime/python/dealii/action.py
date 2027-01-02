@@ -41,6 +41,7 @@ def apply(form, direction, bcs=(), *, method="matrix_free", mapping=None, quadra
     if len(arguments) != 2:
         raise ValueError("apply expects a bilinear UFL form")
     space = arguments[0].ufl_function_space()
+    direction.function_space._require_real_dtype("apply")
     element = space.ufl_element()
     shape = element.reference_value_shape
     if element.cell == ufl.triangle:
