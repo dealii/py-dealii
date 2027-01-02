@@ -172,6 +172,63 @@ namespace py_dealii
       return locations.size();
     }
 
+    Values
+    owned_values(std::unique_ptr<std::vector<double>> result, const std::size_t columns)
+    {
+      nb::capsule owner(result.get(), [](void *ptr) noexcept {
+        delete static_cast<std::vector<double> *>(ptr);
+      });
+      const auto rows = result->size() / columns;
+      auto *data = result.release()->data();
+      return Values(data, {rows, columns}, owner);
+    }
+
+    unsigned int
+    point_value_width(const unsigned int spacedim, const unsigned int derivative_order)
+    {
+      if (derivative_order > 2)
+        throw std::invalid_argument("point sampling supports values, gradients and Hessians");
+      return derivative_order == 0 ? 1 :
+             derivative_order == 1 ? spacedim : spacedim * spacedim;
+    }
+
+    dealii::types::global_cell_index
+    point_plan_cell_index(const Mesh &mesh, const nb::object &cell)
+    {
+      return selected_geometry_cell(mesh, cell)->active_cell_index();
+    }
+
+    Values
+    point_plan_values(const DofLayout &layout, const dealii::Mapping<2> &mapping,
+                      const std::vector<ProbeTrace> &traces, const Coefficients &coefficients,
+                      const std::uint64_t mesh_generation, const std::uint64_t layout_generation,
+                      const unsigned int derivative_order)
+    {
+      const auto &dofs = layout.native();
+      const auto &mesh = layout.triangulation();
+      if (mesh->generation() != mesh_generation || layout.layout_generation() != layout_generation)
+        throw std::invalid_argument("the point-value field uses a stale DoF layout");
+      mesh->validate_mapping_compatibility(mapping);
+      if (coefficients.shape(0) != dofs.n_dofs())
+        throw std::invalid_argument("point-value coefficients do not match the DoF layout");
+      const auto &element = dofs.get_fe();
+      const std::size_t columns = element.n_components() * point_value_width(2, derivative_order);
+      auto result = std::make_unique<std::vector<double>>(traces.size() * columns);
+      std::vector<dealii::types::global_dof_index> indices(element.n_dofs_per_cell());
+      for (std::size_t row = 0; row < traces.size(); ++row)
+        {
+          const auto &[cell, ref] = traces[row];
+          if (cell.triangulation() != mesh)
+            throw std::invalid_argument("the probe cell belongs to a different triangulation");
+          const dealii::DoFHandler<2>::active_cell_iterator target(
+            cell.native()->as_dof_handler_iterator(dofs));
+          point_evaluation::evaluate(mapping, target, dealii::Point<2>(ref[0], ref[1]),
+                                     coefficients.data(), result->data() + row * columns,
+                                     indices, derivative_order);
+        }
+      return owned_values(std::move(result), columns);
+    }
+
     template <int dim, int spacedim>
     std::tuple<Values, std::vector<std::size_t>>
     point_values(const DofLayoutHandle<dim, spacedim> &layout,
@@ -196,16 +253,13 @@ namespace py_dealii
         throw std::invalid_argument("point coordinates do not match the embedding dimension");
       if (coefficients.shape(0) != dofs.n_dofs())
         throw std::invalid_argument("point-value coefficients do not match the DoF layout");
-      if (derivative_order > 2)
-        throw std::invalid_argument("point sampling supports values, gradients and Hessians");
+      const auto width = point_value_width(spacedim, derivative_order);
 
       using Cell = typename dealii::DoFHandler<dim, spacedim>::active_cell_iterator;
       const auto geometry = selected_geometry_cell(mesh, cell, &layout);
       const auto selected = cell.is_none() ? Cell{} : Cell(geometry->as_dof_handler_iterator(dofs));
       const bool average = traces == "average";
       const auto count = points.shape(0);
-      const auto width = derivative_order == 0 ? 1 :
-                         derivative_order == 1 ? spacedim : spacedim * spacedim;
       const std::size_t columns = element.n_components() * width;
       auto result = std::make_unique<std::vector<double>>();
       result->reserve(count * columns);
@@ -243,12 +297,7 @@ namespace py_dealii
             offsets.push_back(result->size() / columns);
         }
 
-      nb::capsule owner(result.get(), [](void *ptr) noexcept {
-        delete static_cast<std::vector<double> *>(ptr);
-      });
-      const auto rows = result->size() / columns;
-      auto *data = result.release()->data();
-      return {Values(data, {rows, columns}, owner), std::move(offsets)};
+      return {owned_values(std::move(result), columns), std::move(offsets)};
     }
 
     template <int dim, int spacedim>
@@ -283,6 +332,10 @@ namespace py_dealii
         module.def("_locate_point_plan", &locate_point_plan, nb::arg("layout"), nb::arg("mapping"),
                    nb::arg("points").noconvert());
         module.def("_point_mapping_revision", &point_mapping_revision);
+        module.def("_point_plan_cell_index", &point_plan_cell_index);
+        module.def("_point_plan_values", &point_plan_values, nb::arg("layout"), nb::arg("mapping"),
+                   nb::arg("traces"), nb::arg("coefficients").noconvert(), nb::arg("mesh_generation"),
+                   nb::arg("layout_generation"), nb::arg("derivative_order"));
       }
     module.def("_point_values", &point_values<dim, spacedim>, nb::arg("layout"), nb::arg("mapping"),
                nb::arg("points").noconvert(), nb::arg("coefficients").noconvert(),

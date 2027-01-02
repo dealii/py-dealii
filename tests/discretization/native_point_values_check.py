@@ -52,3 +52,12 @@ for (components, adaptive, n_dofs), group in groupby(
         None, "",
     )
     np.testing.assert_allclose(actual, reference, rtol=0, atol=1e-12)
+
+    plan = native._locate_point_plan(layout, mapping, points)
+    selected = [chosen for chosen, _ in plan]
+    assert all(trace is not None for trace in selected)
+    cached = native._point_plan_values(
+        layout, mapping, selected, coefficients, tria.generation,
+        layout.layout_generation, 0,
+    )
+    np.testing.assert_allclose(cached, reference, rtol=0, atol=1e-12)
