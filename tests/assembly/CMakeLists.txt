@@ -19,3 +19,7 @@ add_executable(vector_cell_test vector_cell.cc)
 target_include_directories(vector_cell_test PRIVATE ../../runtime/cpp)
 deal_ii_setup_target(vector_cell_test)
 add_test(NAME assembly_vector_cell COMMAND vector_cell_test)
+
+add_executable(hp_family_prototype_test hp_family_prototype.cc)
+deal_ii_setup_target(hp_family_prototype_test)
+add_test(NAME assembly_hp_family_prototype COMMAND hp_family_prototype_test)

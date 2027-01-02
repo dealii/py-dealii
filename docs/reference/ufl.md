@@ -226,6 +226,41 @@ plus/minus, minus/plus and minus/minus. The example returns those four
 value coefficients as `(1, -1, -1, 1)`. The kernel does not traverse
 faces, contract basis functions or apply quadrature weights.
 
+### hp family feasibility prototype
+
+The test descriptor models the ordered FE identities of a Q2–Q7 family
+under UFL 2026.3.0. Its symbolic representation retains order, duplicates,
+families, common value shape and compatible pullback. Active FE indices
+belong to the numerical layout. The Q2–Q7 descriptor reports an embedded
+subdegree of 2 and superdegree of 7 as symbolic bounds. These bounds do
+not select a local polynomial degree or create a basis on inactive cells.
+
+A single coefficient and its differentiated residual keep their symbolic
+space as the numerical layout changes. The Q2 and Q7 stiffness kernels
+share a cache entry because their reference cell, pointwise slots and
+arithmetic agree. Their numerical basis sizes and quadrature rules differ.
+A mass form illustrates a required specialization because it reads basis
+values where stiffness reads gradients. A change of pointwise inputs,
+outputs or arithmetic changes the manifest and can require a new artifact.
+The numerical assembly plan also records the current DoF generation,
+active indices, selected mapping and selected cell and face rules.
+
+The native C++ fixture selects Q2 and Q7 on neighboring cells, verifies local
+basis sizes and separate cell and face rules, then swaps the active indices
+and redistributes on the same triangulation. A separate Python fixture
+compares the shared symbolic kernel against native cell assembly for each
+degree. It checks stale storage after replacing a DoF layout. Production hp
+bindings will need to carry the same invalidation through active-index
+changes and explicitly transfer field values before redistributing.
+
+The descriptor keeps Q, DGQ0 and FE_Nothing identities distinct. FE_Nothing
+contributes no basis and no guaranteed constant. The native reference also
+checks a two-component FESystem with an inactive component. The current
+lowerer accepts scalar L² identity-pullback fields where supported, while
+vector L² families with inactive or discontinuous components still require
+an explicit lowering and dispatch contract. Collection construction is
+independent of that lowering decision.
+
 ## Expression analysis
 
 ```text wrap
