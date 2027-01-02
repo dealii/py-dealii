@@ -63,6 +63,7 @@ class _FE_Q:
 
 
 class _FESystem:
+    is_discontinuous = False
     is_mixed = False
 
     def __init__(self, element, multiplicity):

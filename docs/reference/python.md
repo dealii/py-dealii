@@ -1998,6 +1998,49 @@ For example, the mean of the squared gradient norms uses both one-sided
 norms. Use an explicit trace whenever no single default is available.
 Missing facet data, outside points and stale layouts raise errors.
 
+## Dual spaces and cofunctions
+
+`V.dual()` retains the primal space `V`, its mesh domain and current DoF
+layout. Taking the dual again returns the original `V`. Construct a numerical
+dual element with `s.Cofunction(V.dual())` on the same dimension context as
+the continuous scalar space. The module shortcut `d.Cofunction` uses the
+default `(2, 2)` context. Each weight is stored in the underlying primal DoF
+order and starts at zero.
+
+```python
+p = s.Cofunction(V.dual()).assign(load_values)
+q = p.copy()
+with q.edit() as weights:
+    weights *= 2.0
+updated = p - 0.125 * q
+value = updated.pair(u)
+```
+
+`assign` accepts compatible `Cofunction` objects and finite real one-dimensional
+arrays. It keeps the same UFL coefficient identity. Arithmetic and `copy()`
+produce independent objects. `snapshot()` gives the revision and a writable
+copy of the weights. `edit()` publishes the draft once on successful exit.
+Arithmetic, assignment and pairing require compatible spaces on the same
+current DoF handler and with the same element. Two wrappers over that layout
+are compatible. Redistributing or renumbering DoFs invalidates the old spaces
+and their weights, while earlier snapshots remain usable.
+
+`p.pair(u)` computes the algebraic pairing `pᵀu` with a primal `Function`.
+For symbolic UFL use, `ufl.action(p, u)` constructs a form. For a primal
+value field suitable for evaluation, gradients or plotting, compute the
+L² Riesz representative by solving the mass system `M z = p`.
+
+```python
+trial, test = ufl.TrialFunction(V), ufl.TestFunction(V)
+mass = s.assemble(trial * test * ufl.dx)
+z = s.Function(V)
+_, rhs = p.snapshot()
+s.solve(mass, z, rhs, solver="cg")
+```
+
+This gives `p.pair(u) = ∫ z u dx` for the same mass quadrature. The original
+weights and the primal coefficients represent different quantities.
+
 ## Spatial functions
 
 ```text wrap

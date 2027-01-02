@@ -4,8 +4,9 @@ from .objects import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, TensorFunctionSpace, Triangulation,
     VectorFunctionSpace,
 )
+from .duals import Cofunction
 
 __all__ = [
-    "Constant", "DoFHandler", "Function", "FunctionSpace", "GridGenerator",
+    "Cofunction", "Constant", "DoFHandler", "Function", "FunctionSpace", "GridGenerator",
     "TensorFunctionSpace", "Triangulation", "VectorFunctionSpace",
 ]

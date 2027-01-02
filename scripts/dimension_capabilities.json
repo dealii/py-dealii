@@ -31,7 +31,8 @@
     "FE_SimplexDGP": {"n_dofs_per_cell": null},
     "FESystem": {"n_dofs_per_cell": null},
     "PointEvaluation": {"evaluate": null, "found": null},
-    "FunctionSpace": {"active_cells": "DoFCell", "interior_faces": "InteriorFace", "dof_handler": null, "triangulation": null, "ufl_domain": null},
+    "Cofunction": {"assign": null, "copy": null, "edit": null, "snapshot": null, "pair": "Function"},
+    "FunctionSpace": {"active_cells": "DoFCell", "interior_faces": "InteriorFace", "dof_handler": null, "triangulation": null, "ufl_domain": null, "dual": "Cofunction"},
     "Function": {"assign": null, "edit": null, "snapshot": null, "swap": null, "plot": "DataOut", "at": "VectorTools.point_value", "gradient_at": "evaluate", "hessian_at": "evaluate"},
     "Constant": {"assign": null, "snapshot": null},
     "SystemAssembler": {"add": null, "finalize": null},
@@ -46,6 +47,8 @@
     "SpatialFunction": {"from_ufl": null, "value": null, "value_list": null, "gradient": null, "gradient_list": null, "hessian": null, "hessian_list": null}
   },
   "evidence": [
+    {"operations": ["FunctionSpace.dual", "Cofunction", "Cofunction.assign", "Cofunction.snapshot", "Cofunction.pair"], "tested": ["interval", "quad"]},
+    {"operations": ["Cofunction.copy", "Cofunction.edit"], "tested": ["quad"]},
     {"operations": ["FEPointEvaluation", "FEPointEvaluation.reinit", "FEPointEvaluation.evaluate", "FEPointEvaluation.evaluate_local", "FEPointEvaluation.values", "FEPointEvaluation.gradients"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["PointEvaluation", "PointEvaluation.evaluate", "PointEvaluation.found"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["BlockFunctionSpace", "BlockFunctionSpace.spaces", "BlockFunctionSpace.dof_handlers", "BlockFunctionSpace.domains", "BlockFunctionSpace.block_sizes", "BlockFunctionSpace.block_offsets", "BlockFunctionSpace.n_dofs"], "tested": ["quad", "volume"]},
