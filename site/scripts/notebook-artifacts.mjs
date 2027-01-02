@@ -74,6 +74,54 @@ function verifyChecks(execution, notebook) {
   }
 }
 
+export const timeSeriesMime = 'application/vnd.dealii.time-series+json'
+
+function verifyTimeSeries(entry, manifest, notebook, repository, load) {
+  const profile = entry.run_profile.time_series
+  const series = manifest.time_series
+  const outputs = notebook.cells.flatMap((cell) => (cell.outputs ?? [])
+    .filter((output) => Object.hasOwn(output.data ?? {}, timeSeriesMime))
+    .map((output) => [cell.id, output.data[timeSeriesMime]]))
+  if (!profile) {
+    requireArtifact(!series && !outputs.length, 'unexpected time-series output')
+    return
+  }
+  requireArtifact(series && series.pvd === `series/source/${profile.pvd}`, 'missing or stale time-series metadata')
+  const digest = sha256(Buffer.concat(['scripts/notebook_series.py', 'scripts/notebook_webm.py']
+    .map((filename) => readArtifact(repository, filename))))
+  requireArtifact(manifest.execution.settings.time_series_renderer === digest, 'stale time-series renderer')
+  requireArtifact(isDeepStrictEqual(manifest.execution.settings.time_series, {
+    ...profile, view: profile.view ?? 'xy',
+    markers: (profile.markers ?? []).map((point) => point.length === 2 ? [...point, 0] : point),
+  }), 'stale time-series rendering settings')
+  requireArtifact(series.times.every((time, index) => Number.isFinite(time)
+    && (!index || time > series.times[index - 1])), 'time-series frames are out of physical order')
+  const selected = [0, Math.floor(series.times.length / 2), series.times.length - 1]
+  requireArtifact(isDeepStrictEqual(series.stills.map(({ index }) => index), selected),
+    'time-series fallback must contain the first, middle and last state')
+  requireArtifact(isDeepStrictEqual(outputs, [[series.cell, { frame_count: series.times.length }]])
+    && (!profile.cell || series.cell === profile.cell), 'missing or mismatched notebook time-series output')
+  const media = new Set([series.video, ...series.stills.map(({ path }) => path)])
+  const sources = new Set()
+  let mediaBytes = 0
+  let sourceBytes = 0
+  for (const file of series.files) {
+    const isMedia = media.delete(file.path)
+    requireArtifact(isMedia || /^series\/source\/[\w./-]+\.(pvd|pvtu|vtu)$/.test(file.path),
+      `unexpected time-series asset ${file.path}`)
+    const bytes = load(file, file.path)
+    if (isMedia) {
+      mediaBytes += bytes.length
+      requireArtifact(mediaBytes <= 16 * 1024 ** 2, 'oversized time-series media')
+    } else {
+      sources.add(file.path)
+      sourceBytes += bytes.length
+      requireArtifact(sourceBytes <= 128 * 1024 ** 2, 'oversized time-series source bundle')
+    }
+  }
+  requireArtifact(!media.size && sources.has(series.pvd), 'missing time-series downloadable assets')
+}
+
 export function readExecutedBundle(entry, repository, artifactRoot) {
   try {
     requireArtifact(artifactRoot, 'set PY_DEALII_NOTEBOOKS to the executed bundle root')
@@ -133,6 +181,7 @@ export function readExecutedBundle(entry, repository, artifactRoot) {
       load(input, target, repositoryPath)
     }
     verifyCells(notebook, entry)
+    verifyTimeSeries(entry, manifest, notebook, repository, load)
     verifyChecks(manifest.execution, notebook)
     return { manifest, notebook, files, sourcePath, notebookPath, prefix }
   } catch (error) {

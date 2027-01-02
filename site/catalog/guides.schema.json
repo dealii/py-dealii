@@ -32,6 +32,7 @@
             "properties": {
               "command": { "type": "string", "minLength": 1 },
               "execution": { "type": "object" },
+              "time_series": { "type": "object" },
               "full": { "type": "object" }
             }
           },
@@ -41,7 +42,7 @@
               "type": "object", "additionalProperties": false, "required": ["cell", "kind"],
               "properties": {
                 "cell": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
-                "kind": { "enum": ["text", "table", "math", "image"] }
+                "kind": { "enum": ["text", "table", "math", "image", "time_series"] }
               }
             }
           }

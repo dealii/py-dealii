@@ -41,4 +41,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends libosmesa6
           python -m pip install -r scripts/requirements-notebook-execution.txt pyvista==0.46.4 vtk==9.5.2
       - name: Verify measured results and failure cases in fresh kernels
-        run: python -m unittest discover -s scripts/tests -p test_execute_notebooks.py -v
+        env:
+          VTK_DEFAULT_OPENGL_WINDOW: vtkOSOpenGLRenderWindow
+          LIBGL_ALWAYS_SOFTWARE: "true"
+        run: |
+          python -m unittest discover -s scripts/tests -p test_execute_notebooks.py -v
+          python -m unittest discover -s scripts/tests -p test_notebook_series.py -v

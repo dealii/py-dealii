@@ -10,6 +10,7 @@ from time import monotonic
 import nbformat
 
 if __package__:
+    from .notebook_series import read_assets
     from .generate_notebooks import (
         REPOSITORY, build_bundle, bundle_path, catalog_entries, file_record, json_bytes, output_file, write_file,
     )
@@ -17,6 +18,7 @@ if __package__:
         effective_profile, environment_record, execute_bundle, tool_versions, verify_bundle,
     )
 else:
+    from notebook_series import read_assets
     from generate_notebooks import (
         REPOSITORY, build_bundle, bundle_path, catalog_entries, file_record, json_bytes, output_file, write_file,
     )
@@ -58,7 +60,8 @@ def reuse_bundle(entry, converted, folder, record, key):
     notebook_bytes = output_file(folder, Path(name)).read_bytes()
     if saved["stage"] != "executed" or saved["notebook"] != file_record(name, notebook_bytes):
         raise ValueError("cached executed notebook digest changed")
-    existing = {**converted, name: notebook_bytes, "manifest.json": manifest_bytes}
+    assets = read_assets(saved, lambda filename: output_file(folder, Path(filename)).read_bytes())
+    existing = {**converted, **assets, name: notebook_bytes, "manifest.json": manifest_bytes}
     try:
         verify_bundle(entry, converted, existing, PROFILE)
     except (ValueError, KeyError, TypeError, nbformat.ValidationError):
@@ -80,7 +83,9 @@ def reuse_bundle(entry, converted, folder, record, key):
     notebook = json_bytes(current)
     manifest = {**clean, "stage": "executed", "notebook": file_record(name, notebook),
                 "outputs": saved["outputs"], "execution": saved["execution"]}
-    files = {**converted, name: notebook, "manifest.json": json_bytes(manifest)}
+    if "time_series" in saved:
+        manifest["time_series"] = saved["time_series"]
+    files = {**converted, **assets, name: notebook, "manifest.json": json_bytes(manifest)}
     verify_bundle(entry, converted, files, PROFILE)
     return files
 

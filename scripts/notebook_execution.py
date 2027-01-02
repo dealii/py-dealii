@@ -20,6 +20,12 @@ import tempfile
 import nbformat
 
 
+if __package__:
+    from . import notebook_series
+else:
+    import notebook_series
+
+
 HERE = Path(__file__).resolve().parent
 LIMITS = {"timeout_seconds": 60, "threads": 1, "memory_mib": 4096}
 CELL_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -59,6 +65,9 @@ def effective_profile(entry, profile):
         else:
             from notebook_mpi import mpi_profile
         settings["mpi"] = mpi_profile(run_profile)
+    if "time_series" in run_profile:
+        settings["time_series"] = notebook_series.settings(run_profile["time_series"])
+        settings["time_series_renderer"] = notebook_series.renderer_digest()
     for key in LIMITS:
         if type(settings[key]) is not int or settings[key] < 1:
             raise ValueError(f"{key} must be a positive integer")
@@ -238,6 +247,9 @@ def inspect_outputs(notebook, entry, settings):
             if output.output_type not in {"display_data", "execute_result"}:
                 raise ValueError(f"cell {cell.id}: unexpected {output.output_type} output")
             data = output.data
+            if notebook_series.OUTPUT_MIME in data:
+                kinds.add("time_series")
+                continue
             if data.keys() - {*MIME_KINDS, NUMERICAL}:
                 raise ValueError(f"cell {cell.id}: unexpected output MIME type")
             kinds.update(MIME_KINDS[mime] for mime in MIME_KINDS.keys() & data.keys() if data[mime])
@@ -404,7 +416,8 @@ def run_kernel(notebook, converted, script, settings):
             raise ValueError(f"{cell_id}: {redact(str(error), private_paths)}") from None
         mpi = json.loads(launch_record.read_text(encoding="utf-8")) if launch_record.exists() else None
         validate_mpi_provenance(mpi, settings.get("mpi"))
-        return private_paths, mpi
+        series = notebook_series.render(work, settings["time_series"]) if "time_series" in settings else None
+        return private_paths, mpi, series
 
 
 def validate_cells(notebook, converted):
@@ -440,9 +453,24 @@ def execute_bundle(entry, converted, profile):
     notebook_name = manifest["notebook"]["path"]
     original = nbformat.reads(converted[notebook_name].decode(), as_version=4)
     notebook = nbformat.reads(converted[notebook_name].decode(), as_version=4)
-    private_paths, mpi = run_kernel(notebook, converted, manifest["source"]["path"], settings)
+    private_paths, mpi, series = run_kernel(notebook, converted, manifest["source"]["path"], settings)
     notebook.metadata = original.metadata
     clean_outputs(notebook, settings, private_paths)
+    assets = {}
+    if series is not None:
+        rendered, assets = series
+        options = settings["time_series"]
+        cells = [cell for cell in notebook.cells if cell.cell_type == "code" and cell.source.strip()]
+        target = cells[-1] if cells else None
+        if "cell" in options:
+            target = next((cell for cell in cells if cell.id == options["cell"]), None)
+        if target is None:
+            raise ValueError("time-series target is not an executed code cell")
+        manifest["time_series"] = {**rendered, "cell": target.id,
+                                   "files": [file_record(name, data) for name, data in sorted(assets.items())]}
+        target.outputs.append(nbformat.v4.new_output(
+            "display_data", data=notebook_series.notebook_output(rendered, assets, options),
+        ))
     validate_cells(notebook, original)
     nbformat.validate(notebook)
     outputs, checks = inspect_outputs(notebook, entry, settings)
@@ -452,7 +480,7 @@ def execute_bundle(entry, converted, profile):
                                "tools": tool_versions(), "checks": checks})
     if mpi is not None:
         manifest["execution"]["mpi"] = mpi
-    return {**converted, notebook_name: executed, "manifest.json": json_bytes(manifest)}
+    return {**converted, **assets, notebook_name: executed, "manifest.json": json_bytes(manifest)}
 
 
 def verify_bundle(entry, converted, existing, profile):
@@ -487,6 +515,22 @@ def verify_bundle(entry, converted, existing, profile):
     nbformat.validate(notebook)
     original = nbformat.reads(converted[notebook_name].decode(), as_version=4)
     validate_cells(notebook, original)
+    verify_time_series(notebook, saved, settings, existing)
     outputs, checks = inspect_outputs(notebook, entry, settings)
     if outputs != saved["outputs"] or checks != execution["checks"]:
         raise ValueError("incomplete or stale recorded outputs or numerical checks")
+
+
+def verify_time_series(notebook, manifest, settings, existing):
+    outputs = [(cell.id, output.data) for cell in notebook.cells if cell.cell_type == "code"
+               for output in cell.outputs if notebook_series.OUTPUT_MIME in output.get("data", {})]
+    configured = settings.get("time_series")
+    if configured is None:
+        if outputs or "time_series" in manifest:
+            raise ValueError("unexpected time-series output")
+        return
+    series = manifest["time_series"]
+    assets = notebook_series.read_assets(manifest, existing.__getitem__)
+    expected = notebook_series.notebook_output(series, assets, configured)
+    if outputs != [(series["cell"], expected)] or configured.get("cell", series["cell"]) != series["cell"]:
+        raise ValueError("missing or changed notebook time-series output")

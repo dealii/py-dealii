@@ -12,7 +12,7 @@ import remarkStringify from 'remark-stringify'
 import sharp from 'sharp'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
-import { notebookText, readArtifact, sha256 } from './notebook-artifacts.mjs'
+import { notebookText, readArtifact, sha256, timeSeriesMime } from './notebook-artifacts.mjs'
 import { base, sitePath } from './site-base.mjs'
 
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkStringify)
@@ -84,7 +84,8 @@ function downloadFiles(bundle) {
   archive.end()
   return new Map([
     ...[...files].filter(([filename]) => filename === sourcePath || filename === notebookPath
-      || filename === 'manifest.json' || directInputs.has(path.posix.extname(filename).toLowerCase()))
+      || filename === 'manifest.json' || directInputs.has(path.posix.extname(filename).toLowerCase())
+      || /^series\/media\/[\w.-]+\.(png|webm)$/.test(filename))
       .map(([filename, bytes]) => [`${prefix}/${filename}`, bytes]),
     [`${prefix}/bundle.zip`, Buffer.concat(chunks)],
   ])
@@ -202,7 +203,23 @@ async function richHTML(value, media) {
   return { content: kinds.length ? htmlBlock(content) : '', kinds }
 }
 
-async function codeOutput(output, cell, media) {
+function timeSeriesOutput(bundle, entry) {
+  const { time_series: series } = bundle.manifest
+  const url = sitePath(`downloads/${bundle.prefix}/`)
+  const { title, time_unit: timeUnit } = entry.run_profile.time_series
+  const stills = series.stills.map(({ index, path }) => {
+    const label = `Physical time ${series.times[index]} ${timeUnit}`
+    return `<figure><img src="${url}${path}" width="640" height="480" loading="lazy" alt="${escapeHTML(`${title}, ${label}`)}"><figcaption>${escapeHTML(label)}</figcaption></figure>`
+  })
+  return htmlBlock(`<section class="notebook-time-series">`
+    + `<figure><video controls preload="metadata" playsinline aria-label="${escapeHTML(title)}" poster="${url}${series.stills[0].path}">`
+    + `<source src="${url}${series.video}" type="video/webm"></video>`
+    + '<figcaption>Use the playback slider to inspect the physical time shown in each frame.</figcaption></figure>'
+    + `<div class="notebook-time-states">${stills.join('')}</div>`
+    + `<p><a href="${url}${series.video}">Download animation</a> · <a href="${url}${series.pvd}">PVD series index</a> · <a href="${url}bundle.zip">Bundle with all VTK snapshots</a></p></section>`)
+}
+
+async function codeOutput(output, cell, media, bundle, entry) {
   const kinds = new Set()
   const parts = []
   const add = (kind, content) => {
@@ -215,6 +232,10 @@ async function codeOutput(output, cell, media) {
     if (value.trim()) add('text', htmlBlock(`<pre>${escapeHTML(value)}</pre>`))
   } else if (['display_data', 'execute_result'].includes(output.output_type)) {
     const data = output.data
+    if (Object.hasOwn(data, timeSeriesMime)) {
+      add('time_series', timeSeriesOutput(bundle, entry))
+      return { kinds, parts }
+    }
     const mime = ['image/png', 'image/svg+xml'].find((type) => Object.hasOwn(data, type))
     if (mime) {
       const value = notebookText(data[mime])
@@ -282,7 +303,7 @@ export async function renderNotebookChapter(entry, bundle, repository, slug, not
       } else {
         parts.push(codeBlock(cell.source, 'python'))
         for (const output of cell.outputs) {
-          const rendered = await codeOutput(output, cell.id, media)
+          const rendered = await codeOutput(output, cell.id, media, bundle, entry)
           for (const kind of rendered.kinds) kinds.add(kind)
           parts.push(...rendered.parts)
         }

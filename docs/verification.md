@@ -69,6 +69,7 @@ ctest --test-dir build/pytest-native/reference --no-tests=error \
 | Generated-header and conditional consumers, and both binding-probe configurations | The same native adapter, with separate CMake suites |
 | `reference_oracles` CTest wrapper | Direct Python collection of `tests/reference/test_oracles.py`, once |
 | Notebook, Docker download and CI-selection unittest runners | Select `scripts/tests`, `docker/test_notebook_downloads.py` or `.github/test_tutorial_ci.py` explicitly with their own prerequisites |
+| Time-series renderer, rank-zero MPI output and Pages playback | Run `scripts.tests.test_notebook_series`, the two-rank case in `scripts.tests.test_notebook_mpi`, and `npm run test:preview --prefix site` |
 
 The invocation path is pytest → CMake/CTest → native executable or its
 existing Python reference driver. The adapter leaves CI workflow selection to

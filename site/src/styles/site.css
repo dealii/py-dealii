@@ -52,3 +52,14 @@
 .sl-markdown-content .notebook-cell figcaption {
   color: var(--sl-color-gray-3);
 }
+
+.notebook-time-series video {
+  width: min(100%, 40rem);
+  height: auto;
+}
+
+.notebook-time-states {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+}

@@ -20,7 +20,8 @@ import psutil
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures/notebook_execution"
-TOOLS = ("generate_notebooks.py", "notebook_execution.py", "notebook_kernel.py", "tutorial_catalog.py", "guide_catalog.py")
+TOOLS = ("generate_notebooks.py", "notebook_execution.py", "notebook_kernel.py", "notebook_series.py",
+         "notebook_webm.py", "tutorial_catalog.py", "guide_catalog.py")
 sys.path.insert(0, str(REPOSITORY))
 from scripts.generate_notebooks import build_bundle, catalog_entries
 from scripts.guide_catalog import read_effective_catalog

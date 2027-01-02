@@ -74,6 +74,17 @@ class MPILaunchTests(unittest.TestCase):
         self.assertIn("MPI tutorial expected 2 ranks, observed 1", run.stderr)
         self.assertFalse((self.root / "world.json").exists())
 
+    def test_bundle_renders_rank_zero_series_after_one_collective_execution(self):
+        from scripts.generate_notebooks import build_bundle
+        from scripts.notebook_execution import execute_bundle, verify_bundle
+        from scripts.tests.test_notebook_series import moving_grid, verify_motion
+
+        entry = moving_grid(self.root, mpi=True)
+        converted = build_bundle(entry, self.root)
+        executed = execute_bundle(entry, converted, "short")
+        verify_bundle(entry, converted, executed, "short")
+        verify_motion(self, executed, 2)
+
     def test_bundle_runs_once_and_records_observed_world(self):
         import jsonschema
         import nbformat
