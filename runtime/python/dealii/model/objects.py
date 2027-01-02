@@ -354,6 +354,15 @@ class GridGenerator:
         _native_operation(tria._handle, "hyper_sphere")(center, _real_scalar(radius, "radius"))
 
     @staticmethod
+    def create_triangulation_with_removed_cells(source, cells_to_remove, destination):
+        """Fill an empty planar triangulation with the unselected active source cells."""
+        _check_dimensions("GridGenerator.create_triangulation_with_removed_cells", source, destination)
+        if not isinstance(source, Triangulation) or not isinstance(destination, Triangulation):
+            raise TypeError("Expected dealii Triangulation objects for source and destination")
+        operation = _native_operation(destination._handle, "create_triangulation_with_removed_cells")
+        operation(source._handle, tuple(cells_to_remove))
+
+    @staticmethod
     def hyper_shell(tria, center, inner_radius, outer_radius, n_cells=0, *, colorize=False):
         """Generate a quadrilateral annulus and attach its spherical manifold."""
         _check_dimensions("GridGenerator.hyper_shell", tria)

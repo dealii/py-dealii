@@ -89,4 +89,32 @@ namespace py_dealii
                                        dealii::Point<2>(center[0], center[1]),
                                        inner_radius, outer_radius, n_cells, colorize);
   }
+
+  template <>
+  void
+  TriangulationHandle<2, 2>::create_triangulation_with_removed_cells(
+    const TriangulationHandle<2, 2> &source,
+    const std::set<Native::active_cell_iterator> &removed)
+  {
+    if (&source == this)
+      throw std::invalid_argument("the source and destination triangulations must be distinct");
+    if (triangulation.n_cells() != 0)
+      throw std::invalid_argument("the destination triangulation must be empty");
+    const auto &input = source.native();
+    if (input.n_active_cells() == 0)
+      throw std::invalid_argument("the source triangulation must contain cells");
+    if (!source.native_reference_cell().is_hyper_cube())
+      throw std::invalid_argument("cell removal requires a quadrilateral source triangulation");
+    const auto finest = static_cast<int>(input.n_levels() - 1);
+    for (const auto &cell : input.active_cell_iterators())
+      if (cell->level() != finest)
+        throw std::invalid_argument("cell removal requires all active source cells on one level");
+    if (removed.size() == input.n_active_cells())
+      throw std::invalid_argument("cannot remove every active source cell");
+
+    Native staged;
+    dealii::GridGenerator::create_triangulation_with_removed_cells(input, removed, staged);
+    triangulation.copy_triangulation(staged);
+    ++mesh_generation;
+  }
 } // namespace py_dealii

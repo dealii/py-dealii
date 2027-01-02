@@ -63,6 +63,7 @@
     {"operations": ["GridGenerator.hyper_ball", "GridGenerator.hyper_shell"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["GridGenerator.subdivided_hyper_rectangle_with_simplices", "FE_SimplexP", "FE_SimplexP.n_dofs_per_cell", "FE_SimplexDGP", "FE_SimplexDGP.n_dofs_per_cell"], "tested": ["triangle"]},
     {"operations": ["GridGenerator.subdivided_hyper_rectangle_with_simplices"], "unsupported": ["quad"]},
+    {"operations": ["GridGenerator.create_triangulation_with_removed_cells"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
     {"operations": ["GridGenerator.line_segment"], "tested": ["curve2", "curve3"]},
     {"operations": ["GridGenerator.hyper_sphere", "GridGenerator.parallelogram"], "tested": ["surface"]},
     {"operations": ["VectorFunctionSpace"], "tested": ["interval", "curve2", "curve3", "quad", "surface", "volume"], "unsupported": ["triangle"]},
