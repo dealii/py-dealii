@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <typeinfo>
 
 namespace py_dealii
 {
@@ -14,6 +15,8 @@ namespace py_dealii
   void
   TriangulationHandle<2, 2>::copy_triangulation(const TriangulationHandle<2, 2> &source)
   {
+    if (typeid(triangulation) != typeid(Native) || typeid(source.native()) != typeid(Native))
+      throw std::invalid_argument("copy_triangulation requires serial triangulations");
     if (&source == this)
       throw std::invalid_argument("the source and destination triangulations must be distinct");
     if (triangulation.n_cells() != 0)

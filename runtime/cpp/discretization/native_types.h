@@ -13,6 +13,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace py_dealii
@@ -27,6 +28,18 @@ namespace py_dealii
 
     static constexpr int dimension = Native::dimension;
     static constexpr int space_dimension = Native::space_dimension;
+
+    TriangulationHandle()
+      : TriangulationHandle(std::make_shared<Native>())
+    {}
+
+    explicit TriangulationHandle(std::shared_ptr<Native> owner)
+      : native_owner(std::move(owner))
+      , triangulation(*native_owner)
+    {}
+
+    TriangulationHandle(const TriangulationHandle &) = delete;
+    TriangulationHandle &operator=(const TriangulationHandle &) = delete;
 
     void
     copy_triangulation(const TriangulationHandle &source);
@@ -178,7 +191,10 @@ namespace py_dealii
                        bool colorize,
                        bool with_simplices);
 
-    Native triangulation;
+    // A reference to the owned native grid preserves virtual dispatch through
+    // the existing geometry and DoF lifecycle operations.
+    std::shared_ptr<Native> native_owner;
+    Native &triangulation;
     std::uint64_t mesh_generation = 0;
     std::uint64_t manifold_generation = 0;
     std::uint64_t flags_generation = 0;

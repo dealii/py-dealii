@@ -325,6 +325,13 @@ namespace py_dealii
 
   template <int dim>
   bool
+  TriangulationCellHandle<dim>::is_locally_owned() const
+  {
+    return active_cell()->is_locally_owned();
+  }
+
+  template <int dim>
+  bool
   TriangulationCellHandle<dim>::has_children() const
   {
     return native()->has_children();

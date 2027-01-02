@@ -36,6 +36,7 @@ from .model import (
     Constant, DoFHandler, Function, FunctionSpace, GridGenerator, Triangulation,
     VectorFunctionSpace,
 )
+from . import parallel
 from .point_evaluation import evaluate
 from .vector_tools import VectorTools, errornorm, errornorms
 from .quadrature_extrema import cell_max, cell_min, quadrature_max, quadrature_min

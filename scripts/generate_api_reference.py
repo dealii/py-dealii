@@ -261,7 +261,8 @@ def describe_runtime(module):
     data = json.loads(CAPABILITIES.read_text(encoding="utf-8"))
     planar = module.Dimensions(2)
     dimension_entry = next(symbol for symbol in exports if symbol["name"] == "dealii.Dimensions")
-    context_only = set(context_members(planar, native)) - names
+    declared_members = {member["name"].rsplit(".", 1)[-1] for member in dimension_entry["members"]}
+    context_only = set(context_members(planar, native)) - names - declared_members
     dimension_entry["members"].extend(
         entry(f"dealii.Dimensions.{name}", getattr(planar, name))
         for name in sorted(context_only) if "." not in name
