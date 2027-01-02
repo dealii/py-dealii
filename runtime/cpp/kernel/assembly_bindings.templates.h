@@ -697,6 +697,9 @@ namespace py_dealii::detail
       const auto &dofs = layout->native();
       const auto &mesh = *layout->triangulation();
       mesh.validate_mapping(mapping);
+      if constexpr (dim == 1 && spacedim == 1)
+        if (form.component_aware)
+          throw std::invalid_argument("interval nonlinear assembly requires scalar fields");
       if (!form.component_aware && dofs.get_fe().n_components() != 1)
         throw std::invalid_argument("vector assembly requires component-aware kernels");
       assembly::detail::validate_components(form.layout, dofs.get_fe().n_components());
@@ -1045,7 +1048,7 @@ namespace py_dealii::detail
       module.def("apply_constraints", &apply_constraints, "constraints"_a, "values"_a);
       module.def("update_constraints", &update_constraints, "constraints"_a,
                  "state"_a, "increment"_a, "step"_a = 1.0);
-      if constexpr (dim == 2 && spacedim == 2)
+      if constexpr ((dim == 1 && spacedim == 1) || (dim == 2 && spacedim == 2))
         {
           module.def("assemble_residual", [](const std::shared_ptr<DofLayout> &layout,
                      const Mapping &mapping,
