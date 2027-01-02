@@ -105,6 +105,20 @@ def _name(value):
     return value
 
 
+class _ParameterSection:
+    """A live parameter subsection with a fixed path."""
+
+    def __init__(self, parameters, path):
+        self._parameters = parameters
+        self._path = path
+
+    def __getitem__(self, name):
+        return self._parameters._lookup(self._path + (_name(name),))
+
+    def __setitem__(self, name, value):
+        self._parameters._set(self._path + (_name(name),), value)
+
+
 class ParameterHandler:
     """Declare typed parameters and import configuration atomically."""
 
@@ -140,18 +154,39 @@ class ParameterHandler:
             self._handler.declare(name, encoded, pattern.native, description)
         self._entries[path] = (pattern, encoded, description)
 
+    def _get(self, path):
+        pattern, _, _ = self._entries[path]
+        with _at_path(self._handler, path[:-1]):
+            return pattern.decode(self._handler.get(path[-1]))
+
+    def _set(self, path, value):
+        pattern, _, _ = self._entries[path]
+        encoded = pattern.encode(value)
+        with _at_path(self._handler, path[:-1]):
+            self._handler.set(path[-1], encoded)
+
     def get(self, name):
         """Return the typed value in the current subsection."""
-        pattern, _, _ = self._entries[self._path + (name,)]
-        with _at_path(self._handler, self._path):
-            return pattern.decode(self._handler.get(name))
+        return self._get(self._path + (name,))
 
     def set(self, name, value):
         """Set a typed value in the current subsection."""
-        pattern, _, _ = self._entries[self._path + (name,)]
-        encoded = pattern.encode(value)
-        with _at_path(self._handler, self._path):
-            self._handler.set(name, encoded)
+        self._set(self._path + (name,), value)
+
+    def _lookup(self, path):
+        if path in self._entries:
+            return self._get(path)
+        if any(entry[:len(path)] == path for entry in self._entries):
+            return _ParameterSection(self, path)
+        raise KeyError(path)
+
+    def __getitem__(self, name):
+        """Read a typed value or a live view of a declared subsection."""
+        return self._lookup(self._path + (_name(name),))
+
+    def __setitem__(self, name, value):
+        """Set one declared entry after native pattern validation."""
+        self._set(self._path + (_name(name),), value)
 
     def _copy_handler(self):
         handler = type(self._handler)()
