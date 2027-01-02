@@ -79,6 +79,7 @@
     {"operations": ["DataOut.to_pyvista"], "tested": ["quad", "triangle", "surface"]},
     {"operations": ["DataOut.time_series"], "tested": ["quad", "volume"]},
     {"operations": ["DoFTools.make_flux_sparsity_pattern"], "tested": ["quad"]},
+    {"operations": ["DoFRenumbering.component_wise", "DoFRenumbering.block_wise", "DoFTools.count_dofs_per_fe_component", "DoFTools.count_dofs_per_fe_block", "DoFTools.extract_dofs"], "tested": ["quad", "volume"]},
     {"operations": ["DoFTools.make_hanging_node_constraints", "DoFTools.make_sparsity_pattern", "DoFRenumbering.Cuthill_McKee", "VectorTools.integrate_difference", "VectorTools.compute_global_error", "errornorm", "errornorms", "DoFHandler.plot", "Function.plot"], "tested": ["quad", "triangle"]},
     {"operations": ["evaluate", "Function.gradient_at", "Function.hessian_at"], "tested": ["quad"]},
     {"operations": ["evaluate", "Function.gradient_at"], "tested": ["curve3"]},

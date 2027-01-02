@@ -5,6 +5,7 @@
 #include "native_types.h"
 #include "mapping_q_cache.h"
 
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_raviart_thomas.h>
@@ -23,9 +24,9 @@
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <limits>
 #include <memory>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -34,6 +35,31 @@ namespace nb = nanobind;
 
 namespace py_dealii
 {
+  inline auto
+  own_dof_permutation(std::vector<dealii::types::global_dof_index> permutation)
+  {
+    using Index = dealii::types::global_dof_index;
+    using Indices = std::vector<Index>;
+    auto indices = std::make_unique<Indices>(std::move(permutation));
+    auto *storage = indices.get();
+    nb::capsule owner(storage, [](void *p) noexcept { delete static_cast<Indices *>(p); });
+    indices.release();
+    return nb::ndarray<nb::numpy, Index, nb::ndim<1>>(
+      storage->data(), {storage->size()}, owner);
+  }
+
+  inline void
+  check_count_grouping(const std::vector<unsigned int> &target,
+                       const unsigned int count,
+                       const char *name)
+  {
+    if (!target.empty() && target.size() != count)
+      throw std::invalid_argument(std::string(name) + " must contain one entry per source group");
+    if (std::find(target.begin(), target.end(), std::numeric_limits<unsigned int>::max()) !=
+        target.end())
+      throw std::invalid_argument(std::string(name) + " contains an invalid group index");
+  }
+
   template <int dim, int spacedim>
   auto
   register_discretization(nb::module_ &module)
@@ -142,6 +168,12 @@ namespace py_dealii
       .def_prop_ro("n_components", [](const Element &fe) {
         return fe.n_components();
       })
+      .def_prop_ro("n_blocks", [](const Element &fe) { return fe.n_blocks(); })
+      .def("system_to_block_index", [](const Element &fe, const unsigned int i) {
+        if (i >= fe.n_dofs_per_cell())
+          throw nb::index_error("finite-element local DoF index is out of range");
+        return fe.system_to_block_index(i);
+      }, nb::arg("index"))
       .def("n_dofs_per_cell", [](const Element &fe) {
         return fe.n_dofs_per_cell();
       })
@@ -304,14 +336,13 @@ namespace py_dealii
       .def_prop_ro("layout_generation", &DofLayout::layout_generation)
       .def("distribute_dofs", &DofLayout::distribute_dofs, nb::arg("element"))
       .def("_cuthill_mckee", [](DofLayout &layout) {
-        using Index = dealii::types::global_dof_index;
-        using Indices = std::vector<Index>;
-        auto indices = std::make_unique<Indices>(layout.cuthill_mckee());
-        auto *storage = indices.get();
-        nb::capsule owner(storage, [](void *p) noexcept { delete static_cast<Indices *>(p); });
-        indices.release();
-        return nb::ndarray<nb::numpy, Index, nb::ndim<1>>(
-          storage->data(), {storage->size()}, owner);
+        return own_dof_permutation(layout.cuthill_mckee());
+      })
+      .def("_component_wise", [](DofLayout &layout, const std::vector<unsigned int> &target) {
+        return own_dof_permutation(layout.component_wise(target));
+      }, nb::arg("target_component"))
+      .def("_block_wise", [](DofLayout &layout) {
+        return own_dof_permutation(layout.block_wise());
       })
       .def("n_dofs", [](const DofLayout &layout) { return layout.native().n_dofs(); });
     if constexpr (dim == 2 && spacedim == 2)
@@ -321,6 +352,45 @@ namespace py_dealii
         .def("n_dofs", [](const DofLayout &layout, std::int64_t level) {
           return layout.native().n_dofs(layout.checked_mg_level(level));
         }, nb::arg("level"));
+
+    module.def("_count_dofs_per_fe_component",
+      [](const DofLayout &layout, const bool vector_valued_once,
+         const std::vector<unsigned int> &target) {
+        const auto &dofs = layout.native();
+        check_count_grouping(target, dofs.get_fe().n_components(), "target_component");
+        return dealii::DoFTools::count_dofs_per_fe_component(dofs, vector_valued_once, target);
+      }, nb::arg("layout"), nb::arg("vector_valued_once"), nb::arg("target_component"));
+    module.def("_count_dofs_per_fe_block",
+      [](const DofLayout &layout, const std::vector<unsigned int> &target) {
+        const auto &dofs = layout.native();
+        check_count_grouping(target, dofs.get_fe().n_blocks(), "target_block");
+        return dealii::DoFTools::count_dofs_per_fe_block(dofs, target);
+      }, nb::arg("layout"), nb::arg("target_block"));
+    module.def("_extract_dofs", [](const DofLayout &layout, const std::vector<bool> &mask) {
+      const auto &dofs = layout.native();
+      const auto &element = dofs.get_fe();
+      const auto count = element.n_components();
+      if (!mask.empty())
+        {
+          if (mask.size() != count)
+            throw std::invalid_argument("the field mask must contain one entry per component");
+          for (unsigned int i = 0; i < element.n_dofs_per_cell(); ++i)
+            {
+              const auto &components = element.get_nonzero_components(i);
+              bool selected = false;
+              bool unselected = false;
+              for (unsigned int component = 0; component < count; ++component)
+                if (components[component])
+                  {
+                    selected |= mask[component];
+                    unselected |= !mask[component];
+                  }
+              if (selected && unselected)
+                throw std::invalid_argument("a field mask cannot split a nonprimitive DoF");
+            }
+        }
+      return dealii::DoFTools::extract_dofs(dofs, dealii::ComponentMask(mask));
+    }, nb::arg("layout"), nb::arg("mask"));
     return std::pair{triangulation, handler};
   }
 } // namespace py_dealii

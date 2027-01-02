@@ -97,8 +97,11 @@ _PLANNED_OPERATIONS = {
 _NAMESPACES = {
     "GridTools": {"move"},
     "FETools": {"interpolate", "interpolation_difference"},
-    "DoFRenumbering": {"Cuthill_McKee"},
+    "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise"},
     "DoFTools": {
+        "count_dofs_per_fe_component",
+        "count_dofs_per_fe_block",
+        "extract_dofs",
         "extract_boundary_dofs",
         "make_flux_sparsity_pattern",
         "make_hanging_node_constraints",
@@ -242,6 +245,10 @@ def _lookup_namespace_member(pair, namespace_name, operation):
             return _in_dimensions(namespace.move, pair)
     elif namespace_name == "DoFTools" and hasattr(_native_backend(pair), f"_{operation}"):
         return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "DoFRenumbering" and operation in {"component_wise", "block_wise"}:
+        handler = getattr(_native_backend(pair), "DoFHandler", None)
+        if hasattr(handler, f"_{operation}"):
+            return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "VectorTools":
         native_name = {
             "point_value": "_point_values",
