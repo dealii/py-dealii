@@ -8,6 +8,7 @@
 #include "discretization/quadrature_data.h"
 #include "discretization/sparsity_patterns.h"
 #include "output/convergence_table.h"
+#include "linear/linear_operator.h"
 #include "discretization/point_source.h"
 #include "linear/solver_data_bindings.h"
 #include "mpi/communicator.h"
@@ -40,6 +41,7 @@ NB_MODULE(_native, module)
   py_dealii::register_index_set(module);
   py_dealii::linear::register_solver_data(module);
   py_dealii::register_mpi_communicators(module);
+  py_dealii::linear::register_linear_operator(module);
 
   std::map<std::pair<int, int>, std::string> modules;
   const auto add_pair = [&](const int dim, const int spacedim, auto register_types) {

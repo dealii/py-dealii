@@ -23,6 +23,7 @@ from .index_set import IndexSet
 from .kelly_estimator import ComponentMask, KellyErrorEstimator
 from .linear import LinearSolveError, solve
 from .linear_protocol import AlgebraicMatrix, LinearPreconditioner, LinearSolver, LinearSolverResult
+from ._linear_operator import LinearOperator, linear_operator, transpose_operator
 from .local_assembly import LocalAssembler
 from .matrix_tools import MatrixTools
 from .multigrid import MGConstrainedDoFs, MGTools
@@ -77,6 +78,7 @@ __all__ = [
     "ComponentMask",
     "KellyErrorEstimator",
     "LinearPreconditioner",
+    "LinearOperator",
     "LinearSolveError",
     "LinearSolver",
     "LinearSolverResult",
@@ -120,6 +122,8 @@ __all__ = [
     "errornorms",
     "evaluate",
     "interpolate",
+    "linear_operator",
+    "transpose_operator",
     "solve",
     "solver_additional_data",
     "SpatialFunction",

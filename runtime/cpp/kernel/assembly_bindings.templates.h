@@ -18,6 +18,7 @@
 #include "assembly/system_constraints.h"
 #include "linear/block_ssor_layout.h"
 #include "discretization/native_types.h"
+#include "linear/linear_operator.h"
 #include "linear/serial_system.h"
 
 #include <deal.II/base/quadrature.h>
@@ -1006,6 +1007,26 @@ namespace py_dealii::detail
                                                   snapshot.mg_level,
                                                   snapshot.mg_generation);
         }), "pattern"_a, nb::kw_only(), "backend"_a.noconvert() = algebra_backend);
+      matrix_type.def("as_operator", [](const std::shared_ptr<SparseOperator> &matrix) {
+        matrix->validate();
+        const auto forward = [matrix](linear::Vector &dst, const linear::Vector &src) {
+          if (matrix->entries.n_nonzero_elements())
+            matrix->entries.vmult(dst, src);
+          else
+            dst = 0.;
+        };
+        const auto transpose = [matrix](linear::Vector &dst, const linear::Vector &src) {
+          if (matrix->entries.n_nonzero_elements())
+            matrix->entries.Tvmult(dst, src);
+          else
+            dst = 0.;
+        };
+        auto op = linear::SerialOperator::from_actions(
+          matrix->entries.m(), matrix->entries.n(), forward, transpose,
+          [matrix] { matrix->validate(); });
+        return nb::module_::import_("dealii._linear_operator").attr("LinearOperator")(
+          nb::cast(std::move(op)));
+      }, "Wrap this live sparse matrix as a serial linear operator.");
       bind_sparse_matrix_operations(matrix_type);
       register_matrix_tools<DofLayout>(module);
       matrix_type
@@ -1088,6 +1109,23 @@ namespace py_dealii::detail
                  "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none(),
                  "reduction"_a.none() = nb::none(), "accept_max_iterations"_a = false,
                  "record_residual_history"_a.none() = nb::none());
+      module.def("_jacobi_operator", [](const std::shared_ptr<SparseOperator> &matrix,
+                                        const double omega, std::vector<double> diagonal) {
+        matrix->validate();
+        const auto validate = [matrix, omega, diagonal] {
+          matrix->validate();
+          if (linear::jacobi_diagonal(matrix->entries, omega) != diagonal)
+            throw std::invalid_argument("The Jacobi diagonal changed; initialize the preconditioner again");
+        };
+        validate();
+        const auto apply = [omega, diagonal = std::move(diagonal)](linear::Vector &dst,
+                                                           const linear::Vector &src) {
+          for (linear::Index index = 0; index < src.size(); ++index)
+            dst[index] = (omega / diagonal[index]) * src[index];
+        };
+        return linear::SerialOperator::from_actions(
+          matrix->entries.m(), matrix->entries.n(), apply, apply, validate);
+      });
       module.def("_jacobi_diagonal", [](const SparseOperator &matrix, double omega) {
         matrix.validate();
         return linear::jacobi_diagonal(matrix.entries, omega);

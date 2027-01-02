@@ -154,6 +154,14 @@ class PreconditionJacobi:
         diagonal = _native()._jacobi_diagonal(matrix, weight)
         self._setup = matrix, weight, diagonal
 
+    def as_operator(self):
+        """Return a self-adjoint action retaining the initialized Jacobi setup."""
+        from ._linear_operator import LinearOperator
+
+        if self._setup is None:
+            raise ValueError("Initialize the Jacobi preconditioner before applying it")
+        return LinearOperator(_native()._jacobi_operator(*self._setup))
+
     def _options(self, matrix):
         if self._setup is None:
             raise ValueError("Initialize the Jacobi preconditioner before solving")
