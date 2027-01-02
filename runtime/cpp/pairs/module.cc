@@ -23,9 +23,9 @@ namespace nb = nanobind;
 
 namespace py_dealii
 {
+  void register_parameter_handler(nb::module_ &);
   void register_quadrature(nb::module_ &);
   void register_discrete_time(nb::module_ &);
-  void register_parameter_handler(nb::module_ &);
 
 #define PY_DEALII_PAIR(dim, spacedim) void register_pair_##dim##_##spacedim(nb::module_ &);
 #include "native_pairs.inc"

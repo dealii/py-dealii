@@ -80,6 +80,7 @@ CASES = {
         "reference_step13_tutorial": ("step13_reference",),
     },
     "runtime": {
+        "native_parameter_handler": ("test_native_parameter_handler",),
         "native_quadrature": ("test_native_quadrature",),
         "native_discrete_time": ("_native", "test_reference_discrete_time"),
         "native_manifold": ("_native", "test_reference_manifold"),
