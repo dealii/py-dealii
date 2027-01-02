@@ -758,6 +758,33 @@ variational condition on the error.
 ## Solution transfer
 
 ```text wrap
+u_new = d.adapt(u)
+u_new, v_new = d.adapt(u, v)
+```
+
+Set the refinement and coarsening flags before calling `adapt`. For serial
+scalar FE_Q fields sharing one DoF layout, it snapshots all the fields,
+prepares and executes the triangulation once, and redistributes the same
+DoF handler once. The result fields share one rebuilt space and retain
+their argument order. The original triangulation object now contains the
+adapted mesh. Use the rebuilt space, fields and iterators afterward.
+
+The compact path restores hanging-node constraints. Supply a boundary
+factory as `bcs=` when the values depend on the destination space.
+
+```python
+u_new = d.adapt(u, bcs=lambda space: [d.DirichletBC(space, 0.0, 0)])
+```
+
+With no marked cells, the returned copies use the current space. A failed
+input preflight leaves the mesh unchanged. A failure during
+post-execution transfer raises an error with the cause attached and the
+mesh in its advanced state.
+
+For explicit control of preparation and when to construct destination
+boundary data, use the split transfer API:
+
+```text wrap
 d.SolutionTransfer(source)
 d.SolutionTransfer.prepare(self)
 d.SolutionTransfer.interpolate(self, space, *, bcs=())

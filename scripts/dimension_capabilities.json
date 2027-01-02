@@ -69,6 +69,7 @@
     {"operations": ["FEFaceValues.reinit", "FEFaceValues.JxW", "FEFaceValues.normal_vectors", "FESubfaceValues.reinit", "FESubfaceValues.JxW", "FESubfaceValues.normal_vectors"], "tested": ["quad", "triangle"]},
     {"operations": ["SystemAssembler", "SystemAssembler.add", "SystemAssembler.finalize"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["LocalAssembler", "LocalAssembler.assemble", "LocalAssembler.cell", "apply", "CellData", "KellyErrorEstimator.estimate", "SolutionTransfer", "SolutionTransfer.prepare", "SolutionTransfer.interpolate", "solve_nonlinear"], "tested": ["quad", "triangle"]},
+    {"operations": ["adapt"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["LocalAssembler.face"], "tested": ["quad"]},
     {"operations": ["rebind"], "tested": ["interval", "quad"]},
     {"operations": ["GridRefinement.refine_and_coarsen_fixed_number", "GridRefinement.refine_and_coarsen_fixed_fraction"], "tested": ["quad", "triangle"]},
