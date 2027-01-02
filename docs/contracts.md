@@ -31,6 +31,16 @@ pullback. The mesh keeps its continuous coordinate element. Each active cell
 owns its own DoFs, even when support points coincide across a face. DG uses
 weak boundary data and requires no automatic hanging-node relations.
 
+Planar quadrilateral Raviart–Thomas spaces retain the native nonprimitive
+vector element. `FE_RaviartThomas(order)` and the `"RT"` family accept
+deal.II orders 0 and 1. The symbolic vector uses H(div) and the
+contravariant Piola map, with subdegree `order` and superdegree `order + 1`.
+The native basis, DoF numbering, and face orientations determine
+physical values and divergence in cell and face evaluators. Boundary flux
+uses the current cell's outward normal. RT DoFs are moments. Pointwise
+support-point operations and nodal boundary interpolation require
+primitive nodal elements.
+
 The space must keep its mesh and other native dependencies alive. Calling `u.assign(u_new)` copies compatible values into the existing field. Keep its UFL identity and compiled kernel. Invalidate samples of the old values. Allow direct writes only through controlled access that records mutations and excludes assembly during a write. Distinct functions with identical values must remain distinct coefficients. Reject stale layouts and incompatible domains before entering a native loop. Release Python's interpreter lock only after validating and retaining all handles. Prevent concurrent mutation while assembly reads them.
 
 Implement a descriptor against UFL's [AbstractFiniteElement](https://docs.fenicsproject.org/ufl/main/_modules/ufl/finiteelement.html) interface. Record cell, degree, shape, Sobolev space and pullback. Test equality, hashing and form signatures. deal.II determines basis functions, support points, component numbering and local DoF order. A UFL descriptor alone establishes none of these.

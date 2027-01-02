@@ -17,14 +17,12 @@ _DG_FAMILIES = ("DG", "DGQ", "Discontinuous Lagrange")
 
 
 @dataclass(frozen=True)
-class _LagrangeElement(ufl.AbstractFiniteElement):
+class _NativeElement(ufl.AbstractFiniteElement):
     """Describe the symbolic element while deal.II owns the basis and DoF ordering."""
 
     degree: int
     _cell: ufl.Cell
     shape: tuple[int, ...] = ()
-    sobolev_space = ufl.H1
-    pullback = ufl.identity_pullback
 
     @property
     def cell(self):
@@ -42,10 +40,6 @@ class _LagrangeElement(ufl.AbstractFiniteElement):
     def reference_value_shape(self):
         return self.shape
 
-    @property
-    def sub_elements(self):
-        return (_LagrangeElement(self.degree, self.cell),) * self.shape[0] if self.shape else ()
-
     def __str__(self):
         return repr(self)
 
@@ -55,10 +49,37 @@ class _LagrangeElement(ufl.AbstractFiniteElement):
 
 
 @dataclass(frozen=True)
+class _LagrangeElement(_NativeElement):
+    sobolev_space = ufl.H1
+    pullback = ufl.identity_pullback
+
+    @property
+    def sub_elements(self):
+        return (_LagrangeElement(self.degree, self.cell),) * self.shape[0] if self.shape else ()
+
+
+@dataclass(frozen=True)
 class _DiscontinuousLagrangeElement(_LagrangeElement):
     """Describe scalar discontinuous Lagrange elements."""
 
     sobolev_space = ufl.L2
+
+    def __hash__(self):
+        return hash((type(self), self.degree, self.cell, self.shape))
+
+
+@dataclass(frozen=True)
+class _RaviartThomasElement(_NativeElement):
+    sobolev_space = ufl.HDiv
+    pullback = ufl.contravariant_piola
+
+    @property
+    def embedded_subdegree(self):
+        return self.degree - 1
+
+    @property
+    def sub_elements(self):
+        return ()
 
     def __hash__(self):
         return hash((type(self), self.degree, self.cell, self.shape))
@@ -414,6 +435,9 @@ def _scalar_element(cell, family, degree):
 class FunctionSpace(ufl.FunctionSpace):
     """Use a native element and distributed DoF handler directly in UFL.
 
+    `"RT"` selects Raviart–Thomas on planar quadrilaterals and takes the
+    native order, which is one less than the UFL polynomial degree.
+
     Supply a family string and degree for convenience, or supply an existing
     element and a DoF handler already distributed with that element.
     The scalar discontinuous family accepts `"DG"` and
@@ -431,7 +455,14 @@ class FunctionSpace(ufl.FunctionSpace):
         domain = triangulation.ufl_domain()
         cell = domain.ufl_cell()
         if isinstance(element, str):
-            element = _scalar_element(cell, element, degree_or_handler)
+            if element == "RT":
+                if (triangulation.dim, triangulation.spacedim) != (2, 2):
+                    raise NotImplementedError("RT requires dimensions (2, 2)")
+                if cell != ufl.quadrilateral:
+                    raise ValueError("RT requires a quadrilateral reference cell")
+                element = _native().FE_RaviartThomas(degree_or_handler)
+            else:
+                element = _scalar_element(cell, element, degree_or_handler)
             handler = DoFHandler(triangulation)
             handler.distribute_dofs(element)
         else:
@@ -468,7 +499,10 @@ class FunctionSpace(ufl.FunctionSpace):
         self._layout_generation = handler.layout_generation
         self._n_dofs = handler.n_dofs()
         shape = (element.n_components,) if vector or element.n_components > 1 else ()
-        symbolic_type = _DiscontinuousLagrangeElement if discontinuous else _LagrangeElement
+        if isinstance(element, getattr(native, "FE_RaviartThomas", ())):
+            symbolic_type = _RaviartThomasElement
+        else:
+            symbolic_type = _DiscontinuousLagrangeElement if discontinuous else _LagrangeElement
         super().__init__(domain, symbolic_type(element.degree, cell, shape))
 
     @property

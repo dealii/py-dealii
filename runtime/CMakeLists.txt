@@ -195,6 +195,16 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_fe_nothing_check.py"
             "$<TARGET_FILE:test_reference_fe_nothing>"
   )
+  add_executable(test_reference_raviart_thomas ../tests/discretization/reference_raviart_thomas.cc)
+  target_link_libraries(test_reference_raviart_thomas PRIVATE dealii::dealii)
+  add_test(
+    NAME native_raviart_thomas
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_raviart_thomas_check.py"
+            "$<TARGET_FILE:test_reference_raviart_thomas>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/ucd/rt-two-distorted.inp"
+  )
   add_executable(test_reference_fe_values ../tests/discretization/reference_fe_values.cc)
   target_link_libraries(test_reference_fe_values PRIVATE dealii::dealii)
   add_test(
