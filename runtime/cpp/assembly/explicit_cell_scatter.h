@@ -59,6 +59,8 @@ namespace py_dealii::assembly
     class PendingMatrix
     {
     public:
+      using value_type = double;
+
       explicit PendingMatrix(Matrix &target) : target(target) {}
       virtual ~PendingMatrix() = default;
 
