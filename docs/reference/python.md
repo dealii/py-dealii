@@ -2564,7 +2564,7 @@ Successful mutations increment it, including entrywise and scaled addition,
 copying values, constrained scatter, condensation, and boundary elimination.
 A copy has its own revision.
 
-### Matrix actions, quadratic forms and SciPy export
+### NumPy matvec and SciPy export
 
 ```text wrap
 y = A @ x
