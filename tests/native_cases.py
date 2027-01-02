@@ -78,6 +78,7 @@ CASES = {
         "reference_step8_runtime": ("step8_reference",),
         "reference_triangle_amr_runtime": ("triangle_amr_reference",),
         "reference_step9_workstream": ("step9_reference",),
+        "reference_step12_tutorial": ("step12_reference",),
         "reference_step13_tutorial": ("step13_reference",),
     },
     "runtime": {

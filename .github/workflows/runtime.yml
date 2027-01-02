@@ -180,6 +180,8 @@ jobs:
                 --oracle build/reference/step9_reference --full --json /verification/step9.json
               timed execution step11-full-study python tests/reference/step11/compare.py \
                 build/reference/step11_reference --full --json /verification/step11.json
+              timed execution step12-full-study python tests/reference/step12/compare.py \
+                build/reference/step12_reference --full --json /verification/step12.json
               timed execution step13-full-study python tests/reference/step13/compare.py \
                 build/reference/step13_reference --full --json /verification/step13.json
               timed execution poisson-reference python examples/poisson/poisson.py --cells 8 16 32 --quadrature 4 --json /verification/poisson.json
