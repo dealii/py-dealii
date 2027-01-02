@@ -738,6 +738,8 @@ namespace py_dealii::detail
         {
           case linear::LinearTermination::solved:
             return "solved";
+          case linear::LinearTermination::accepted_iteration_limit:
+            return "accepted_iteration_limit";
           case linear::LinearTermination::backend_unavailable:
             return "backend_unavailable";
           case linear::LinearTermination::factorization_failed:
@@ -859,16 +861,19 @@ namespace py_dealii::detail
                    const std::optional<double> atol,
                    const unsigned int max_iterations,
                    const std::optional<linear::SolverData> &additional_data,
-                   const std::optional<unsigned int> max_basis_size)
+                   const std::optional<unsigned int> max_basis_size,
+                   const linear::IterationPolicy &policy)
     {
       linear::SerialSolveOptions options{backend};
+      options.iteration_policy = policy;
       options.additional_data = additional_data;
       options.max_basis_size = max_basis_size;
       if (backend == "cg")
         options.cg = linear::CGOptions{
           preconditioner ? std::string_view(*preconditioner) : "ssor",
           omega, rtol.value_or(1e-6), atol.value_or(0.0), max_iterations};
-      if (backend == "gmres" && (preconditioner || omega || rtol || atol || max_iterations != 1000))
+      if (backend == "gmres" && (preconditioner || omega || rtol || atol || max_iterations != 1000 ||
+                                 policy.reduction || policy.accept_max_iterations || policy.record_history.has_value()))
         options.gmres = linear::GMRESOptions{
           preconditioner ? std::string_view(*preconditioner) : "identity",
           omega, rtol.value_or(1e-12), atol.value_or(1e-14), max_iterations};
@@ -889,6 +894,7 @@ namespace py_dealii::detail
       diagnostics["_additional_data"] = nb::cast(std::move(report.additional_data));
       diagnostics["_preconditioner_additional_data"] =
         nb::cast(std::move(report.preconditioner_additional_data));
+      diagnostics["_residual_history"] = nb::cast(std::move(report.residual_history));
       return std::make_tuple(termination_name(report.termination), std::move(values),
                              std::move(diagnostics), std::move(message));
     }
@@ -908,10 +914,14 @@ namespace py_dealii::detail
                            const std::optional<linear::BlockSSORData> &preconditioner_data,
                            const std::shared_ptr<linear::BlockSSORSetup> &block_ssor_setup,
                            const std::optional<linear::SolverData> &additional_data,
-                           const std::optional<unsigned int> max_basis_size)
+                           const std::optional<unsigned int> max_basis_size,
+                           const std::optional<double> reduction,
+                           const bool accept_max_iterations,
+                           const std::optional<bool> record_residual_history)
     {
       auto options = serial_options(backend, preconditioner, omega, rtol, atol,
-                                    max_iterations, additional_data, max_basis_size);
+                                    max_iterations, additional_data, max_basis_size,
+                                    {reduction, accept_max_iterations, record_residual_history});
       configure_block_ssor(options, matrix, block_size, preconditioner_data, block_ssor_setup);
       return solve_result(run_serial(*matrix, rhs, constraints, options, initial_field));
     }
@@ -930,7 +940,10 @@ namespace py_dealii::detail
                         const std::optional<linear::BlockSSORData> &preconditioner_data,
                         const std::shared_ptr<linear::BlockSSORSetup> &block_ssor_setup,
                         const std::optional<linear::SolverData> &additional_data,
-                        const std::optional<unsigned int> max_basis_size)
+                        const std::optional<unsigned int> max_basis_size,
+                           const std::optional<double> reduction,
+                           const bool accept_max_iterations,
+                           const std::optional<bool> record_residual_history)
     {
       if (matrix->associated_layout() || preconditioner != "block_ssor")
         matrix->validate_layout(layout);
@@ -950,7 +963,8 @@ namespace py_dealii::detail
       Constraints empty;
       empty.close();
       auto options = serial_options(backend, preconditioner, omega, rtol, atol,
-                                    max_iterations, additional_data, max_basis_size);
+                                    max_iterations, additional_data, max_basis_size,
+                                    {reduction, accept_max_iterations, record_residual_history});
       configure_block_ssor(options, matrix, block_size, preconditioner_data, block_ssor_setup);
       return solve_result(run_numeric_solve(entries, rhs, empty, options));
     }
@@ -1062,14 +1076,18 @@ namespace py_dealii::detail
                  "initial_field"_a.none() = nb::none(),
                  "block_size"_a.none() = nb::none(), "preconditioner_additional_data"_a.none() = nb::none(),
                  "block_ssor_setup"_a.none() = nb::none(),
-                 "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none());
+                 "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none(),
+                 "reduction"_a.none() = nb::none(), "accept_max_iterations"_a = false,
+                 "record_residual_history"_a.none() = nb::none());
       module.def("_solve_sparse_report", &solve_sparse_report, "matrix"_a, "rhs"_a,
                  "layout"_a, "backend"_a, "preconditioner"_a.none() = nb::none(),
                  "omega"_a.none() = nb::none(), "rtol"_a.none() = nb::none(),
                  "atol"_a.none() = nb::none(), "max_iterations"_a = 1000,
                  "block_size"_a.none() = nb::none(), "preconditioner_additional_data"_a.none() = nb::none(),
                  "block_ssor_setup"_a.none() = nb::none(),
-                 "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none());
+                 "additional_data"_a.none() = nb::none(), "max_basis_size"_a.none() = nb::none(),
+                 "reduction"_a.none() = nb::none(), "accept_max_iterations"_a = false,
+                 "record_residual_history"_a.none() = nb::none());
       module.def("_jacobi_diagonal", [](const SparseOperator &matrix, double omega) {
         matrix.validate();
         return linear::jacobi_diagonal(matrix.entries, omega);

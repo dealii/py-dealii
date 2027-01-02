@@ -168,3 +168,18 @@ def test_unassociated_matrix_requires_and_accepts_explicit_block_size():
         d.solve(matrix, f, rhs, solver="gmres", preconditioner="block_ssor")
     assert d.solve(matrix, f, rhs, solver="gmres", preconditioner="block_ssor", block_size=2).converged
     np.testing.assert_allclose(f.snapshot()[1], rhs / 2., rtol=0., atol=1e-14)
+
+
+def test_block_ssor_report_retains_residual_history():
+    space, matrix, dense = make_raw_matrix()
+    solution = d.Function(space)
+    exact = np.array([3., 1., -2., 4.])
+    preconditioner = d.PreconditionBlockSSOR()
+    preconditioner.initialize(matrix, block_size=2)
+    control = d.SolverControl(100, 1e-10, record_residual_history=True)
+    report = d.SolverGMRES(control).solve(matrix, solution, dense @ exact, preconditioner)
+    assert report.converged
+    assert report.preconditioner_additional_data.block_size == 2
+    assert len(report.residual_history) > 1
+    assert report.residual_history[-1] == pytest.approx(report.monitored_residual_norm)
+    np.testing.assert_allclose(solution.snapshot()[1], exact, rtol=0., atol=1e-10)
