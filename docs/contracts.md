@@ -179,6 +179,31 @@ coordinate axis. Previously returned arrays are independent snapshots.
 Reinitialize after a pure geometry change and construct a new evaluator
 if the DoF layout changes.
 
+### Store and insert particles on a fixed mesh
+
+Use `ParticleHandler(tria, mapping, n_properties=2)` for numbered slots or
+`ParticleHandler(tria, properties={"velocity": (2,), "charge": ()})` for
+a named schema. Both constructors use native double storage. Named fields
+follow declaration order, flatten in C order and use an empty shape for
+scalars. The given mapping or the mesh's default mapping determines both
+reference locations and local point searches.
+
+Use `insert_particle(Particle(x, xi, id), cell)` when the cell and reference
+position are known, such as a cathode face midpoint. Batch positions have
+shape `(n, spacedim)`. A batch can include raw property rows or named
+arrays with a leading particle axis. Supply cells and reference locations
+together to select an interface trace. Automatic local search may choose
+either matching cell on a shared interface. Positions outside the local
+mesh are rejected before publishing the batch.
+
+The native particle index type bounds persistent IDs. Local indices and
+accessors belong to one storage generation. Successful insertion advances
+the generation once and invalidates earlier accessors. Traversal follows
+native order, while a batch returns new accessors in its input order.
+Property reads return float64 copies and writes update the same native
+slots without changing generation. Keep the mesh fixed while its particles
+exist. After mesh topology or geometry changes, construct a new handler.
+
 ### Deferred UFL constraint equations
 
 A planar affine-constraint object can retain rank-one UFL forms as queued

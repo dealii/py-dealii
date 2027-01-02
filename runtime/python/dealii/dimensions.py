@@ -114,6 +114,7 @@ _NAMESPACES = {
         "interpolate_boundary_values", "integrate_difference", "compute_global_error",
         "point_value", "create_point_source_vector",
     },
+    "Particles": {"Particle", "ParticleAccessor", "ParticleHandler"},
     "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
         "hyper_L",
