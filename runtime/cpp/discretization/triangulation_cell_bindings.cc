@@ -8,6 +8,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -68,12 +69,20 @@ namespace py_dealii
     public:
       CellCursor(std::shared_ptr<Mesh> owner,
                  const std::uint64_t generation,
-                 const bool active_only)
+                 const bool active_only,
+                 const std::optional<unsigned int> level)
         : owner(std::move(owner))
         , generation(generation)
         , active_only(active_only)
         , cursor(begin(this->owner->native(), active_only))
-      {}
+        , finish(this->owner->native().end())
+      {
+        if (level)
+          {
+            cursor = this->owner->native().begin_active(*level);
+            finish = this->owner->native().end_active(*level);
+          }
+      }
 
       Cell
       next()
@@ -81,7 +90,7 @@ namespace py_dealii
         if (exhausted)
           throw nb::stop_iteration();
         check_triangulation_generation(*owner, generation);
-        if (cursor == owner->native().end())
+        if (cursor == finish)
           {
             exhausted = true;
             throw nb::stop_iteration();
@@ -112,6 +121,7 @@ namespace py_dealii
       std::uint64_t generation;
       bool active_only;
       typename NativeTriangulation::cell_iterator cursor;
+      typename NativeTriangulation::cell_iterator finish;
       bool exhausted = false;
     };
 
@@ -122,23 +132,29 @@ namespace py_dealii
       using Cursor = CellCursor<dim>;
 
     public:
-      CellRange(std::shared_ptr<Mesh> owner, const bool active_only)
+      CellRange(std::shared_ptr<Mesh> owner, const bool active_only,
+                const std::optional<unsigned int> level = std::nullopt)
         : owner(std::move(owner))
         , generation(this->owner->generation())
         , active_only(active_only)
-      {}
+        , level(level)
+      {
+        if (level && *level >= this->owner->native().n_levels())
+          throw std::out_of_range("active cell level is out of range");
+      }
 
       Cursor
       iterate() const
       {
         check_triangulation_generation(*owner, generation);
-        return Cursor(owner, generation, active_only);
+        return Cursor(owner, generation, active_only, level);
       }
 
     private:
       std::shared_ptr<Mesh> owner;
       std::uint64_t generation;
       bool active_only;
+      std::optional<unsigned int> level;
     };
   } // namespace
 
@@ -203,6 +219,9 @@ namespace py_dealii
       .def("active_cells", [](std::shared_ptr<Mesh> owner) {
         return Range(std::move(owner), true);
       })
+      .def("active_cells_on_level", [](std::shared_ptr<Mesh> owner, const unsigned int level) {
+        return Range(std::move(owner), true, level);
+      }, nb::arg("level").noconvert())
       .def("cells", [](std::shared_ptr<Mesh> owner) {
         return Range(std::move(owner), false);
       });

@@ -50,6 +50,9 @@ namespace py_dealii
     hyper_cube(double left, double right, bool colorize);
 
     void
+    hyper_L(double left, double right, bool colorize);
+
+    void
     line_segment(const std::array<double, spacedim> &start,
                  const std::array<double, spacedim> &end);
 
@@ -252,6 +255,9 @@ namespace py_dealii
 
   template <>
   void TriangulationHandle<2, 2>::hyper_cube(double, double, bool);
+
+  template <>
+  void TriangulationHandle<2, 2>::hyper_L(double, double, bool);
 
   template <>
   void TriangulationHandle<2, 2>::hyper_shell(const std::array<double, 2> &,

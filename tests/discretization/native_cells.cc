@@ -4,6 +4,7 @@
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
+#include <deal.II/grid/grid_generator.h>
 
 #include <cmath>
 #include <iostream>
@@ -19,6 +20,46 @@ namespace
   {
     if (!valid)
       throw std::runtime_error(description);
+  }
+
+  void
+  check_hyper_L()
+  {
+    auto owner = std::make_shared<Mesh>();
+    owner->hyper_L(-1., 1., true);
+    dealii::Triangulation<2> reference;
+    dealii::GridGenerator::hyper_L(reference, -1., 1., true);
+
+    const auto compare = [&] {
+      const auto &actual = owner->native();
+      check(actual.n_levels() == reference.n_levels(), "hyper_L levels differ from native");
+      check(actual.n_active_cells() == reference.n_active_cells(), "hyper_L cell count differs");
+      check(actual.get_boundary_ids() == reference.get_boundary_ids(), "hyper_L colors differ");
+      for (unsigned int level = 0; level < actual.n_levels(); ++level)
+        {
+          const auto end = reference.end_active(level);
+          auto other = reference.begin_active(level);
+          for (const auto &cell : actual.active_cell_iterators_on_level(level))
+            {
+              check(other != end, "hyper_L level contains extra active cells");
+              check(cell->id() == other->id() && cell->center() == other->center(),
+                    "hyper_L active cells differ from native level order");
+              ++other;
+            }
+          check(other == end, "hyper_L level omitted active cells");
+        }
+    };
+    compare();
+    owner->refine_global(2);
+    reference.refine_global(2);
+    compare();
+
+    TriangulationCell(owner, owner->native().begin_active(2), owner->generation())
+      .set_refine_flag();
+    reference.begin_active(2)->set_refine_flag();
+    owner->execute_coarsening_and_refinement();
+    reference.execute_coarsening_and_refinement();
+    compare();
   }
 
   void
@@ -170,6 +211,7 @@ main()
 {
   try
     {
+      check_hyper_L();
       check_coarse_fine_neighbors();
       check_triangle_geometry();
       check_dof_layouts();

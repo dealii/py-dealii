@@ -28,6 +28,9 @@ namespace py_dealii
       .def("hyper_cube", &Mesh::hyper_cube,
            nb::arg("left") = 0.0, nb::arg("right") = 1.0, nb::kw_only(),
            nb::arg("colorize") = false)
+      .def("hyper_L", &Mesh::hyper_L,
+           nb::arg("left") = -1.0, nb::arg("right") = 1.0, nb::kw_only(),
+           nb::arg("colorize") = false)
       .def("hyper_shell", &Mesh::hyper_shell,
            nb::arg("center"), nb::arg("inner_radius"), nb::arg("outer_radius"),
            nb::arg("n_cells") = 0, nb::kw_only(), nb::arg("colorize") = false);
