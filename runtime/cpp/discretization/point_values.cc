@@ -1,18 +1,28 @@
 #include "point_values.h"
 #include "dof_cells.h"
+#include "mapping_q_cache.h"
 #include "native_types.h"
 #include "point_evaluation.h"
 
+#include <deal.II/distributed/tria_base.h>
+
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nb = nanobind;
@@ -25,6 +35,65 @@ namespace py_dealii
     using Coefficients =
       nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
     using Values = nb::ndarray<nb::numpy, double, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
+
+    template <int spacedim>
+    dealii::Point<spacedim>
+    read_point(const Points &points, const std::size_t row)
+    {
+      dealii::Point<spacedim> physical;
+      for (unsigned int axis = 0; axis < spacedim; ++axis)
+        {
+          const auto coordinate = points(row, axis);
+          if (!std::isfinite(coordinate))
+            throw std::invalid_argument("point at index " + std::to_string(row) +
+                                        " has a nonfinite coordinate");
+          physical[axis] = coordinate;
+        }
+      return physical;
+    }
+
+    using ProbeTrace = std::pair<DoFCell, std::array<double, 2>>;
+    using ProbeLocation = std::pair<std::optional<ProbeTrace>, std::vector<ProbeTrace>>;
+
+    std::uint64_t
+    point_mapping_revision(const DofLayout &layout, const dealii::Mapping<2> &mapping)
+    {
+      if (const auto *cache = dynamic_cast<const CheckedMappingQCache *>(&mapping))
+        return cache->checked_revision(*layout.triangulation());
+      return 0;
+    }
+
+    std::vector<ProbeLocation>
+    locate_point_plan(const std::shared_ptr<DofLayout> &layout,
+                      const dealii::Mapping<2> &mapping,
+                      const Points &points)
+    {
+      const auto &dofs = layout->native();
+      if (dynamic_cast<const dealii::parallel::TriangulationBase<2> *>(&dofs.get_triangulation()))
+        throw std::invalid_argument("PointEvaluation requires a serial triangulation");
+      layout->triangulation()->validate_mapping_compatibility(mapping);
+      if (points.shape(1) != 2)
+        throw std::invalid_argument("point coordinates do not match the embedding dimension");
+      const auto generation = layout->layout_generation();
+      const auto trace = [&](const auto &location) -> ProbeTrace {
+        const auto &[cell, ref] = location;
+        return {DoFCell(layout, cell, generation), {ref[0], ref[1]}};
+      };
+
+      std::vector<ProbeLocation> result(points.shape(0));
+      for (std::size_t row = 0; row < result.size(); ++row)
+        {
+          const auto physical = read_point<2>(points, row);
+          const auto first = point_evaluation::locate(mapping, dofs, physical);
+          if (first.first.state() != dealii::IteratorState::valid || !first.first->is_locally_owned())
+            continue;
+          auto &[preferred, incident] = result[row];
+          preferred = trace(first);
+          for (const auto &location : point_evaluation::locate_incident(mapping, dofs, physical, first))
+            incident.push_back(trace(location));
+        }
+      return result;
+    }
 
     template <int dim, int spacedim>
     auto
@@ -209,6 +278,12 @@ namespace py_dealii
   void
   register_point_values(nb::module_ &module)
   {
+    if constexpr (dim == 2 && spacedim == 2)
+      {
+        module.def("_locate_point_plan", &locate_point_plan, nb::arg("layout"), nb::arg("mapping"),
+                   nb::arg("points").noconvert());
+        module.def("_point_mapping_revision", &point_mapping_revision);
+      }
     module.def("_point_values", &point_values<dim, spacedim>, nb::arg("layout"), nb::arg("mapping"),
                nb::arg("points").noconvert(), nb::arg("coefficients").noconvert(),
                nb::arg("mesh_generation"), nb::arg("layout_generation"), nb::arg("cell").none(),

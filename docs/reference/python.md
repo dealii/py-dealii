@@ -2329,6 +2329,32 @@ grid = s.DataOut(solution=u, error=local_l2).to_pyvista()
 grid.plot(scalars="error", preference="cell", show_edges=True)
 ```
 
+## Fixed point probes
+
+`d.PointEvaluation(V, points, *, mapping=None)` locates physical probe
+coordinates once on a serial planar mesh with a scalar or vector
+`FE_Q` space. Use an array of shape `(n, spacedim)`. The plan keeps the
+original point order and repeated requests. The triangulation's linear
+mapping is the default.
+
+```python
+probes = d.PointEvaluation(V, detector_coordinates)
+for p in pressure_frames:
+    samples = probes.evaluate(p)
+```
+
+Each result is an independent array with one leading point axis and the
+field value shape. Updating coefficients through assignment or editing
+keeps the plan and changes the next result. Rebuild the plan after mesh,
+geometry, DoF numbering or mapping changes. For one-off physical queries,
+use `p.at(points)`.
+
+Read `probes.found` for the boolean mask in input order. Missing points
+raise `ValueError` on evaluation by default. Use
+`probes.evaluate(p, missing="nan")` to fill each missing row with NaN.
+An interface point samples the same default cell as `p.at(points)`
+for a continuous field.
+
 ## Quadrature extrema
 
 ```text wrap

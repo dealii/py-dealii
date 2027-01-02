@@ -3,15 +3,18 @@
 from functools import lru_cache
 import os
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 
 from dealii_ufl.forms import FormLoweringError
 from dealii_ufl.jit import compile_kernel
 
+from .assembly import _resolve_mapping
 from .binding.output import OutputExpression, expression_layout, lower_cell_expression
-from .dimensions import _check_dimensions
-from .model.objects import Function, _native, _real_array
+from .dimensions import _check_dimensions, _native_backend
+from .fe_point_evaluation import FEPointEvaluation
+from .model.objects import Function, FunctionSpace, _native, _real_array
 
 
 def _point_arguments(tria, point, mapping, cell, traces, operation):
@@ -165,3 +168,110 @@ def evaluate(expression, point, *, mapping=None, cell=None, traces=None):
             means[i] = np.mean(values[begin:end], axis=0)
         values = means
     return _output(values, offsets, single, traces)
+
+
+class PointEvaluation:
+    """Reusable scalar and vector FE_Q probes on a serial planar mesh."""
+
+    def __init__(self, space, points, *, mapping=None):
+        _check_dimensions("PointEvaluation", space, mapping)
+        if not isinstance(space, FunctionSpace):
+            raise TypeError("PointEvaluation expects a FunctionSpace")
+        mesh = space.triangulation
+        pair = mesh.dim, mesh.spacedim
+        native = _native_backend(pair)
+        if not hasattr(native, "_locate_point_plan"):
+            raise NotImplementedError(f"PointEvaluation is unavailable for dimensions {pair}")
+
+        space.validate_layout()
+        mapping = _resolve_mapping(mesh, mapping, allow_curved=True)
+        coordinates = _real_array(points)
+        if coordinates.shape == (0,):
+            coordinates = coordinates.reshape(0, mesh.spacedim)
+        if coordinates.ndim != 2 or coordinates.shape[1] != mesh.spacedim:
+            raise ValueError("PointEvaluation expects physical points of shape (n, spacedim)")
+        if not np.isfinite(coordinates).all():
+            raise ValueError("PointEvaluation requires finite physical coordinates")
+
+        # Validate element and mapping even for an empty batch.
+        evaluator = FEPointEvaluation(space, flags=native.update_values, mapping=mapping)
+        unique, scatter = np.unique(coordinates, axis=0, return_inverse=True)
+        self._locations = native._locate_point_plan(
+            space.dof_handler._handle, mapping, np.ascontiguousarray(unique),
+        )
+        self._scatter = scatter.reshape(-1)
+        self._found = np.array([chosen is not None for chosen, _ in self._locations],
+                               dtype=bool)[self._scatter]
+
+        # Each occupied cell owns prepared reference-point evaluation data. The
+        # retained incident traces keep their original cell choices available.
+        by_cell = {}
+        for row, (chosen, _) in enumerate(self._locations):
+            if chosen is not None:
+                cell, point = chosen
+                _, rows, refs = by_cell.setdefault(cell.active_cell_index, (cell, [], []))
+                rows.append(row)
+                refs.append(point)
+        self._groups = []
+        for index, (cell, rows, refs) in enumerate(by_cell.values()):
+            if index:
+                evaluator = FEPointEvaluation(space, flags=native.update_values, mapping=mapping)
+            evaluator.reinit(cell, refs)
+            self._groups.append((rows, cell.dof_indices, evaluator))
+
+        self._space = space
+        self._mapping = mapping
+        self._native = native
+        self._mesh_generation = mesh.generation
+        self._geometry_generation = mesh.geometry_generation
+        self._layout_generation = space.dof_handler.layout_generation
+        self._mapping_revision = native._point_mapping_revision(space.dof_handler._handle, mapping)
+        self._value_shape = space.ufl_element().reference_value_shape
+        self._lock = Lock()
+
+    @property
+    def found(self):
+        """Read-only mask of located probes in the original input order."""
+        found = self._found.copy()
+        found.setflags(write=False)
+        return found
+
+    def _validate_plan(self):
+        space = self._space
+        mesh = space.triangulation
+        if (mesh.generation != self._mesh_generation
+                or mesh.geometry_generation != self._geometry_generation
+                or space.dof_handler.layout_generation != self._layout_generation):
+            raise ValueError("The mesh, geometry or DoF layout changed. Rebuild PointEvaluation.")
+        try:
+            revision = self._native._point_mapping_revision(space.dof_handler._handle, self._mapping)
+        except ValueError as error:
+            raise ValueError(f"{error}. Rebuild PointEvaluation.") from error
+        if revision != self._mapping_revision:
+            raise ValueError("The mapping changed. Rebuild PointEvaluation.")
+
+    def evaluate(self, field, *, missing="raise"):
+        """Sample one current Function and return an independent point-major array.
+
+        Missing probes raise ValueError by default. Use missing="nan" to fill
+        their entire result rows with NaN.
+        """
+        _check_dimensions("PointEvaluation.evaluate", field, self._space)
+        if not isinstance(field, Function):
+            raise TypeError("PointEvaluation expects a dealii Function")
+        if field.function_space.dof_handler is not self._space.dof_handler:
+            raise ValueError("PointEvaluation requires a Function on the same DoF layout")
+        if not isinstance(missing, str) or missing not in ("raise", "nan"):
+            raise ValueError('missing must be "raise" or "nan"')
+
+        with self._lock:
+            self._validate_plan()
+            if missing == "raise" and not self._found.all():
+                row = int(np.flatnonzero(~self._found)[0])
+                raise ValueError(f"point at index {row} is outside the mapped mesh")
+            _, coefficients = field.snapshot()
+            values = np.full((len(self._locations),) + self._value_shape, np.nan)
+            for rows, indices, evaluator in self._groups:
+                evaluator.evaluate_local(coefficients[indices])
+                values[rows] = evaluator.values
+            return values[self._scatter]
