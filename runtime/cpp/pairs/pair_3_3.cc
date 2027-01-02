@@ -10,6 +10,8 @@
 
 namespace py_dealii
 {
+  template <int dim>
+  void register_common_cells(nb::module_ &module);
   void
   register_pair_3_3(nb::module_ &module)
   {
@@ -26,6 +28,7 @@ namespace py_dealii
          nb::arg("colorize") = false);
     register_triangulation_cells(module, triangulation);
     register_dof_cells(module, handler);
+    register_common_cells<3>(module);
     register_fe_values<3>(module);
     register_fe_interface_values<3>(module, handler);
     register_dof_support_points<3, 3>(module);

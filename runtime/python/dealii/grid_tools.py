@@ -2,6 +2,7 @@
 
 from ._mesh_motion import _motion_backend
 from .assembly import _resolve_mapping
+from .common_cells import _get_finest_common_cells
 from .dimensions import _check_dimensions
 from .model.objects import Function, Triangulation
 
@@ -28,6 +29,12 @@ class GridTools:
     def maximal_cell_diameter(tria, *, mapping=None):
         """Return the largest active cell's native mapped-vertex diameter."""
         return _cell_diameter(tria, mapping, "maximal_cell_diameter")
+
+    @staticmethod
+    def get_finest_common_cells(first, second, *, first_mapping=None, second_mapping=None):
+        """Traverse deal.II's finest common pairs, retaining inactive cells."""
+        return _get_finest_common_cells(first, second, first_mapping=first_mapping,
+                                        second_mapping=second_mapping)
 
     @staticmethod
     def move(tria, du):

@@ -17,6 +17,8 @@
 namespace py_dealii
 {
   void register_face_data(nb::module_ &module);
+  template <int dim>
+  void register_common_cells(nb::module_ &module);
   void register_derivative_approximation(nb::module_ &module);
   void register_multigrid_constraints(nb::module_ &module);
 
@@ -44,6 +46,7 @@ namespace py_dealii
     register_triangulation_cells(module, triangulation);
     register_triangulation_manifolds(module, triangulation);
     register_dof_cells(module, handler);
+    register_common_cells<2>(module);
     register_cell_data(module);
     register_face_data(module);
     register_derivative_approximation(module);

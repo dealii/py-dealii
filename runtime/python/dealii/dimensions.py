@@ -97,7 +97,7 @@ _PLANNED_OPERATIONS = {
 }
 
 _NAMESPACES = {
-    "GridTools": {"minimal_cell_diameter", "maximal_cell_diameter", "move"},
+    "GridTools": {"get_finest_common_cells", "minimal_cell_diameter", "maximal_cell_diameter", "move"},
     "FETools": {"interpolate", "interpolation_difference"},
     "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise"},
     "DoFTools": {
@@ -222,6 +222,8 @@ def _lookup_operation(pair, name):
         return _in_dimensions(_python_operation(name), pair)
     if name == "QuadratureData" and hasattr(_native_backend(pair), "_quadrature_data_layout"):
         return _in_dimensions(_python_operation(name), pair)
+    if name == "common_cells" and hasattr(_native_backend(pair), "_CommonDofCells"):
+        return _in_dimensions(_python_operation(name), pair)
     if name == "evaluate" and hasattr(_native_backend(pair), "_point_geometry_offsets"):
         return _in_dimensions(_python_operation(name), pair)
     if name == "interpolate" and hasattr(_native_backend(pair), "_interpolate_field"):
@@ -246,6 +248,8 @@ def _lookup_namespace_member(pair, namespace_name, operation):
         backend = _native_backend(pair)
         if operation == "move" and hasattr(backend, "_displaced_vertices"):
             return _in_dimensions(namespace.move, pair)
+        if operation == "get_finest_common_cells" and hasattr(backend, "_CommonMeshCells"):
+            return _in_dimensions(namespace.get_finest_common_cells, pair)
         if operation in {"minimal_cell_diameter", "maximal_cell_diameter"} and hasattr(
             getattr(backend, "Triangulation", None), f"_{operation}"
         ):
