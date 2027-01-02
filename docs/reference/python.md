@@ -780,18 +780,33 @@ u_new = d.adapt(u)
 u_new, v_new = d.adapt(u, v)
 ```
 
-Set the refinement and coarsening flags before calling `adapt`. For serial
-scalar FE_Q fields sharing one DoF layout, it snapshots all the fields,
-prepares and executes the triangulation once, and redistributes the same
-DoF handler once. The result fields share one rebuilt space and retain
-their argument order. The original triangulation object now contains the
-adapted mesh. Use the rebuilt space, fields and iterators afterward.
+Set refinement and coarsening flags before calling `adapt`. On one serial
+triangulation, pass scalar or homogeneous vector FE_Q fields, including
+fields on independently numbered DoF handlers and multiple histories on
+one handler. The operation snapshots all fields, prepares and executes the
+mesh change once, and redistributes each original handler once with its
+original element. The outputs retain the argument order and component
+layout. Fields sharing a space use the same rebuilt space. Use the rebuilt
+spaces, fields and iterators after the change.
 
-The compact path restores hanging-node constraints. Supply a boundary
-factory as `bcs=` when the values depend on the destination space.
+The compact path restores hanging-node constraints per field. A single
+`bcs=` factory supplies boundary conditions on each destination space.
+Pass a sequence of factories or `None` entries to prescribe different
+values per field, including histories on the same handler. A factory can
+return multiple `DirichletBC` objects to select different components of
+one vector field.
 
 ```python
-u_new = d.adapt(u, bcs=lambda space: [d.DirichletBC(space, 0.0, 0)])
+temperature_new, displacement_new, previous_new = d.adapt(
+    temperature,
+    displacement,
+    previous_temperature,
+    bcs=(
+        lambda V: [d.DirichletBC(V, 0.0, 0)],
+        lambda W: [d.DirichletBC(W, (0.0, 0.0), 0, components=(0,))],
+        None,
+    ),
+)
 ```
 
 With no marked cells, the returned copies use the current space. A failed
@@ -800,7 +815,7 @@ post-execution transfer raises an error with the cause attached and the
 mesh in its advanced state.
 
 For explicit control of preparation and when to construct destination
-boundary data, use the split transfer API:
+boundary data, use the split transfer API.
 
 ```text wrap
 d.SolutionTransfer(source)
@@ -808,10 +823,11 @@ d.SolutionTransfer.prepare(self)
 d.SolutionTransfer.interpolate(self, space, *, bcs=())
 ```
 
-`d.SolutionTransfer(u)` transfers a serial scalar FE_Q field across
-one local adaptation of a quadrilateral mesh, or a P1 or P2 field across
-one local refinement of a triangular mesh. The same constructor is
-available as `d.Dimensions(2).SolutionTransfer(u)`. See the
+`d.SolutionTransfer(u)` transfers a serial scalar or homogeneous
+multicomponent FE_Q field across one local adaptation of a quadrilateral
+mesh. It also transfers a scalar P1 or P2 field across one local refinement
+of a triangular mesh. The same constructor is available as
+`d.Dimensions(2).SolutionTransfer(u)`. See the
 [triangular adaptation report](../triangle-amr.md).
 
 Retain the source `DoFHandler` and element. Mark cells, call
@@ -826,14 +842,17 @@ unsupported for transfer.
 `transfer.interpolate(V_new, bcs=())` returns a new `Function` in the
 destination space. The old space and field stay stale. Interpolation rebuilds
 hanging-node constraints and can apply `DirichletBC` values defined on the
-current layout, including scalar coordinate expressions. deal.II uses
-pointwise interpolation for these nodal elements. Coarsening can discard
-fine-scale detail.
+current layout, including component selections for vector fields.
+deal.II uses pointwise interpolation for these nodal elements. Coarsening
+can discard fine-scale detail. Integral conservation and distributed
+adaptive transfer require separate operators.
 
 Each prepared transfer can be used once or dropped at any point. To transfer
 several fields, prepare one object per field against the same marked mesh
-and interpolate each on the matching redistributed layout. Every object
-stores its own snapshot and native interpolation data. Flag edits before
+and interpolate each on the matching redistributed layout. Redistribute
+each distinct handler only once even when several prepared transfers use
+it. Every explicit transfer stores its own snapshot and native interpolation
+data. Flag edits before
 execution invalidate any earlier transfer preparation.
 
 Run the [affine field tutorial](../../examples/solution-transfer/solution_transfer.py)

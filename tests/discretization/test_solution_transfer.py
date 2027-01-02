@@ -129,7 +129,7 @@ def test_adapt_preflight_rejects_bad_inputs_before_mesh_execution():
         d.adapt()
     with pytest.raises(TypeError, match="one or more"):
         d.adapt(mesh, source)
-    with pytest.raises(ValueError, match="sharing one DoF handler"):
+    with pytest.raises(ValueError, match="same triangulation"):
         d.adapt(source, d.Function(foreign))
     with pytest.raises(TypeError, match="conditions on the destination space"):
         d.adapt(source, bcs=[d.DirichletBC(space, 2., 2)])
@@ -175,10 +175,11 @@ def test_adapt_destination_boundary_factory_and_post_execution_failure():
 
 def test_adapt_can_retry_after_a_transfer_preparation_exception(monkeypatch):
     mesh, space = square()
-    first, second = d.Function(space), d.Function(space)
+    other = d.FunctionSpace(mesh, "Q", 2)
+    first, second = d.Function(space), d.Function(other)
     mark(mesh, "refine")
     before = mesh.generation
-    original = d.SolutionTransfer._prepare_values
+    original = d.SolutionTransfer._prepare_many_values
 
     def prepare_one(transfer, values):
         if transfer._source is second:
@@ -186,12 +187,13 @@ def test_adapt_can_retry_after_a_transfer_preparation_exception(monkeypatch):
         original(transfer, values)
 
     with monkeypatch.context() as patch:
-        patch.setattr(d.SolutionTransfer, "_prepare_values", prepare_one)
+        patch.setattr(d.SolutionTransfer, "_prepare_many_values", prepare_one)
         with pytest.raises(RuntimeError, match="second preparation failed"):
             d.adapt(first, second)
     assert mesh.generation == before
     first_new, second_new = d.adapt(first, second)
-    assert first_new.function_space is second_new.function_space
+    assert first_new.function_space.dof_handler is space.dof_handler
+    assert second_new.function_space.dof_handler is other.dof_handler
     assert mesh.generation == before + 1
 
 
@@ -327,7 +329,7 @@ def test_source_redistribution_and_unsupported_elements():
     with pytest.raises(ValueError, match="stale"):
         transfer.prepare()
     with pytest.raises(ValueError, match="scalar FE_Q"):
-        d.SolutionTransfer(d.Function(d.VectorFunctionSpace(mesh, "Q", 1)))
+        d.SolutionTransfer(d.Function(d.FunctionSpace(mesh, "DG", 1)))
 
 
 def test_lifetimes_and_cancellation_during_repeated_cycles():
@@ -369,3 +371,129 @@ def test_lifetimes_and_cancellation_during_repeated_cycles():
             np.testing.assert_allclose(
                 transfer.interpolate(old).snapshot()[1], expected, atol=ATOL, rtol=0,
             )
+
+
+def _sample_adapt_field(space, scale, shift):
+    points = support_points(space)
+    values = scale * polynomial(space.finite_element.degree, points) + shift
+    if not space.ufl_element().reference_value_shape:
+        return values
+    result = np.empty(space.n_dofs)
+    for cell in space.active_cells():
+        indices = cell.dof_indices
+        components = np.arange(len(indices)) % space.finite_element.n_components
+        result[indices] = (1. - 3. * components) * values[indices] + components
+    return result
+
+
+def _mixed_transfer_fields(refined):
+    mesh, q1 = square(refined=refined)
+    q2 = d.FunctionSpace(mesh, "Q", 2)
+    displacement = d.VectorFunctionSpace(mesh, "Q", 2)
+    other = d.FunctionSpace(mesh, "Q", 2)
+    d.DoFRenumbering.Cuthill_McKee(other.dof_handler)
+    other = d.FunctionSpace(mesh, other.finite_element, other.dof_handler)
+    assert q2.n_dofs == other.n_dofs
+    assert not np.array_equal(support_points(q2), support_points(other))
+    parameters = ((2., 1.), (1., 3.), (-1., 2.), (0.5, 4.), (3., -2.))
+    fields = tuple(
+        d.Function(space).assign(_sample_adapt_field(space, *parameter))
+        for space, parameter in zip((displacement, q2, q1, other, q2), parameters, strict=True)
+    )
+    return mesh, fields, parameters
+
+
+@pytest.mark.parametrize("change", ["refine", "coarsen", "mixed"])
+def test_adapt_batches_vector_and_independent_handler_fields(monkeypatch, change):
+    mesh, sources, parameters = _mixed_transfer_fields(refined=change != "refine")
+    handlers = [field.function_space.dof_handler for field in sources]
+    revisions = [handler.layout_generation for handler in handlers]
+    initial_generation = mesh.generation
+    batches = []
+    prepare_group = d.SolutionTransfer._prepare_many_values
+
+    def track(transfer, values):
+        batches.append((transfer._source.function_space.dof_handler, len(values)))
+        prepare_group(transfer, values)
+
+    monkeypatch.setattr(d.SolutionTransfer, "_prepare_many_values", track)
+    mark(mesh, change)
+    fields = d.adapt(*sources)
+
+    assert batches == [(handlers[0], 1), (handlers[1], 2), (handlers[2], 1), (handlers[3], 1)]
+    assert mesh.generation == initial_generation + 1
+    assert [handler.layout_generation for handler in handlers] == [revision + 1 for revision in revisions]
+    assert [field.function_space.dof_handler for field in fields] == handlers
+    assert fields[1].function_space is fields[4].function_space
+
+    ref_mesh, ref_sources, _ = _mixed_transfer_fields(refined=change != "refine")
+    ref_transfers = [d.SolutionTransfer(field) for field in ref_sources]
+    mark(ref_mesh, change)
+    ref_mesh.prepare_coarsening_and_refinement()
+    for transfer in ref_transfers:
+        transfer.prepare()
+    ref_mesh.execute_coarsening_and_refinement()
+    ref_destinations = {}
+    for field in ref_sources:
+        space = field.function_space
+        if space.dof_handler not in ref_destinations:
+            ref_destinations[space.dof_handler] = rebuild(space)
+    for field, transfer, ref_source, parameter in zip(
+        fields, ref_transfers, ref_sources, parameters, strict=True
+    ):
+        reference = transfer.interpolate(ref_destinations[ref_source.function_space.dof_handler])
+        values = field.snapshot()[1]
+        np.testing.assert_allclose(values, reference.snapshot()[1], atol=ATOL, rtol=0.)
+        np.testing.assert_allclose(
+            values, _sample_adapt_field(field.function_space, *parameter), atol=ATOL, rtol=0.,
+        )
+
+
+def test_adapt_boundary_factories_per_field_and_component():
+    mesh, temperature = square()
+    displacement = d.VectorFunctionSpace(mesh, "Q", 2)
+    positions = [d.Function(displacement), d.Function(temperature), d.Function(temperature)]
+    mark(mesh, "refine")
+    calls = []
+
+    def x_component(space):
+        calls.append(space)
+        return [d.DirichletBC(space, (4., 9.), 2, components=(0,))]
+
+    def prescribed_temperature(space):
+        calls.append(space)
+        return [d.DirichletBC(space, 3., 2)]
+
+    u, hot, cold = d.adapt(*positions, bcs=(x_component, prescribed_temperature, None))
+    assert calls == [u.function_space, hot.function_space]
+    assert hot.function_space is cold.function_space
+    np.testing.assert_allclose(u.at((.25, 0.)), [4., 0.], atol=ATOL, rtol=0.)
+    assert hot.at((.25, 0.)) == pytest.approx(3., abs=ATOL)
+    assert cold.at((.25, 0.)) == pytest.approx(0., abs=ATOL)
+
+
+def test_adapt_preserves_single_component_vector_shape():
+    mesh, _ = square()
+    space = d.VectorFunctionSpace(mesh, "Q", 2, components=1)
+    source = d.Function(space).assign(_sample_adapt_field(space, 1., 0.))
+    mark(mesh, "refine")
+    field = d.adapt(source)
+    assert field.function_space.ufl_element().reference_value_shape == (1,)
+    assert field.ufl_shape == (1,)
+    np.testing.assert_allclose(
+        field.snapshot()[1], _sample_adapt_field(field.function_space, 1., 0.),
+        atol=ATOL, rtol=0.,
+    )
+
+
+def test_adapt_rejects_unsupported_second_handler_before_preparation():
+    mesh, supported = square()
+    unsupported = d.FunctionSpace(mesh, "DG", 1)
+    mark(mesh, "refine")
+    generation = mesh.generation
+    revisions = [space.dof_handler.layout_generation for space in (supported, unsupported)]
+    with pytest.raises(ValueError, match="continuous scalar or vector FE_Q"):
+        d.adapt(d.Function(supported), d.Function(unsupported))
+    assert mesh.generation == generation
+    assert [space.dof_handler.layout_generation for space in (supported, unsupported)] == revisions
+    assert all(cell.refine_flag for cell in mesh.active_cells())
