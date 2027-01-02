@@ -14,8 +14,8 @@ from ufl.algorithms.check_arities import ArityMismatch
 from ufl.corealg.traversal import unique_pre_traversal
 from ufl.domain import extract_domains
 
-from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
 from ..common import CommonDomains
+from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
 from ..particles import ParticleSamples, _particle_property_space
 
 
@@ -541,14 +541,14 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
     ):
         raise FormLoweringError("An integrand references a foreign UFL mesh domain")
     for node in unique_pre_traversal(integrand):
-        if kind == "common" and isinstance(node, (classes.Coefficient, classes.Constant)):
-            if len(node.ufl_domains()) != 1 or node.ufl_domains()[0] not in allowed_domains:
-                raise FormLoweringError("CommonMeasure data require an explicit source or test mesh")
         if (isinstance(node, (classes.CellAvg, classes.FacetAvg))
                 or (kind != "interior_facet" and isinstance(node, classes.Restricted))):
             raise FormLoweringError("Restrictions, jumps and averages are not supported")
         if kind == "interior_facet" and isinstance(node, classes.Coefficient) and node.ufl_shape:
             raise FormLoweringError("interior_facet requires scalar coefficient fields")
+        if kind == "common" and isinstance(node, (classes.Coefficient, classes.Constant)):
+            if len(node.ufl_domains()) != 1 or node.ufl_domains()[0] not in allowed_domains:
+                raise FormLoweringError("CommonMeasure data require an explicit source or test mesh")
         if isinstance(node, classes.Coefficient):
             property_space = _particle_property_space(node)
             if property_space is not None and (
