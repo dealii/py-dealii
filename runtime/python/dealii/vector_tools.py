@@ -139,6 +139,13 @@ class VectorTools:
     Linfty_norm = _ErrorNorm.Linfty_norm
 
     @staticmethod
+    def project(V, source, quadrature=None, **options):
+        """Return the L² projection onto V using the shared project dispatcher."""
+        from .projection import project
+
+        return project(source, V, quadrature=quadrature, **options)
+
+    @staticmethod
     def point_value(u, point, *, mapping=None, cell=None, traces=None):
         """Sample one committed Function at physical points.
 

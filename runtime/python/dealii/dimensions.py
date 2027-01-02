@@ -112,7 +112,7 @@ _NAMESPACES = {
     },
     "VectorTools": {
         "interpolate_boundary_values", "integrate_difference", "compute_global_error",
-        "point_value", "create_point_source_vector",
+        "point_value", "create_point_source_vector", "project",
     },
     "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
@@ -220,6 +220,8 @@ def _lookup_operation(pair, name):
         return _in_dimensions(_python_operation(name), pair)
     if name in {"FEValues", "FEInterfaceValues", "SystemAssembler"} and hasattr(_native_backend(pair), f"_{name}"):
         return _in_dimensions(_python_operation(name), pair)
+    if name == "project" and hasattr(_native_backend(pair), "_SystemAssembler"):
+        return _in_dimensions(_python_operation(name), pair)
     if name == "QuadratureData" and hasattr(_native_backend(pair), "_quadrature_data_layout"):
         return _in_dimensions(_python_operation(name), pair)
     if name == "evaluate" and hasattr(_native_backend(pair), "_point_geometry_offsets"):
@@ -261,6 +263,7 @@ def _lookup_namespace_member(pair, namespace_name, operation):
             "point_value": "_point_values",
             "create_point_source_vector": "_create_point_source_vector",
             "interpolate_boundary_values": "_interpolate_coordinate_boundary_values",
+            "project": "_SystemAssembler",
         }.get(operation)
         if native_name is not None and hasattr(_native_backend(pair), native_name):
             return _in_dimensions(getattr(namespace, operation), pair)

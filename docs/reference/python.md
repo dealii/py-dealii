@@ -846,6 +846,38 @@ Reductions over value axes keep the piece or side association. Reductions
 that include the first axis return NumPy results. Mesh topology changes
 invalidate the layout and its pieces, while detached arrays remain usable.
 
+## L² projection
+
+```text wrap
+p = d.project(source, V, quadrature=d.QGauss(2))
+p = d.VectorTools.project(V, source, d.QGauss(2))
+```
+
+Both functions return an independent field on the current space `V`.
+Use a UFL expression, a compatible `Function`, or a NumPy callable.
+The callable receives physical quadrature points with shape
+`(n_points, spacedim)`. Return finite real samples of shape `(n_points,)`
+for a scalar space or `(n_points, n_components)` for a vector space.
+The integrator uses the explicit rule to sample callable data, including
+discontinuous sources. Omitting the rule selects Gauss order
+`V.finite_element.degree + 1`, increased to at least mapping degree plus
+two for curved scalar Q1.
+
+The default mapping is the mesh's mapping. Planar quadrilaterals, planar
+triangles and spatial hexahedra are supported. Curved polynomial mappings
+are supported for planar scalar Q1 where field assembly supports them.
+Supply `bcs=` for automatic hanging-node and essential constraints, or
+`constraints=` for the complete closed set.
+
+On planar Q1 quadrilaterals with a degree-one mapping, the default callable
+route can pass the samples to deal.II's native `VectorTools::project`.
+For two or more Gauss points per axis, the requested quadrature and the
+native mass operator's quadrature both integrate the mass exactly in
+this case. To select the solver explicitly, pass `solver=` or
+`linear_solver=`. This uses a sparse mass system assembled with the same
+rule as the source. When the native route is unavailable, the sparse
+system uses the usual default of `d.solve`.
+
 ## Interpolation on the same mesh
 
 ```python

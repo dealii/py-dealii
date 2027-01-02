@@ -35,6 +35,7 @@ nanobind_add_module(_native
   cpp/discretization/grid_out.cc
   cpp/discretization/mesh_motion.cc
   cpp/discretization/point_values.cc
+  cpp/discretization/projection.cc
   cpp/discretization/quadrature_data.cc
   cpp/discretization/quadrature_bindings.cc
   cpp/discretization/quadrature_rule.cc
@@ -299,6 +300,15 @@ if(BUILD_TESTING)
             "${Python_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_boundary_values_check.py"
             "$<TARGET_FILE:test_reference_boundary_values>"
+  )
+  add_executable(test_reference_projection ../tests/discretization/reference_projection.cc)
+  target_link_libraries(test_reference_projection PRIVATE dealii::dealii)
+  add_test(
+    NAME native_projection
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_projection_check.py"
+            "$<TARGET_FILE:test_reference_projection>"
   )
 
   add_executable(test_reference_solution_transfer ../tests/discretization/reference_solution_transfer.cc)
