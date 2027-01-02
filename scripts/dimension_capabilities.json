@@ -66,6 +66,7 @@
     {"operations": ["SystemAssembler", "SystemAssembler.add", "SystemAssembler.finalize"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["LocalAssembler", "LocalAssembler.assemble", "LocalAssembler.cell", "apply", "CellData", "KellyErrorEstimator.estimate", "SolutionTransfer", "SolutionTransfer.prepare", "SolutionTransfer.interpolate", "solve_nonlinear"], "tested": ["quad", "triangle"]},
     {"operations": ["LocalAssembler.face"], "tested": ["quad"]},
+    {"operations": ["rebind"], "tested": ["interval", "quad"]},
     {"operations": ["GridRefinement.refine_and_coarsen_fixed_number", "GridRefinement.refine_and_coarsen_fixed_fraction"], "tested": ["quad", "triangle"]},
     {"operations": ["DataOut", "DataOut.add_data_vector", "DataOut.attach_dof_handler", "DataOut.build_patches", "DataOut.write_vtu", "write_vtu"], "tested": ["interval", "quad", "triangle", "surface", "volume"]},
     {"operations": ["DataOut.to_pyvista"], "tested": ["quad", "triangle", "surface"]},

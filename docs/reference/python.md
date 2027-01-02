@@ -2152,6 +2152,32 @@ or an integer index. Sampling uses one committed operand snapshot.
 An empty mesh selection, nonfinite sample or stale layout raises an error.
 Mesh refinement or coarsening invalidates previously returned `CellData`.
 
+## Rebinding forms after adaptation
+
+`d.rebind(form, replacements)` and `s.rebind(form, replacements)` rebuild
+rank-one and rank-two UFL forms after refining or coarsening the same
+triangulation and redistributing its DoFs. Provide the current spaces and
+fields after you have completed solution transfer.
+
+```python
+new_mass = s.rebind(mass, {V: V_new})
+new_load = s.rebind(load, {V: V_new, u_previous: u_transferred})
+```
+
+For a rank-one load, `{u_previous: u_transferred}` can also identify the
+test space if the old field belonged to the old test space and the replacement
+identifies a unique new space. Supply the space explicitly when different
+replacement fields suggest different test spaces. Constants on the same
+triangulation remain live. You can also replace a constant explicitly with
+another constant of the same shape on that triangulation.
+
+The result preserves UFL argument numbers and parts, integral types,
+subdomain IDs and quadrature metadata. Coordinates and geometric terms use
+the same symbolic domain of the adapted triangulation. Transfer field values
+before rebinding and rebuild matrices, constraints, preconditioners and solver
+state on the new layout. Old forms and fields continue to refer to their
+original layouts.
+
 ## Quadrature, constraints and assembly
 
 ```text wrap
