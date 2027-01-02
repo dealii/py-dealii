@@ -49,7 +49,6 @@ class GridTools:
         """Return the largest active cell's native mapped-vertex diameter."""
         return _cell_diameter(tria, mapping, "maximal_cell_diameter")
 
-
     @staticmethod
     def available_partitioners():
         """Return the partitioner names supported by this deal.II build."""

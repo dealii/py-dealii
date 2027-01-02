@@ -141,10 +141,23 @@ def test_subdomain_renumbering_invalidates_multigrid_levels():
     dh.distribute_mg_dofs()
     level = space.levels()[0]
     assert level.n_dofs() == dh.n_dofs(0) == 4
+    mg = d.MGConstrainedDoFs()
+    mg.initialize(dh)
+    mg_indices = mg.get_refinement_edge_indices(0)
+    owned_indices, *_ = d.DoFTools.locally_owned_dofs_per_subdomain(dh)
+    mg_indices.validate_for(dh, level=0)
+    owned_indices.validate_for(dh)
+
+    d.GridTools.partition_triangulation_zorder(2, mesh, group_siblings=False)
+    mg_indices.validate_for(dh, level=0)
+    with pytest.raises(ValueError, match="stale mesh partition"):
+        owned_indices.validate_for(dh)
 
     d.DoFRenumbering.subdomain_wise(dh)
     with pytest.raises(ValueError, match="stale"):
         level.n_dofs()
+    with pytest.raises(ValueError, match="stale|distribute_mg_dofs"):
+        mg_indices.validate_for(dh, level=0)
     with pytest.raises(ValueError, match="distribute_mg_dofs"):
         dh.n_dofs(0)
 
