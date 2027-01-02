@@ -36,6 +36,9 @@ deal_ii_setup_target(step10_reference)
 add_executable(step11_reference step11/step11_reference.cc)
 deal_ii_setup_target(step11_reference)
 
+add_executable(step12_reference step12/step12_reference.cc)
+deal_ii_setup_target(step12_reference)
+
 add_executable(step13_reference step13/step13_reference.cc)
 deal_ii_setup_target(step13_reference)
 
@@ -90,6 +93,9 @@ if(PY_DEALII_REFERENCE_RUNTIME_TESTS)
   add_test(NAME reference_triangle_amr_runtime
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/triangle_amr/check.py"
             $<TARGET_FILE:triangle_amr_reference>)
+  add_test(NAME reference_step12_tutorial
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step12/compare.py"
+            $<TARGET_FILE:step12_reference>)
   add_test(NAME reference_step13_tutorial
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/step13/compare.py"
             $<TARGET_FILE:step13_reference>)
