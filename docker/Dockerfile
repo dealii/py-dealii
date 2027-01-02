@@ -50,6 +50,7 @@ COPY --chown=dealii:dealii site/catalog/catalog.json site/catalog/upstream.json 
 COPY --chown=dealii:dealii site/scripts/tutorial-guides.json ./site/scripts/
 COPY --chown=dealii:dealii examples/ ./examples/
 COPY --chown=dealii:dealii scripts/tutorial_catalog.py scripts/guide_catalog.py scripts/generate_notebooks.py scripts/notebook_execution.py scripts/notebook_kernel.py scripts/notebook_mpi.py scripts/notebook_reuse.py ./scripts/
+COPY --chown=dealii:dealii scripts/notebook_series.py scripts/notebook_webm.py ./scripts/
 COPY --chown=dealii:dealii docker/notebook_downloads.py docker/notebook_index.py ./docker/
 RUN --network=none --mount=type=bind,from=verified-notebooks,target=/verified \
     --mount=type=bind,from=wheels,source=/home/dealii/source-id,target=/source-id \

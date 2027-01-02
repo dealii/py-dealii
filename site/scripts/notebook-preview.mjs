@@ -209,6 +209,66 @@ test('verified notebook publication and prefixed previews', { timeout: 420_000 }
               assert.deepEqual(Buffer.from(await (await get(download + filename)).arrayBuffer()), expected)
             }
           }
+          if (id === 'MCMC-Laplace') {
+            const section = geometry.find((node) => attrs(node).class === 'notebook-time-series')
+            const animation = [...elements(section)].find((node) => node.tagName === 'video')
+            assert.ok(Object.hasOwn(attrs(animation), 'controls'))
+            assert.ok(!Object.hasOwn(attrs(animation), 'autoplay'))
+            const movie = [...elements(animation)].find((node) => node.tagName === 'source')
+            const url = `${download}series/media/animation.webm`
+            assert.equal(attrs(movie).src, url)
+            assert.deepEqual(Buffer.from(await (await get(url)).arrayBuffer()),
+              Buffer.from(contents['series/media/animation.webm']))
+            const fallback = [...elements(section)].filter((node) => node.tagName === 'img')
+            assert.deepEqual(fallback.map((node) => attrs(node).alt),
+              [0, 0.2, 1.3].map((time) => `Moving fixture, Physical time ${time} s`))
+            for (const [index, frame] of fallback.entries()) {
+              const name = `series/media/state-00${index}.png`
+              assert.equal(attrs(frame).src, `${download}${name}`)
+              assert.deepEqual(Buffer.from(await (await get(attrs(frame).src)).arrayBuffer()),
+                Buffer.from(contents[name]))
+            }
+            const pvd = 'series/source/fixture.pvd'
+            assert.equal([...elements(section)].find((node) => attrs(node).href === download + pvd).tagName, 'a')
+            assert.match(Buffer.from(contents[pvd]).toString(), /file="frame-2.vtu"/)
+            assert.ok(contents['series/source/frame-2.vtu'])
+            if (directory === 'project') {
+              const executablePath = process.env.PY_DEALII_CHROMIUM
+                ?? ['/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync)
+              if (executablePath || process.env.GITHUB_ACTIONS) {
+                assert.ok(executablePath, 'Chromium executable for time-series playback')
+                const browser = await chromium.launch({ executablePath, headless: true })
+                try {
+                  const tab = await browser.newPage()
+                  await tab.goto(origin + prefix + route)
+                  const checkVideo = async () => {
+                    const selector = 'video[controls]'
+                    await tab.waitForFunction((selector) => {
+                      const video = document.querySelector(selector)
+                      return video && (video.readyState >= 1 || video.error)
+                    }, selector, { timeout: 10_000 })
+                    const player = tab.locator(selector)
+                    assert.deepEqual(await player.evaluate((video) => [video.duration, video.videoWidth, video.error]),
+                      [3, 640, null])
+                    await player.evaluate((video) => { video.currentTime = 1.5 })
+                    await tab.waitForFunction((selector) => {
+                      const video = document.querySelector(selector)
+                      return video && !video.seeking && video.currentTime === 1.5
+                    }, selector, { timeout: 10_000 })
+                  }
+                  await checkVideo()
+                  const notebook = JSON.parse(Buffer.from(contents[notebookName]).toString())
+                  const output = notebook.cells.find(({ id }) => id === 'geometry').outputs
+                    .find(({ data }) => Object.hasOwn(data ?? {}, 'application/vnd.dealii.time-series+json'))
+                  await tab.setContent(output.data['text/html'])
+                  await checkVideo()
+                  assert.equal(await tab.locator('img').count(), 3)
+                } finally {
+                  await browser.close()
+                }
+              }
+            }
+          }
           assert.ok(!existsSync(path.join(outDir, 'downloads', prefixPath, 'assets/raw.svg')))
           if (directory === 'project') {
             const clean = path.join(root, `offline-${id}`)

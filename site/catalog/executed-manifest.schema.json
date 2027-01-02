@@ -25,6 +25,32 @@
       "items": { "allOf": [{ "$ref": "#/definitions/file" }, { "required": ["repository_path", "attribution"] }] }
     },
     "run_profile": { "type": "object", "required": ["command"] },
+    "time_series": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cell", "times", "stills", "video", "pvd", "bounds", "scalar_range", "frame_milliseconds", "resolution", "files"],
+      "properties": {
+        "cell": { "$ref": "#/definitions/cell" },
+        "times": { "type": "array", "minItems": 3, "maxItems": 120, "items": { "type": "number" } },
+        "stills": {
+          "type": "array", "minItems": 3, "maxItems": 3,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["index", "path"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 0, "maximum": 119 },
+              "path": { "type": "string", "pattern": "^series/media/state-[0-9]{3}\\.png$" }
+            }
+          }
+        },
+        "video": { "const": "series/media/animation.webm" },
+        "pvd": { "type": "string", "pattern": "^series/source/" },
+        "bounds": { "type": "array", "minItems": 6, "maxItems": 6, "items": { "type": "number" } },
+        "scalar_range": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+        "frame_milliseconds": { "const": 1000 },
+        "resolution": { "const": [640, 480] },
+        "files": { "type": "array", "minItems": 8, "items": { "$ref": "#/definitions/file" } }
+      }
+    },
     "outputs": {
       "type": "array",
       "items": {
@@ -37,7 +63,7 @@
             "type": "array",
             "uniqueItems": true,
             "minItems": 1,
-            "items": { "enum": ["text", "table", "math", "image"] }
+            "items": { "enum": ["text", "table", "math", "image", "time_series"] }
           }
         }
       }
@@ -69,6 +95,8 @@
             "threads": { "$ref": "#/definitions/limit" },
             "memory_mib": { "$ref": "#/definitions/limit" },
             "checks": { "type": "array", "items": { "$ref": "#/definitions/check" } },
+            "time_series": { "type": "object" },
+            "time_series_renderer": { "$ref": "#/definitions/digest" },
             "mpi": {
               "type": "object",
               "additionalProperties": false,

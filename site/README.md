@@ -102,6 +102,50 @@ current revision, so it also picks up changes elsewhere in the manual. Verify
 the deployed digest, the [public home page](https://dealii.github.io/py-dealii/)
 and a changed and unchanged chapter after deployment.
 
+## Publish a sequence of physical states
+
+A chapter can opt into rendering its accepted states by adding `time_series`
+under `run_profile` in its existing `notebook.json`. The percent script is
+still the published source. It only writes simulation results.
+
+```json
+{
+  "run_profile": {
+    "time_series": {
+      "pvd": "output/wave.pvd",
+      "scalar": "pressure",
+      "association": "point",
+      "title": "Pressure and fixed detectors",
+      "time_unit": "s",
+      "view": "xy",
+      "markers": [[0.35, 0.4], [0.65, 0.4]]
+    }
+  }
+}
+```
+
+Write one relative VTU or PVTU reference per accepted state, in strictly
+increasing physical time. Keep PVTU piece paths relative to their record. On
+MPI chapters, complete the collective snapshot and piece writes before rank
+zero finalizes the series index. A two-coordinate marker uses zero as its
+third coordinate. Choose `xy`, `xz`, `yz` or `isometric` as the camera view.
+Use `association: "cell"` for a cell diagnostic. An optional `cell` names
+the destination code cell ID. Without it, the renderer uses the last executed
+code cell, including `mpi-run` for an MPI notebook.
+
+The executor reads the series after the kernel finishes. It renders all
+accepted states with one camera, bounds and scalar range, and labels the first,
+middle and last states as PNGs. The video shows physical time in every frame
+and starts on demand. Each accepted state occupies one playback second.
+The native playback slider works offline in the executed notebook and on Pages. The complete bundle includes the PVD index,
+its relative snapshot files, the three fallbacks and the silent WebM.
+
+Each sequence is limited to 3–120 states at 640×480 pixels, 128 MiB of VTK
+source files and 16 MiB of encoded media. Missing files and duplicate times
+fail publication. The settings and renderer fingerprint apply only to
+opt-in execution keys. The regular bundle checks still validate the source,
+recorded outputs and relative assets before Pages can publish them.
+
 ## Generated API reference
 
 Install the runtime and compiler wheels built from the checkout, then generate

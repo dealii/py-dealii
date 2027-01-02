@@ -52,8 +52,27 @@
         "command": { "$ref": "#/definitions/text" },
         "description": { "$ref": "#/definitions/text" },
         "mpi": { "$ref": "#/definitions/mpi_profile" },
+        "time_series": { "$ref": "#/definitions/time_series" },
         "execution": { "$ref": "#/definitions/execution_profile" },
         "full": { "$ref": "#/definitions/execution_profile" }
+      }
+    },
+    "time_series": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pvd", "scalar", "association", "title", "time_unit"],
+      "properties": {
+        "pvd": { "$ref": "#/definitions/path" },
+        "scalar": { "$ref": "#/definitions/text" },
+        "association": { "enum": ["point", "cell"] },
+        "title": { "$ref": "#/definitions/text" },
+        "time_unit": { "$ref": "#/definitions/text" },
+        "view": { "enum": ["xy", "xz", "yz", "isometric"] },
+        "cell": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "markers": {
+          "type": "array", "maxItems": 128,
+          "items": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "number" } }
+        }
       }
     },
     "mpi_profile": {
@@ -99,7 +118,7 @@
       "required": ["cell", "kind"],
       "properties": {
         "cell": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
-        "kind": { "enum": ["text", "table", "math", "image"] }
+        "kind": { "enum": ["text", "table", "math", "image", "time_series"] }
       }
     },
     "entry": {

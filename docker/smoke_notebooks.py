@@ -6,30 +6,35 @@ from pathlib import Path
 import sys
 from time import monotonic
 
-import nbformat
-
 from notebook_downloads import verify_downloads
 from scripts.generate_notebooks import bundle_path
-from scripts.notebook_execution import clean_outputs, inspect_outputs, run_kernel
+from scripts.notebook_execution import execute_bundle
 
 
 def rerun(entry, bundle, name):
     assert os.geteuid() != 0, "The notebook kernel must inherit a non-root identity"
-    manifest = json.loads((bundle / "manifest.json").read_bytes())
-    notebook = nbformat.read(bundle / name, as_version=4)
+    manifest_bytes = (bundle / "manifest.json").read_bytes()
+    manifest = json.loads(manifest_bytes)
     records = [manifest["source"], *manifest["inputs"]]
     if "launcher" in manifest:
         records.append(manifest["launcher"])
     files = {file["path"]: (bundle / file["path"]).read_bytes()
              for file in records}
-    settings = manifest["execution"]["settings"]
+    files["manifest.json"] = manifest_bytes
+    files[manifest["notebook"]["path"]] = (bundle / name).read_bytes()
     started = monotonic()
-    private_paths, mpi = run_kernel(notebook, files, manifest["source"]["path"], settings)
+    rerun_files = execute_bundle(entry, files, manifest["execution"]["profile"])
     elapsed = monotonic() - started
-    clean_outputs(notebook, settings, private_paths)
-    outputs, _ = inspect_outputs(notebook, entry, settings)
-    assert outputs == manifest["outputs"], f"Output kinds changed during rerun of {name}"
-    assert mpi == manifest["execution"].get("mpi"), f"MPI provenance changed during rerun of {name}"
+    rerun_manifest = json.loads(rerun_files["manifest.json"])
+    assert rerun_manifest["outputs"] == manifest["outputs"], f"Output kinds changed during rerun of {name}"
+    assert rerun_manifest["execution"].get("mpi") == manifest["execution"].get("mpi"), (
+        f"MPI provenance changed during rerun of {name}"
+    )
+    saved_series = manifest.get("time_series", {})
+    rerun_series = rerun_manifest.get("time_series", {})
+    saved_series.pop("files", None)
+    rerun_series.pop("files", None)
+    assert rerun_series == saved_series, f"Time-series metadata changed during rerun of {name}"
     print(f"Reran {entry['id']} as UID {os.geteuid()} in {elapsed:.1f} s and verified saved output kinds.")
 
 

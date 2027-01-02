@@ -1,6 +1,7 @@
 """Build small execution-contract fixtures without depending on the production executor."""
 
 from importlib.metadata import version
+from io import BytesIO
 import json
 from pathlib import Path
 import platform
@@ -9,6 +10,7 @@ import sys
 
 import nbformat
 from nbclient import NotebookClient
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[3]
@@ -17,6 +19,7 @@ from scripts.tutorial_catalog import read_catalog
 from scripts.generate_notebooks import GUIDES, build_bundle, bundle_path, catalog_entries, file_record, json_bytes, read_file
 from scripts.guide_catalog import SCHEMA
 from scripts.notebook_execution import execute_bundle, verify_bundle
+from scripts import notebook_series, notebook_webm
 
 
 def write(root, filename, data):
@@ -34,6 +37,45 @@ def execute(filename):
     notebook.metadata.pop("widgets", None)
     nbformat.validate(notebook)
     return notebook
+
+
+def add_series(bundle, manifest, notebook, profile):
+    assets = {}
+    frames = []
+    stills = []
+    relative = "series/source/"
+    times = (0., .2, 1.3)
+    for index, color in enumerate(((24, 99, 164), (122, 76, 182), (152, 74, 26))):
+        image = Image.new("RGB", (640, 480), color)
+        frames.append(image)
+        with BytesIO() as stream:
+            image.save(stream, format="PNG")
+            target = f"series/media/state-{index:03d}.png"
+            assets[target] = stream.getvalue()
+        stills.append({"index": index, "path": target})
+        assets[f"{relative}frame-{index}.vtu"] = (
+            b'<VTKFile type="UnstructuredGrid"><UnstructuredGrid/></VTKFile>'
+        )
+    collection = f"{relative}fixture.pvd"
+    assets[collection] = ('<VTKFile type="Collection"><Collection>' + ''.join(
+        f'<DataSet timestep="{time}" file="frame-{index}.vtu"/>' for index, time in enumerate(times)
+    ) + '</Collection></VTKFile>').encode()
+    movie = "series/media/animation.webm"
+    assets[movie] = notebook_webm.video(frames)
+    series = {"cell": "geometry", "times": list(times), "stills": stills, "video": movie,
+              "pvd": collection, "bounds": [0., 0., 0., 1., 1., 0.], "scalar_range": [0., 1.],
+              "frame_milliseconds": 1000, "resolution": [640, 480],
+              "files": [file_record(name, data) for name, data in sorted(assets.items())]}
+    target = next(cell for cell in notebook.cells if cell.id == series["cell"])
+    target.outputs.append(nbformat.v4.new_output(
+        "display_data", data=notebook_series.notebook_output(series, assets, profile),
+    ))
+    manifest["time_series"] = series
+    manifest["outputs"][-1]["kinds"].append("time_series")
+    manifest["execution"]["settings"].update(time_series=notebook_series.settings(profile),
+                                             time_series_renderer=notebook_series.renderer_digest())
+    for filename, data in assets.items():
+        write(bundle, filename, data)
 
 
 def stage(root, *, published_fixture=False):
@@ -76,6 +118,13 @@ def stage(root, *, published_fixture=False):
             entry["run_profile"]["execution"] = {"checks": [
                 {"cell": "measure", "name": "integral", "expected": expected, "atol": 1e-12, "rtol": 0.0},
             ]}
+        if not published_fixture and entry["id"] == "MCMC-Laplace":
+            entry["run_profile"]["time_series"] = {
+                "pvd": "fixture.pvd", "cell": "geometry", "scalar": "fixture", "association": "point",
+                "title": "Moving fixture", "time_unit": "s",
+            }
+            for name in ("scripts/notebook_series.py", "scripts/notebook_webm.py"):
+                write(root, name, (REPOSITORY / name).read_bytes())
         write(root, source, contents)
         write(root, page, b"# Fixture notes\n\nThe downloaded inputs are synthetic.\n")
         write(root, asset, (HERE / "reference.svg").read_bytes())
@@ -113,6 +162,10 @@ def stage(root, *, published_fixture=False):
                 {"cell": "geometry", "kinds": ["image"]},
             ],
         )
+        if "time_series" in entry["run_profile"]:
+            add_series(bundle, manifest, notebook, entry["run_profile"]["time_series"])
+            notebook_bytes = json_bytes(notebook)
+            manifest["notebook"] = file_record(notebook_name, notebook_bytes)
         write(bundle, notebook_name, notebook_bytes)
         write(bundle, "manifest.json", json_bytes(manifest))
     for entry in catalog["entries"]:

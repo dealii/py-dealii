@@ -266,6 +266,8 @@ def build_bundle(entry, repository=REPOSITORY):
     files = {source_name: source, notebook_name: notebook_data}
     manifest_name = "manifest.json"
     reserved = {PurePosixPath(name) for name in (*files, manifest_name)}
+    if "time_series" in entry["run_profile"]:
+        reserved.add(PurePosixPath("series"))
     inputs = []
     for item in sorted(entry["inputs"], key=lambda item: item["target"]):
         target = relative_path(item["target"])
@@ -327,9 +329,10 @@ def stage(entries, output, repository, *, check, all_entries, execute=False, pro
     output = output.resolve()
     if execute:
         if __package__:
-            from . import notebook_execution
+            from . import notebook_execution, notebook_series
         else:
             import notebook_execution
+            import notebook_series
 
     expected = {}
     selected = set()
@@ -351,7 +354,12 @@ def stage(entries, output, repository, *, check, all_entries, execute=False, pro
                         else:
                             problems.append(f"missing {base / filename}")
                     if len(current) == len(files):
+                        manifest = json.loads(current["manifest.json"])
+                        current.update(notebook_series.read_assets(
+                            manifest, lambda filename: output_file(output, base / filename).read_bytes(),
+                        ))
                         notebook_execution.verify_bundle(entry, files, current, profile)
+                        files = current
                 else:
                     files = notebook_execution.execute_bundle(entry, files, profile)
             except ImportError as error:

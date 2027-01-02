@@ -19,6 +19,8 @@
 !scripts/notebook_kernel.py
 !scripts/notebook_mpi.py
 !scripts/notebook_reuse.py
+!scripts/notebook_series.py
+!scripts/notebook_webm.py
 !docker/
 !docker/notebook_downloads.py
 !docker/notebook_index.py
