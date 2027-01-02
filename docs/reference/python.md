@@ -2452,6 +2452,29 @@ Other sample shapes retain their flattened components in row-major order.
 `to_vtk()` returns a `vtkPolyData` and imports VTK when called.
 `to_pyvista()` returns a `pyvista.PolyData` and imports PyVista when called.
 
+
+## Native mass and Laplace matrices
+
+`d.MatrixCreator.create_mass_matrix(dh, quadrature, *, mapping=None)` and
+`d.MatrixCreator.create_laplace_matrix(dh, quadrature, *, mapping=None)`
+assemble the unit-coefficient operators for a distributed scalar
+continuous `FE_Q` DoF layout on a serial planar mesh. Pass a volume
+quadrature prescription and optionally a compatible mapping. The default
+uses the triangulation's linear mapping. The returned `SparseMatrix`
+objects each own their sparsity and retain the layout. Their numbering is
+the handler's current numbering, with raw entries suitable for subsequent
+boundary treatment.
+
+```python
+tria = d.Triangulation()
+d.GridGenerator.hyper_cube(tria)
+dh = d.DoFHandler(tria)
+dh.distribute_dofs(d.FE_Q(1))
+rule = d.QGauss(2)
+mass = d.MatrixCreator.create_mass_matrix(dh, rule)
+laplace = d.MatrixCreator.create_laplace_matrix(dh, rule)
+```
+
 ## Quadrature, constraints and assembly
 
 ```text wrap

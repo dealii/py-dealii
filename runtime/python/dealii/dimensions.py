@@ -114,6 +114,7 @@ _NAMESPACES = {
         "interpolate_boundary_values", "integrate_difference", "compute_global_error",
         "point_value", "create_point_source_vector",
     },
+    "MatrixCreator": {"create_mass_matrix", "create_laplace_matrix"},
     "MatrixTools": {"apply_boundary_values"},
     "GridGenerator": {
         "hyper_L",
