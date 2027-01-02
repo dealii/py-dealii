@@ -132,6 +132,13 @@ _SCALAR_OPERATIONS = {
     classes.Sqrt: "sqrt",
     classes.Sin: "sin",
     classes.Cos: "cos",
+    classes.Tan: "tan",
+    classes.Asin: "asin",
+    classes.Acos: "acos",
+    classes.Atan: "atan",
+    classes.Sinh: "sinh",
+    classes.Cosh: "cosh",
+    classes.Tanh: "tanh",
     classes.Exp: "exp",
 }
 

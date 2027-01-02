@@ -23,5 +23,18 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   endforeach()
 endif()
 
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/scalar_math_kernel.hpp"
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/generate_scalar_math.py"
+          "${CMAKE_CURRENT_BINARY_DIR}/scalar_math_kernel.hpp"
+  DEPENDS generate_scalar_math.py
+  VERBATIM)
+add_executable(scalar_math_consumer scalar_math_consumer.cc
+  "${CMAKE_CURRENT_BINARY_DIR}/scalar_math_kernel.hpp")
+target_compile_features(scalar_math_consumer PRIVATE cxx_std_17)
+target_include_directories(scalar_math_consumer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(scalar_math_consumer PRIVATE dealii::dealii)
+
 enable_testing()
 add_test(NAME conditional_vectorized_kernel COMMAND conditional_consumer)
+add_test(NAME scalar_math_vectorized_kernel COMMAND scalar_math_consumer)

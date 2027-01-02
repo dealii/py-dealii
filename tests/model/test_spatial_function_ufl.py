@@ -66,6 +66,33 @@ def test_compiled_gaussians_and_strong_forcing(tmp_path, count):
     )
 
 
+def test_breather_math_and_derivatives_at_intrinsic_interval_points(tmp_path):
+    domain = symbolic_domain("interval", 1)
+    x = ufl.SpatialCoordinate(domain)[0]
+    points = np.array([[-.75], [-.25], [0.], [.625]])
+    scale = 1.5
+    phase = scale * x
+    expression = (
+        ufl.sin(phase) + ufl.cos(phase) + ufl.atan(phase)
+        + ufl.sqrt(phase + 2.) + ufl.cosh(phase)
+    )
+    spatial = d.Dimensions(1).SpatialFunction.from_ufl(expression, cache_dir=tmp_path)
+    p = scale * points[:, 0]
+    values = np.sin(p) + np.cos(p) + np.arctan(p) + np.sqrt(p + 2.) + np.cosh(p)
+    derivatives = scale * (
+        np.cos(p) - np.sin(p) + 1. / (1. + p**2) + .5 / np.sqrt(p + 2.) + np.sinh(p)
+    )
+    second_derivatives = scale**2 * (
+        -np.sin(p) - np.cos(p) - 2. * p / (1. + p**2)**2
+        - .25 / (p + 2.)**1.5 + np.cosh(p)
+    )
+    np.testing.assert_allclose(spatial.value_list(points), values, atol=2e-13, rtol=2e-13)
+    np.testing.assert_allclose(spatial.gradient_list(points)[:, 0], derivatives, atol=2e-13, rtol=2e-13)
+    np.testing.assert_allclose(
+        spatial.hessian_list(points)[:, 0, 0], second_derivatives, atol=2e-13, rtol=2e-13,
+    )
+
+
 def test_polynomial_physical_axes_and_kernel_reuse(tmp_path, monkeypatch):
     compiled = []
     batches = []

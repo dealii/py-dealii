@@ -339,6 +339,32 @@ trial slots, respectively. A standalone determinant kernel can return a
 negative value. In checked kernels, `ln(J)` requires positive `J` and
 `inv(F)` requires nonzero `J` when those operations are evaluated.
 
+## Real scalar math capabilities
+
+The compiler lowers real scalar expressions from UFL 2026.3. Generated checked
+kernels report domain failures before returning samples. The standalone
+`evaluate` interface is unchecked. It expects valid inputs, including in
+every SIMD lane. Include the deal.II vectorization header before the generated
+kernel header when instantiating the template with `VectorizedArray`.
+
+| UFL functions | Lowering and scalar C++ | VectorizedArray | Generated derivatives | Direct point evaluation | Domain and limits |
+| --- | --- | --- | --- | --- | --- |
+| Power | Tested, including a varying exponent | Tested | First derivative tested for a positive base | Same compiled expression path | Negative bases require integral exponents. Zero cannot have a negative exponent. Derivatives can impose stricter domains. |
+| `sqrt`, `ln`, `exp` | Tested | Tested | First derivatives tested | Same compiled expression path | Square root accepts zero. Its derivative is singular there. The logarithm needs a positive argument. Exponential overflow is a checked failure. |
+| `sin`, `cos`, `tan` | Tested | Tested | First derivatives tested | Same compiled expression path | Tangent and its derivatives have poles at odd multiples of π/2. Checked evaluation catches non-finite results. |
+| `asin`, `acos`, `atan` | Tested | Tested | First derivatives tested | Same compiled expression path | Arcsine and arccosine accept values in [-1, 1]. Their derivatives are singular at the endpoints. |
+| `sinh`, `cosh`, `tanh` | Tested | Tested | First derivatives tested | Same compiled expression path | Hyperbolic sine and cosine can overflow for large arguments. |
+| `atan2`, `erf`, `bessel_J`, `bessel_Y`, `bessel_I`, `bessel_K` | Rejected by the lowerer | Unavailable | Unavailable | Unavailable | These operations need explicit scalar and SIMD contracts before enabling them in generated kernels. |
+| Inverse hyperbolic functions | No corresponding UFL 2026.3 operators | Unavailable | Unavailable | Unavailable | The pinned UFL release supplies inverse circular functions. |
+
+`SpatialFunction.from_ufl` uses compiled kernels for coordinate-only direct
+point evaluation. A regression checks values, gradients and Hessians on a
+combination of sine, cosine, arctangent, square root and hyperbolic cosine.
+`FEValues.evaluate` uses the same lowerer for supported geometric inputs.
+Field-dependent point evaluation follows the separate evaluator's operand
+restrictions. Generated derivatives are expressions in their own right and
+must satisfy the same supported-node and domain checks.
+
 ## Standalone C++ and SIMD
 
 ```text wrap

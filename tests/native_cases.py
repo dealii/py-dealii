@@ -116,7 +116,10 @@ CASES = {
         "native_boundary_marking": ("_native", "test_reference_boundary_marking"),
         "native_grid_vtk": ("_native", "test_vtk_reference"),
     },
-    "jit-native": {"conditional_vectorized_kernel": ("conditional_consumer",)},
+    "jit-native": {
+        "conditional_vectorized_kernel": ("conditional_consumer",),
+        "scalar_math_vectorized_kernel": ("scalar_math_consumer",),
+    },
     "compiler-consumer": {"analytic_header_consumer": ("consume",)},
     "binding-pybind11": {"native_discretization_binding": ("_binding_probe",)},
     "binding-nanobind": {"native_discretization_binding": ("_binding_probe",)},

@@ -344,7 +344,7 @@ def test_lowering_rejects_unsupported_expressions():
         (ufl.zero((2, 2, 2)), "square matrix expression"),
         (ufl.zero((0, 0)), "square matrix expression"),
         (matrix_coefficient, "scalar or vector H1 field"),
-        (ufl.tan(u), "Unsupported scalar UFL operation Tan"),
+        (ufl.erf(u), "Unsupported scalar UFL operation Erf"),
         (ufl.CellVolume(mesh), "Unsupported scalar UFL operation CellVolume"),
         (1j * u, "complex value"),
         (ufl.conditional(ufl.eq(x[0], 0), 1, u), "Unsupported UFL conditional predicate"),
