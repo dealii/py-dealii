@@ -2,6 +2,7 @@
 #define PY_DEALII_NATIVE_BINDINGS_TEMPLATES_H
 
 #include "finite_element_system.h"
+#include "fe_transfer_matrices.h"
 #include "native_types.h"
 #include "mapping_q_cache.h"
 
@@ -168,7 +169,8 @@ namespace py_dealii
           cache.initialize_checked(std::move(mapping), std::move(mesh));
         }, nb::arg("mapping"), nb::arg("triangulation"));
 
-    nb::class_<Element>(module, "FiniteElement", nb::is_weak_referenceable())
+    auto finite_element = nb::class_<Element>(module, "FiniteElement", nb::is_weak_referenceable());
+    finite_element
       .def_prop_ro("dim", [](const Element &) { return Element::dimension; })
       .def_prop_ro("spacedim", [](const Element &) { return Element::space_dimension; })
       .def_prop_ro("degree", [](const Element &fe) { return fe.degree; })
@@ -194,6 +196,7 @@ namespace py_dealii
             result[i][axis] = points[i][axis];
         return result;
       });
+    fe_transfer::bind_matrices(finite_element);
 
     nb::class_<ScalarElement, Element>(module, "FE_Q")
       .def(nb::new_([](const nb::typed<nb::handle, nb::int_> degree) {
