@@ -1,0 +1,24 @@
+{
+  "inputs": [
+    {
+      "path": "examples/step32/step32_parameters.py",
+      "target": "step32_parameters.py",
+      "attribution": "Step-32 parameter declaration and rank-consistent loader"
+    },
+    {
+      "path": "examples/step32/step-32.prm",
+      "target": "step-32.prm",
+      "attribution": "The deal.II authors, deal.II v9.8.0 commit 02c5025ef5e042381dbd5772a73691520a4b1aea (LGPL-2.1-or-later)"
+    },
+    {
+      "path": "examples/step32/parameter-provenance.md",
+      "target": "parameter-provenance.md",
+      "attribution": "Step-32 parameter provenance and SHA-256"
+    },
+    {
+      "path": "examples/step5/LICENSE.circle-grid.txt",
+      "target": "LICENSE.dealii.txt",
+      "attribution": "GNU Lesser General Public License version 2.1"
+    }
+  ]
+}

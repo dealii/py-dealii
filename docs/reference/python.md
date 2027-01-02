@@ -53,6 +53,23 @@ is applied after the file. An unknown entry, a type mismatch or a value
 outside its declared pattern leaves the previous configuration intact.
 Use `format()` to obtain native `.prm` text and `write(path)` to save it.
 
+Nested item access reads and writes declared entries using the same patterns.
+
+```python
+with parameters.subsection("Discretization"):
+    parameters.declare("Temperature polynomial degree", 2, d.Patterns.Integer(1))
+
+parameters["Discretization"]["Temperature polynomial degree"] = 3
+```
+
+For Step-32, `load_parameters` and `load_bundled_parameters` in the
+[tutorial configuration module](../../examples/step32/step32_parameters.py)
+apply declared defaults, then the optional input, then explicit overrides.
+For MPI, call the loader on every rank with the simulation communicator.
+Rank zero reads the file and applies the overrides. The loader broadcasts
+the validated settings or the parsing or validation failure before
+collective simulation construction. Nested item access stays local.
+
 ## Triangulation and function spaces
 
 ```text wrap

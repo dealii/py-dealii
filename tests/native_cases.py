@@ -82,6 +82,7 @@ CASES = {
     },
     "runtime": {
         "native_parameter_handler": ("test_native_parameter_handler",),
+        "native_step32_parameters": ("test_native_step32_parameters",),
         "native_quadrature": ("test_native_quadrature",),
         "native_discrete_time": ("_native", "test_reference_discrete_time"),
         "native_manifold": ("_native", "test_reference_manifold"),

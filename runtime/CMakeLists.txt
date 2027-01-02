@@ -100,6 +100,11 @@ if(BUILD_TESTING)
   add_test(NAME native_parameter_handler
     COMMAND test_native_parameter_handler "${CMAKE_CURRENT_SOURCE_DIR}/../tests/reference/step28/project.prm")
 
+  add_executable(test_native_step32_parameters ../tests/reference/step32/parameter_handler.cc)
+  target_link_libraries(test_native_step32_parameters PRIVATE dealii::dealii)
+  add_test(NAME native_step32_parameters
+    COMMAND test_native_step32_parameters "${CMAKE_CURRENT_SOURCE_DIR}/../examples/step32/step-32.prm")
+
   add_executable(test_ucd_reference ../tests/discretization/ucd_reference.cc)
   target_link_libraries(test_ucd_reference PRIVATE dealii::dealii)
   add_test(
