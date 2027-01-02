@@ -97,6 +97,7 @@ CASES = {
         "native_fe_nothing": ("_native", "test_reference_fe_nothing"),
         "native_fe_values": ("_native", "test_reference_fe_values"),
         "native_mg_constraints": ("_native", "test_reference_mg_constraints"),
+        "native_mg_transfer": ("_native", "test_reference_mg_transfer"),
         "native_mg_levels": ("_native", "test_reference_mg_levels"),
         "native_raviart_thomas": ("_native", "test_reference_raviart_thomas"),
         "native_face_values": ("_native", "test_reference_face_values"),

@@ -359,6 +359,52 @@ uses its own hanging-node relations and may have inhomogeneous boundary
 data. Reinitialize after a mesh change or redistribution. `clear()` drops
 the current selection and handler.
 
+### Multigrid vector transfers
+
+Use the initialized constraints and handler above to build native serial 2D
+scalar Q1 transfers. A level vector container owns storage for the whole
+hierarchy. Reading one level yields an independent NumPy copy, and assigning
+to a level copies real values into its native storage.
+
+```python
+import numpy as np
+
+transfer = d.MGTransferPrebuilt(mg_constraints)
+transfer.build(dh)
+coarse = d.MGLevelVectors(dh)
+fine = d.MGLevelVectors(dh)
+
+coarse[0] = np.ones(dh.n_dofs(0))
+transfer.prolongate(1, fine, coarse)
+transfer.restrict_and_add(1, coarse, fine)
+
+active = d.Function(V)
+transfer.copy_to_mg(fine, active)
+transfer.copy_from_mg(active, fine)
+```
+
+`prolongate(to_level, dst, src)` overwrites `dst[to_level]` from
+`src[to_level - 1]`. `restrict_and_add(from_level, dst, src)` adds the
+transpose action from `src[from_level]` into `dst[from_level - 1]`.
+Other levels of the destination stay unchanged.
+
+`copy_to_mg` reinitializes all destination levels and copies active
+entries to their native level positions. `copy_from_mg` overwrites the
+active destination using deal.II's active-to-level index map and
+constraint handling. On a locally refined mesh, active DoFs can belong
+to several levels. For active buffers you can also pass a real
+one-dimensional array as input or a writable contiguous `float64`
+NumPy array as output. A `Function` must belong to this exact active
+DoF layout.
+
+The transfer owns a snapshot of the constraints from `build`. To apply
+changed constraints, call `build` again. After adaptation or DoF
+redistribution, distribute the active and level DoFs as needed,
+initialize the constraints on the current handler, rebuild the transfer
+and allocate new level vectors. Geometric level transfers are separate
+from same-grid interpolation and from `SolutionTransfer` across mesh
+changes.
+
 ### Meshes with cells removed
 
 `d.GridGenerator.create_triangulation_with_removed_cells(source, cells, destination)`

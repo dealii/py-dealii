@@ -42,6 +42,7 @@
     "GridTools": {"move": null, "minimal_cell_diameter": null, "maximal_cell_diameter": null},
     "MGConstrainedDoFs": {"initialize": null, "clear": null, "make_zero_boundary_constraints": null, "get_boundary_indices": null, "get_refinement_edge_indices": null, "is_interface_matrix_entry": null, "level_constraints": null},
     "MGTools": {"make_sparsity_pattern": null, "make_interface_sparsity_pattern": null},
+    "MGTransferPrebuilt": {"build": null, "prolongate": null, "restrict_and_add": null, "copy_to_mg": null, "copy_from_mg": null},
     "SolutionTransfer": {"prepare": null, "interpolate": null},
     "SpatialFunction": {"from_ufl": null, "value": null, "value_list": null, "gradient": null, "gradient_list": null, "hessian": null, "hessian_list": null}
   },
@@ -64,6 +65,7 @@
     {"operations": ["GridGenerator.subdivided_hyper_rectangle_with_simplices", "FE_SimplexP", "FE_SimplexP.n_dofs_per_cell", "FE_SimplexDGP", "FE_SimplexDGP.n_dofs_per_cell"], "tested": ["triangle"]},
     {"operations": ["GridGenerator.subdivided_hyper_rectangle_with_simplices"], "unsupported": ["quad"]},
     {"operations": ["GridGenerator.create_triangulation_with_removed_cells"], "tested": ["quad"], "unsupported": ["interval", "curve2", "curve3", "triangle", "surface", "volume"]},
+    {"operations": ["MGLevelVectors", "MGTransferPrebuilt", "MGTransferPrebuilt.build", "MGTransferPrebuilt.prolongate", "MGTransferPrebuilt.restrict_and_add", "MGTransferPrebuilt.copy_to_mg", "MGTransferPrebuilt.copy_from_mg"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["GridGenerator.line_segment"], "tested": ["curve2", "curve3"]},
     {"operations": ["GridGenerator.hyper_sphere", "GridGenerator.parallelogram"], "tested": ["surface"]},
     {"operations": ["VectorFunctionSpace"], "tested": ["interval", "curve2", "curve3", "quad", "surface", "volume"], "unsupported": ["triangle"]},

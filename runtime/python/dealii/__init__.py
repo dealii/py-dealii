@@ -29,6 +29,7 @@ from .matrix_tools import MatrixTools
 from .multigrid import (
     MGCoarseGridHouseholder, MGConstrainedDoFs, MGSmootherRelaxation, MGTools,
 )
+from .multigrid_transfer import MGLevelVectors, MGTransferPrebuilt
 from .nonlinear import SolveReport
 from .point_evaluation import PointEvaluation
 from .system_assembler import SystemAssembler
@@ -90,7 +91,9 @@ __all__ = [
     "MatrixTools",
     "MGCoarseGridHouseholder",
     "MGConstrainedDoFs",
+    "MGLevelVectors",
     "MGSmootherRelaxation",
+    "MGTransferPrebuilt",
     "MGTools",
     "PointEvaluation",
     "PreconditionBlockSSOR",
