@@ -155,48 +155,9 @@ class VectorTools:
         active cell index. A batch returns a list of these arrays. Use
         `cell=` to query a particular cell from the mesh or DoF layout.
         """
-        if not isinstance(u, Function):
-            raise TypeError("Expected a dealii Function")
-        if traces is not None and (not isinstance(traces, str) or traces not in ("all", "average")):
-            raise ValueError('traces must be "all" or "average"')
-        if cell is not None and traces is not None:
-            raise ValueError("cell and traces are mutually exclusive")
-        _check_dimensions("VectorTools.point_value", u, mapping)
-        space = u.function_space
-        space.validate_layout()
-        tria = space.triangulation
-        handler = space.dof_handler
-        mesh_generation = tria.generation
-        layout_generation = handler.layout_generation
+        from .point_evaluation import _evaluate_field
 
-        points = _real_array(point)
-        single = points.ndim == 1
-        if single:
-            points = points[None, :]
-        if points.ndim != 2 or points.shape[1] != tria.spacedim:
-            raise ValueError(
-                f"Expected point coordinates of shape ({tria.spacedim},) or (n, {tria.spacedim})"
-            )
-
-        native = _native()
-        if mapping is None:
-            mapping = tria.get_default_mapping()
-        if not isinstance(mapping, native.Mapping):
-            raise TypeError("Expected a dealii Mapping")
-        _, coefficients = u.snapshot()
-        values, offsets = native._point_values(
-            handler._handle, mapping, points, coefficients, mesh_generation, layout_generation,
-            cell, traces if traces is not None else "",
-        )
-        value_shape = space.ufl_element().reference_value_shape
-        values = values.reshape((len(values), *value_shape))
-        if traces == "all":
-            if single:
-                return values
-            return [values[begin:end] for begin, end in zip(offsets, offsets[1:])]
-        if not single:
-            return values
-        return values[0] if value_shape else float(values[0])
+        return _evaluate_field(u, point, mapping=mapping, cell=cell, traces=traces)
 
     @staticmethod
     def integrate_difference(u, exact, *, quadrature, norm, mapping=None):
