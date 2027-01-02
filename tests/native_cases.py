@@ -94,6 +94,7 @@ CASES = {
         "native_kelly": ("_native", "test_reference_kelly"),
         "native_error_norms": ("_native", "test_reference_error_norms"),
         "native_discretization": ("_native",),
+        "native_serial_block": ("test_native_serial_block",),
         "native_fe_nothing": ("_native", "test_reference_fe_nothing"),
         "native_fe_values": ("_native", "test_reference_fe_values"),
         "native_mg_constraints": ("_native", "test_reference_mg_constraints"),

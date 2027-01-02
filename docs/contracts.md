@@ -312,6 +312,17 @@ prepared right-hand side and reconstructs the constrained field.
 
 **Assembly.** Set up `FEValues` using the union of required flags. Evaluate discrete coefficients once per point for each requested quantity. Compute the kernel result once per point outside basis loops. Use extractor views for vector fields, respect the element's local numbering and contract against test and trial slots. Multiply by `JxW` once. Reuse scratch storage. Combine local contributions with `AffineConstraints` as appropriate.
 
+**Serial block storage.** A block layout lists logical field sizes in
+parent order. Cumulative offsets map local scalar indices to global
+scalar indices. Row and column layouts are independent and may contain
+zero-sized fields. Matrix and vector block aliases use current native
+storage and carry their parent's layout generation. Reinitialization
+replaces that layout and invalidates prior aliases. Matrices retain the
+compressed pattern snapshot used to allocate their entries. A block
+operator accepts only matching input and output block layouts. Native
+matrix-vector products can write into an existing vector while preserving
+its live aliases. SciPy CSR exports are independent snapshots.
+
 **Boundary selection.** Use integer `boundary_id` values assigned by the mesh generator or `"on_boundary"` for all boundary faces. The mesh generator is responsible for marking faces. The runtime dispatches both `ds` and every matching `ds(id)` group on each active exterior face, using the same boundary numbering. See the [compiler's group and input contract](reference/ufl.md#exterior-facet-dispatch).
 
 **Scalar boundary trace.** The internal

@@ -29,6 +29,10 @@ _NATIVE_EXPORTS = {
 _SHARED_EXPORTS = {
     "ParameterHandler": "parameter_handler",
     "Patterns": "parameter_handler",
+    "BlockDynamicSparsityPattern": "block_algebra",
+    "BlockSparseMatrix": "block_algebra",
+    "BlockSparsityPattern": "block_algebra",
+    "BlockVector": "block_algebra",
     "ComponentMask": "kelly_estimator",
     "DiscreteTime": "_native",
     "IndexSet": "index_set",
