@@ -27,6 +27,32 @@ dimensions raise `ValueError` with the expected and actual pair. See the
 [dimension contract](../dimensions-contract.md) for the shapes and the
 [capability matrix](../development-status.md#dimension-capabilities) for tested operations.
 
+## Parameter files
+
+`ParameterHandler` stores typed configuration validated by native deal.II
+`Patterns`. Declare defaults and optional descriptions before reading a
+file. Subsection contexts scope declarations and single-entry reads and
+writes. Dictionary import and export use the whole configuration tree.
+
+```python
+import dealii as d
+
+parameters = d.ParameterHandler()
+parameters.declare("Finite element degree", 2, d.Patterns.Integer(1, 8))
+parameters.declare("Number of energy groups", 2, d.Patterns.Integer(1, 8))
+parameters.declare("Power iteration tolerance", 1e-12, d.Patterns.Double(0, 1))
+parameters.declare("Refinement cycles", 5, d.Patterns.Integer(0, 12))
+
+parameters.parse("project.prm")
+settings = parameters.to_dict()
+```
+
+The four declarations match the [step-28 parameter file](https://github.com/dealii/dealii/blob/v9.8.0/examples/step-28/project.prm).
+`parse` retains values for omitted entries. Its optional `overrides` mapping
+is applied after the file. An unknown entry, a type mismatch or a value
+outside its declared pattern leaves the previous configuration intact.
+Use `format()` to obtain native `.prm` text and `write(path)` to save it.
+
 ## Triangulation and function spaces
 
 ```text wrap

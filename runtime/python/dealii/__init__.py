@@ -19,6 +19,7 @@ from .fe_values import FEFaceValues, FESubfaceValues, FEValues, _UPDATE_FLAGS
 from .grid_in import GridIn
 from .grid_out import GridOut
 from .grid_tools import GridTools
+from .parameter_handler import ParameterHandler, Patterns
 from .index_set import IndexSet
 from .kelly_estimator import ComponentMask, KellyErrorEstimator
 from .linear import LinearSolveError, solve
@@ -76,6 +77,8 @@ __all__ = [
     "IndexSet",
     "ComponentMask",
     "KellyErrorEstimator",
+    "ParameterHandler",
+    "Patterns",
     "LinearPreconditioner",
     "LinearSolveError",
     "LinearSolver",

@@ -41,6 +41,7 @@ nanobind_add_module(_native
   cpp/discretization/solution_transfer.cc
   cpp/discretization/fe_interpolation.cc
   cpp/output/convergence_table.cc
+  cpp/parameter_handler.cc
   cpp/pairs/module.cc
   cpp/discretization/cell_data.cc
   cpp/discretization/cell_data_bindings.cc
@@ -93,6 +94,11 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/manifold_check.py"
             "$<TARGET_FILE:test_reference_manifold>"
   )
+
+  add_executable(test_native_parameter_handler ../tests/reference/step28/parameter_handler.cc)
+  target_link_libraries(test_native_parameter_handler PRIVATE dealii::dealii)
+  add_test(NAME native_parameter_handler
+    COMMAND test_native_parameter_handler "${CMAKE_CURRENT_SOURCE_DIR}/../tests/reference/step28/project.prm")
 
   add_executable(test_ucd_reference ../tests/discretization/ucd_reference.cc)
   target_link_libraries(test_ucd_reference PRIVATE dealii::dealii)

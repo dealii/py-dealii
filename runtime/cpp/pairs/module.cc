@@ -23,6 +23,7 @@ namespace nb = nanobind;
 
 namespace py_dealii
 {
+  void register_parameter_handler(nb::module_ &);
   void register_quadrature(nb::module_ &);
   void register_discrete_time(nb::module_ &);
 
@@ -38,6 +39,7 @@ NB_MODULE(_native, module)
 
   py_dealii::register_convergence_table(module);
   py_dealii::register_index_set(module);
+  py_dealii::register_parameter_handler(module);
   py_dealii::linear::register_solver_data(module);
   py_dealii::register_mpi_communicators(module);
 
