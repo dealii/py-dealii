@@ -89,9 +89,7 @@ namespace py_dealii
              &Mesh::subdivided_hyper_rectangle_with_simplices,
              nb::arg("repetitions"), nb::arg("p1"), nb::arg("p2"),
              nb::arg("colorize") = false)
-        .def("hyper_ball", &Mesh::hyper_ball, nb::arg("center"), nb::arg("radius"))
-        .def("prepare_coarsening_and_refinement", &Mesh::prepare_coarsening_and_refinement)
-        .def("execute_coarsening_and_refinement", &Mesh::execute_coarsening_and_refinement);
+        .def("hyper_ball", &Mesh::hyper_ball, nb::arg("center"), nb::arg("radius"));
 
     nb::class_<Mapping>(module, "Mapping")
       .def_prop_ro("dim", [](const Mapping &) { return dim; })

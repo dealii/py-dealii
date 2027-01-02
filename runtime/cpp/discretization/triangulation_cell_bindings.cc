@@ -76,6 +76,55 @@ namespace py_dealii
     }
 
     template <int dim>
+    dealii::RefinementCase<dim>
+    cut_axis(const nb::handle axis)
+    {
+      if (PyBool_Check(axis.ptr()) || !PyIndex_Check(axis.ptr()))
+        throw nb::type_error("refinement axis must be an integer");
+      const auto integer = nb::steal<nb::object>(PyNumber_Index(axis.ptr()));
+      if (!integer.is_valid())
+        throw nb::python_error();
+      int overflow = 0;
+      const auto index = PyLong_AsLongLongAndOverflow(integer.ptr(), &overflow);
+      if (overflow || index < 0 || index >= dim)
+        throw std::invalid_argument("refinement axis is outside the reference cell dimension");
+      return dealii::RefinementCase<dim>::cut_axis(static_cast<unsigned int>(index));
+    }
+
+    template <int dim>
+    void
+    register_refinement_case(nb::module_ &module)
+    {
+      using Case = dealii::RefinementCase<dim>;
+      nb::class_<Case> cases(module, "RefinementCase", "A combination of reference-cell cuts.");
+      cases.def_static("cut_axis", &cut_axis<dim>, nb::arg("axis"),
+                    "Return the cut along one zero-based reference-cell axis.")
+        .def("__bool__", [](Case value) { return static_cast<bool>(value); })
+        .def("__eq__", [](Case left, Case right) { return left == right; }, nb::is_operator())
+        .def("__or__", [](Case left, Case right) { return left | right; }, nb::is_operator())
+        .def("__and__", [](Case left, Case right) { return left & right; }, nb::is_operator())
+        .def("__repr__", [](Case value) {
+          return "RefinementCase(dim=" + std::to_string(dim) + ", mask=" +
+                 std::to_string(static_cast<unsigned int>(value)) + ")";
+        });
+      const auto expose = [&cases](const char *name, const Case value) {
+        cases.def_prop_ro_static(name, [value](nb::handle) { return value; });
+      };
+      expose("no_refinement", Case::no_refinement);
+      expose("isotropic_refinement", Case::isotropic_refinement);
+      expose("cut_x", Case::cut_x);
+      expose("cut_y", Case::cut_y);
+      expose("cut_xy", Case::cut_xy);
+      if constexpr (dim == 3)
+        {
+          expose("cut_z", Case::cut_z);
+          expose("cut_xz", Case::cut_xz);
+          expose("cut_yz", Case::cut_yz);
+          expose("cut_xyz", Case::cut_xyz);
+        }
+    }
+
+    template <int dim>
     class CellCursor
     {
       using Mesh = TriangulationHandle<dim, dim>;
@@ -184,6 +233,8 @@ namespace py_dealii
     using Cursor = CellCursor<dim>;
     using Range = CellRange<dim>;
 
+    register_refinement_case<dim>(module);
+
     if constexpr (dim == 2)
       nb::class_<TriangulationFace>(module, "TriangulationFace")
         .def_prop_ro("center", &TriangulationFace::center)
@@ -206,7 +257,21 @@ namespace py_dealii
       .def_prop_ro("measure", &Cell::measure)
       .def_prop_ro("material_id", &Cell::material_id)
       .def_prop_ro("has_children", &Cell::has_children)
-      .def("children", &Cell::children);
+      .def("children", &Cell::children)
+      .def_prop_ro("refine_flag", &Cell::refine_flag)
+      .def_prop_ro("coarsen_flag", &Cell::coarsen_flag)
+      .def_prop_ro("pending_refinement_case", &Cell::refine_flag_set)
+      .def_prop_ro("executed_refinement_case", &Cell::refinement_case)
+      .def("refine_flag_set", &Cell::refine_flag_set, "Return the active cell's pending cut.")
+      .def("refinement_case", &Cell::refinement_case, "Return the subdivision that produced children.")
+      .def("set_refine_flag", [](const Cell &value) { value.set_refine_flag(); })
+      .def("set_refine_flag", &Cell::set_refine_flag, nb::arg("case"))
+      .def("set_refine_flag", [](const Cell &value, const nb::handle axis) {
+        value.set_refine_flag(cut_axis<dim>(axis));
+      }, nb::kw_only(), nb::arg("axis"))
+      .def("clear_refine_flag", &Cell::clear_refine_flag)
+      .def("set_coarsen_flag", &Cell::set_coarsen_flag)
+      .def("clear_coarsen_flag", &Cell::clear_coarsen_flag);
 
     if constexpr (dim == 2)
       cell.def("faces", &Cell::faces)
@@ -217,13 +282,7 @@ namespace py_dealii
         .def("neighbor_of_coarser_neighbor", &Cell::neighbor_of_coarser_neighbor,
              nb::arg("f"))
         .def("neighbor_child_on_subface", &Cell::neighbor_child_on_subface,
-             nb::arg("f"), nb::arg("s"))
-        .def_prop_ro("refine_flag", &Cell::refine_flag)
-        .def_prop_ro("coarsen_flag", &Cell::coarsen_flag)
-        .def("set_refine_flag", &Cell::set_refine_flag)
-        .def("clear_refine_flag", &Cell::clear_refine_flag)
-        .def("set_coarsen_flag", &Cell::set_coarsen_flag)
-        .def("clear_coarsen_flag", &Cell::clear_coarsen_flag);
+             nb::arg("f"), nb::arg("s"));
 
     nb::class_<Cursor>(module, "_TriangulationCellIterator")
       .def("__iter__", [](Cursor &self) -> Cursor & { return self; },
@@ -242,7 +301,9 @@ namespace py_dealii
       }, nb::arg("level").noconvert())
       .def("cells", [](std::shared_ptr<Mesh> owner) {
         return Range(std::move(owner), false);
-      });
+      })
+      .def("prepare_coarsening_and_refinement", &Mesh::prepare_coarsening_and_refinement)
+      .def("execute_coarsening_and_refinement", &Mesh::execute_coarsening_and_refinement);
     if constexpr (dim == 2)
       triangulation.def("_active_face_segments", &active_face_segments)
         .def("_mapped_active_face_segments", &mapped_active_face_segments, nb::arg("mapping"))
