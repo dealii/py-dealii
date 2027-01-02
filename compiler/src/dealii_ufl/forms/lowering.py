@@ -167,6 +167,7 @@ class _Factorization:
         self.argument_slots = {i: set() for i in range(len(arguments))}
         self.memo = {}
         self.has_conditional = False
+        self.complex_mode = False
 
     def _input(self, source, number, slot):
         index = self.inputs.setdefault(Input(source, number, slot), len(self.inputs))
@@ -272,6 +273,9 @@ class _Factorization:
             return {(): _ZERO}
         if isinstance(node, (classes.IntValue, classes.FloatValue)):
             return {(): _literal(node)}
+        if self.complex_mode and isinstance(node, classes.ComplexValue):
+            value = complex(node)
+            return {(): Expr("complex", (_literal(value.real), _literal(value.imag)))}
         if isinstance(node, classes.Restricted):
             (operand,) = node.ufl_operands
             return self.factors(operand, self._restriction_side(node, side))
@@ -285,6 +289,15 @@ class _Factorization:
             return self._conditional(node, side)
 
         operands = tuple(self.factors(arg, side) for arg in node.ufl_operands)
+        if self.complex_mode:
+            if isinstance(node, classes.Conj):
+                # UFL's complex arity check validates conjugate-linear test
+                # and linear trial slots before those slots are factored out.
+                return {key: Expr("conj", (factor,)) for key, factor in operands[0].items()}
+            for operator, operation in ((classes.Real, "real"), (classes.Imag, "imag"),
+                                        (classes.Abs, "abs")):
+                if isinstance(node, operator):
+                    return {(): Expr(operation, (self._independent(node, operands[0]),))}
         if isinstance(node, classes.Sum):
             return _sum_polynomials(*operands)
         if isinstance(node, classes.Product):
@@ -356,6 +369,7 @@ class _Factorization:
             subdomain_id=subdomain_id,
             quadrature_degree=quadrature_degree,
             particle_properties=tuple(self.particle_numbers),
+            scalar_type="complex128" if self.complex_mode else "float64",
         )
 
     def _field_slots(self, number):
@@ -539,7 +553,8 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
 
 
 def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients, constants,
-                 *, mixed_layout=None, particle_samples=None, particle_properties=()):
+                 *, mixed_layout=None, particle_samples=None, particle_properties=(),
+                 complex_mode=False):
     kind, selector, degree = key
     cell_hessians = (
         kind == "cell" and not arguments and reference_cell == "quadrilateral"
@@ -561,6 +576,7 @@ def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients
         particle_properties=particle_properties,
         **options,
     )
+    factorization.complex_mode = complex_mode
     polynomial = {}
     estimated_degrees = []
     for integral in integrals:
@@ -588,7 +604,7 @@ def _lower_group(key, integrals, domain, reference_cell, arguments, coefficients
     )
 
 
-def lower_form(form):
+def lower_form(form, *, complex_mode=False):
     """Lower one pointwise kernel per integration kind, selector and quadrature degree.
 
     Field inputs index the form coefficients or constants across groups. Particle
@@ -596,6 +612,8 @@ def lower_form(form):
     own test/trial slots, with values before physical gradients
     in component-major order. Interior facets repeat that layout for the plus
     and minus sides. The kernels do not apply quadrature weights.
+    Complex mode checks the sesquilinear argument convention and emits
+    complex scalar descriptors for every integral group.
     """
     if not isinstance(form, ufl.Form):
         raise FormLoweringError("Expected a UFL Form")
@@ -648,7 +666,7 @@ def lower_form(form):
             # retain the global terms in their own group.
             do_append_everywhere_integrals=False,
             do_replace_functions=False,
-            complex_mode=False,
+            complex_mode=complex_mode,
         )
         integrals = expand_indices(data.preprocessed_form).integrals()
     except (ArityMismatch, ValueError, NotImplementedError) as error:
@@ -675,6 +693,7 @@ def lower_form(form):
                 mixed_layout=mixed_layout,
                 particle_samples=particle_samples if key[0] == "particle" else None,
                 particle_properties=particle_properties if key[0] == "particle" else (),
+                complex_mode=complex_mode,
             )
             for key, terms in groups.items()
         ),

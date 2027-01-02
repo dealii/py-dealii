@@ -104,6 +104,7 @@ class PointwiseForm:
     quadrature_degree: int | None = None
     particle_properties: tuple[ParticleProperty, ...] = ()
     mixed_layout: MixedArgumentLayout | None = None
+    scalar_type: Literal["float64", "complex128"] = "float64"
 
     def __post_init__(self):
         if self.topological_dimension is None:

@@ -63,6 +63,38 @@ extern "C" int dealii_ufl_batch_v1(int size, const unsigned char *active,
 """
 
 
+_COMPLEX_WRAPPER = """
+#include "kernel.hpp"
+#include <cstddef>
+
+namespace kernel = dealii_ufl_kernel;
+
+extern "C" int dealii_ufl_pointwise_v2(const double *in, double *out)
+{
+  return kernel::evaluate_interleaved_checked(in, out) ? 0 : 1;
+}
+
+extern "C" int dealii_ufl_batch_v2(int size, const unsigned char *active,
+                                  const double *in, double *out)
+{
+  for (int i = 0; i < size; ++i)
+    {
+      const auto offset = static_cast<std::size_t>(i);
+      double *row = out + offset * 2 * kernel::output_count;
+      if (active[i])
+        {
+          if (dealii_ufl_pointwise_v2(in + offset * 2 * kernel::input_count, row))
+            return i + 1;
+        }
+      else
+        for (unsigned j = 0; j < 2 * kernel::output_count; ++j)
+          row[j] = 0.0;
+    }
+  return 0;
+}
+"""
+
+
 class Kernel:
     """Hold the loaded library and its checked scalar and batched entry points.
 
@@ -77,17 +109,21 @@ class Kernel:
     Outputs must be discarded on failure; batch rows after failure are not run.
     """
 
-    def __init__(self, path: Path, input_count: int, output_count: int):
+    def __init__(self, path: Path, input_count: int, output_count: int, *,
+                 scalar_type: str = "float64"):
         self.path = path
         self.manifest_path = path.with_name("manifest.json")
         self.input_count = input_count
         self.output_count = output_count
+        self.scalar_type = scalar_type
+        self._width = 2 if scalar_type == "complex128" else 1
+        abi_revision = 2 if scalar_type == "complex128" else 1
         self._lib = ctypes.CDLL(str(path))
         double_ptr = ctypes.POINTER(ctypes.c_double)
-        self._point = self._lib.dealii_ufl_pointwise_v1
+        self._point = getattr(self._lib, f"dealii_ufl_pointwise_v{abi_revision}")
         self._point.argtypes = [double_ptr, double_ptr]
         self._point.restype = ctypes.c_int
-        self._batch = self._lib.dealii_ufl_batch_v1
+        self._batch = getattr(self._lib, f"dealii_ufl_batch_v{abi_revision}")
         self._batch.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_ubyte),
                                 double_ptr, double_ptr]
         self._batch.restype = ctypes.c_int
@@ -95,11 +131,23 @@ class Kernel:
     def __call__(self, values):
         if len(values) != self.input_count:
             raise ValueError(f"Expected {self.input_count} inputs")
-        inputs = (ctypes.c_double * self.input_count)(*values)
-        outputs = (ctypes.c_double * self.output_count)()
+        inputs = self._pack(values, self.input_count)
+        outputs = (ctypes.c_double * (self._width * self.output_count))()
         if self._point(inputs, outputs):
             raise FloatingPointError("Non-finite pointwise kernel result or invalid domain")
-        return tuple(outputs)
+        return self._unpack(outputs)
+
+    def _pack(self, values, count):
+        if self._width == 2:
+            values = (
+                part for value in map(complex, values) for part in (value.real, value.imag)
+            )
+        return (ctypes.c_double * (self._width * count))(*values)
+
+    def _unpack(self, values):
+        if self._width == 2:
+            return tuple(complex(values[i], values[i + 1]) for i in range(0, len(values), 2))
+        return tuple(values)
 
     def evaluate_batch(self, points, *, active=None):
         """Evaluate sample-major rows. Inactive rows are skipped and return zeros."""
@@ -110,18 +158,17 @@ class Kernel:
             raise ValueError("Batch mask or row width does not match the input")
         if not size:
             return ()
-        inputs = (ctypes.c_double * (size * self.input_count))(
-            *(value for row in points for value in row)
-        )
-        outputs = (ctypes.c_double * (size * self.output_count))()
+        inputs = self._pack((value for row in points for value in row), size * self.input_count)
+        row_width = self._width * self.output_count
+        outputs = (ctypes.c_double * (size * row_width))()
         mask = (ctypes.c_ubyte * size)(*map(bool, active))
         if failure := self._batch(size, mask, inputs, outputs):
             raise FloatingPointError(
                 f"Non-finite kernel result in batch lane {failure - 1} or invalid domain"
             )
         return tuple(
-            tuple(outputs[i:i + self.output_count])
-            for i in range(0, len(outputs), self.output_count)
+            self._unpack(outputs[i:i + row_width])
+            for i in range(0, len(outputs), row_width)
         )
 
 
@@ -146,6 +193,8 @@ def compile_kernel(
     a cache directory owned by the calling user.
     """
     header = generate_header(form)
+    scalar_type = getattr(form, "scalar_type", "float64")
+    wrapper = _COMPLEX_WRAPPER if scalar_type == "complex128" else _WRAPPER
     executable = shutil.which(compiler)
     if executable is None:
         raise FileNotFoundError(f"C++ compiler {compiler!r} was not found")
@@ -193,9 +242,16 @@ def compile_kernel(
         layout.update(version=9, mixed_layout=asdict(form.mixed_layout))
     if any(field.slot.second_axis is not None for field in form.inputs):
         layout["version"] = 7
+    if scalar_type == "complex128":
+        layout.update(
+            scalar=scalar_type, abi_revision=2, scalar_layout="interleaved-real-imag",
+            point_symbol="dealii_ufl_pointwise_v2", batch_symbol="dealii_ufl_batch_v2",
+        )
+        for name in ("diagnose_symbol", "input_count_symbol", "output_count_symbol"):
+            del layout[name]
     manifest = json.dumps(layout, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(
-        repr((manifest, header, _WRAPPER, executable, version, flags, platform.platform())).encode()
+        repr((manifest, header, wrapper, executable, version, flags, platform.platform())).encode()
     ).hexdigest()
 
     cache = Path(cache_dir).resolve()
@@ -214,7 +270,7 @@ def compile_kernel(
                 build = Path(directory) / "artifact"
                 build.mkdir()
                 (build / "kernel.hpp").write_text(header)
-                (build / "wrapper.cc").write_text(_WRAPPER)
+                (build / "wrapper.cc").write_text(wrapper)
                 (build / "manifest.json").write_text(manifest)
                 process = subprocess.run([executable, *flags, "wrapper.cc", "-o", "kernel.so"],
                                          cwd=build, text=True, capture_output=True)
@@ -222,4 +278,4 @@ def compile_kernel(
                     raise RuntimeError(f"C++ kernel compilation failed:\n{process.stderr}\n"
                                        f"Generated header:\n{header}")
                 os.replace(build, artifact)
-        return Kernel(library, len(form.inputs), len(form.outputs))
+        return Kernel(library, len(form.inputs), len(form.outputs), scalar_type=scalar_type)

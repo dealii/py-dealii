@@ -36,6 +36,12 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
     else:
         _check_form_outputs(form)
 
+    scalar_type = getattr(form, "scalar_type", "float64")
+    if scalar_type not in {"float64", "complex128"}:
+        raise ValueError(f"Unknown pointwise scalar type {scalar_type!r}")
+    complex_mode = scalar_type == "complex128"
+    finite = "finite_complex" if complex_mode else "std::isfinite"
+    complex_arity = {"conj": 1, "real": 1, "imag": 1, "abs": 1, "complex": 2}
     statements: list[str] = []
     math_functions: set[str] = set()
     variable_ids = count()
@@ -58,13 +64,23 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
             value = f"inputs[{expr.value}]"
             statements.extend([
                 f"{indent}if constexpr (Checked)",
-                f"{indent}  if (!std::isfinite({value}))",
+                f"{indent}  if (!{finite}({value}))",
                 f'{indent}    return fail(failure, "input {expr.value} is non-finite", {value});',
             ])
+            if complex_mode and form.inputs[expr.value].source in {
+                "coordinate", "normal", "cell_diameter"
+            }:
+                statements.extend([
+                    f"{indent}if constexpr (Checked)",
+                    f"{indent}  if ({value}.imag() != 0.0)",
+                    f'{indent}    return fail(failure, "geometry input must be real", {value});',
+                ])
             temporaries[expr] = value
             return value
 
         if expr.op == "conditional":
+            if complex_mode:
+                raise ValueError("Conditional comparisons in complex kernels are unsupported")
             if expr.value is not None or len(expr.args) != 3:
                 raise ValueError("Invalid operands for 'conditional'")
             predicate, true_branch, false_branch = expr.args
@@ -86,6 +102,8 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
             return variable
 
         arity = _MATH.get(expr.op, 2 if expr.op in _BINARY else 1 if expr.op == "neg" else None)
+        if complex_mode and expr.op in complex_arity:
+            arity = complex_arity[expr.op]
         if arity is None:
             raise ValueError(f"Unsupported expression operation {expr.op!r}")
         if expr.value is not None or len(expr.args) != arity:
@@ -95,6 +113,10 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
             code = f"{args[0]} {_BINARY[expr.op]} {args[1]}"
         elif expr.op == "neg":
             code = f"-{args[0]}"
+        elif expr.op == "complex":
+            if any(child.op != "literal" for child in expr.args):
+                raise ValueError("Complex literal requires two real literals")
+            code = f"Number({args[0]}.real(), {args[1]}.real())"
         else:
             math_functions.add(expr.op)
             code = f"{expr.op}({', '.join(args)})"
@@ -102,9 +124,9 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
         variable = f"t{next(variable_ids)}"
         temporaries[expr] = variable
         guards = []
-        if expr.op == "log":
+        if expr.op == "log" and not complex_mode:
             guards.append((f"!({args[0]} > Number(0))", "log of a nonpositive argument", args[0]))
-        elif expr.op == "sqrt":
+        elif expr.op == "sqrt" and not complex_mode:
             guards.append((f"!({args[0]} >= Number(0))", "sqrt of a negative argument", args[0]))
         elif expr.op in {"asin", "acos"}:
             guards.append((
@@ -113,7 +135,7 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
             ))
         elif expr.op == "div":
             guards.append((f"{args[1]} == Number(0)", "division by zero", args[1]))
-        elif expr.op == "pow":
+        elif expr.op == "pow" and not complex_mode:
             guards.extend([
                 (f"{args[0]} < Number(0) && std::trunc({args[1]}) != {args[1]}",
                  "power of a negative base with a nonintegral exponent", args[1]),
@@ -128,7 +150,7 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
         statements.append(f"{indent}const Number {variable} = {code};")
         statements.extend([
             f"{indent}if constexpr (Checked)",
-            f'{indent}  if (!std::isfinite({variable}))',
+            f'{indent}  if (!{finite}({variable}))',
             f'{indent}    return fail(failure, "{expr.op} produced a non-finite result", {args[0]});',
         ])
         return variable
@@ -160,7 +182,9 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
     lines = [
         "#pragma once",
         "#include <cmath>",
-        *(["#include <array>", "#include <type_traits>"] if has_conditional else []),
+        *(["#include <complex>"] if complex_mode else []),
+        *(["#include <array>"] if has_conditional or complex_mode else []),
+        *(["#include <type_traits>"] if has_conditional else []),
         "",
         "namespace dealii_ufl_kernel",
         "{",
@@ -176,6 +200,13 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
         "",
         "namespace detail",
         "{",
+        *([
+            "inline bool finite_complex(std::complex<double> value)",
+            "{",
+            "  return std::isfinite(value.real()) && std::isfinite(value.imag());",
+            "}",
+            "",
+        ] if complex_mode else []),
         "template <typename Number>",
         "inline bool fail(EvaluationFailure<Number> *failure, const char *operation, Number value)",
         "{",
@@ -214,6 +245,25 @@ def generate_header(form: PointwiseForm | PointwiseExpression) -> str:
         "  detail::evaluate_impl<true>(inputs, outputs, &failure);",
         "  return failure;",
         "}",
+        *([
+            "",
+            "// ABI v2: two doubles per scalar in real, imaginary order.",
+            "inline bool evaluate_interleaved_checked(const double *in, double *out)",
+            "{",
+            "  std::array<std::complex<double>, input_count> inputs;",
+            "  std::array<std::complex<double>, output_count> outputs;",
+            "  for (unsigned i = 0; i < inputs.size(); ++i)",
+            "    inputs[i] = {in[2 * i], in[2 * i + 1]};",
+            "  if (!evaluate_checked(inputs.data(), outputs.data()))",
+            "    return false;",
+            "  for (unsigned i = 0; i < outputs.size(); ++i)",
+            "    {",
+            "      out[2 * i] = outputs[i].real();",
+            "      out[2 * i + 1] = outputs[i].imag();",
+            "    }",
+            "  return true;",
+            "}",
+        ] if complex_mode else []),
         "}",
     ]
     return "\n".join(lines) + "\n"
