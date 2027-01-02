@@ -3,6 +3,7 @@
 
 #include <deal.II/lac/solver_cg.h>
 #include <deal.II/lac/solver_gmres.h>
+#include <deal.II/lac/solver_richardson.h>
 #include <deal.II/lac/sparse_direct.h>
 #include <deal.II/lac/vector.h>
 
@@ -19,7 +20,8 @@ namespace py_dealii::linear
     bool residual_was_set = false;
   };
   using UMFPACKData = dealii::SparseDirectUMFPACK::AdditionalData;
-  using SolverData = std::variant<CGData, GMRESData, UMFPACKData>;
+  using RichardsonData = dealii::SolverRichardson<dealii::Vector<double>>::AdditionalData;
+  using SolverData = std::variant<CGData, GMRESData, UMFPACKData, RichardsonData>;
 } // namespace py_dealii::linear
 
 #endif

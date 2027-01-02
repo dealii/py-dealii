@@ -57,6 +57,16 @@ namespace py_dealii::linear
     std::shared_ptr<BlockSSORSetup> block_ssor = nullptr;
   };
 
+  struct RichardsonOptions
+  {
+    std::string_view preconditioner = "identity";
+    std::optional<double> omega = std::nullopt;
+    double rtol = 0.0;
+    double atol = 1e-12;
+    unsigned int max_iterations = 1000;
+    std::shared_ptr<BlockSSORSetup> block_ssor = nullptr;
+  };
+
   struct SerialSolveOptions
   {
     std::string_view            backend;
@@ -65,6 +75,7 @@ namespace py_dealii::linear
     std::optional<SolverData> additional_data = std::nullopt;
     std::optional<unsigned int> max_basis_size = std::nullopt;
     IterationPolicy iteration_policy;
+    std::optional<RichardsonOptions> richardson = std::nullopt;
   };
 
   struct LinearSolveReport
@@ -135,6 +146,24 @@ namespace py_dealii::linear
       if (options.max_iterations == 0 ||
           options.max_iterations > static_cast<unsigned int>(std::numeric_limits<int>::max()))
         throw std::invalid_argument("GMRES max_iterations must be a positive signed 32-bit integer");
+    }
+
+    inline void
+    validate_richardson_options(const RichardsonOptions &options)
+    {
+      if (options.preconditioner != "identity" && options.preconditioner != "block_ssor")
+        throw std::invalid_argument("Richardson preconditioner must be 'identity' or 'block_ssor'");
+      if ((options.preconditioner == "block_ssor") != bool(options.block_ssor))
+        throw std::invalid_argument("Richardson BlockSSOR requires its matching preconditioner setup");
+      if (options.omega)
+        throw std::invalid_argument("Richardson preconditioner relaxation requires BlockSSOR");
+      if (!std::isfinite(options.atol) || options.atol < 0 ||
+          !std::isfinite(options.rtol) || options.rtol < 0)
+        throw std::invalid_argument("Richardson atol and rtol must be finite and nonnegative");
+      if (options.max_iterations == 0 ||
+          options.max_iterations > static_cast<unsigned int>(std::numeric_limits<int>::max()))
+        throw std::invalid_argument(
+          "Richardson max_iterations must be a positive signed 32-bit integer");
     }
 
     inline double
@@ -209,18 +238,28 @@ namespace py_dealii::linear
   {
     const bool cg = options.backend == "cg";
     const bool gmres = options.backend == "gmres";
+    const bool richardson = options.backend == "richardson";
     if (options.additional_data)
       {
         const auto &data = *options.additional_data;
         if ((cg && !std::holds_alternative<CGData>(data)) ||
             (gmres && !std::holds_alternative<GMRESData>(data)) ||
-            (!cg && !gmres && !std::holds_alternative<UMFPACKData>(data)))
+            (richardson && !std::holds_alternative<RichardsonData>(data)) ||
+            (!cg && !gmres && !richardson && !std::holds_alternative<UMFPACKData>(data)))
           throw std::invalid_argument("additional_data does not match the selected linear solver");
       }
     if (options.max_basis_size && (!gmres || options.additional_data))
       throw std::invalid_argument("max_basis_size requires GMRES without explicit additional_data");
     if (cg)
       return options.additional_data ? std::get<CGData>(*options.additional_data) : CGData{};
+    if (richardson)
+      {
+        const auto data = options.additional_data ?
+          std::get<RichardsonData>(*options.additional_data) : RichardsonData{};
+        if (!std::isfinite(data.omega))
+          throw std::invalid_argument("Richardson omega must be finite");
+        return data;
+      }
     if (!gmres)
       return UMFPACKData{};
 
@@ -269,13 +308,16 @@ namespace py_dealii::linear
   {
     const bool cg = options.backend == "cg";
     const bool gmres = options.backend == "gmres";
-    if (!cg && !gmres && options.backend != "umfpack")
+    const bool richardson = options.backend == "richardson";
+    if (!cg && !gmres && !richardson && options.backend != "umfpack")
       throw std::invalid_argument(
-        "Unsupported serial linear solver. Select 'umfpack', 'gmres' or 'cg'.");
+        "Unsupported serial linear solver. Select 'umfpack', 'gmres', 'cg' or 'richardson'.");
     if (!cg && options.cg)
       throw std::invalid_argument("CG controls require solver='cg'");
     if (!gmres && options.gmres)
       throw std::invalid_argument("GMRES controls require solver='gmres'");
+    if (!richardson && options.richardson)
+      throw std::invalid_argument("Richardson controls require solver='richardson'");
     if (!cg && initial_field)
       throw std::invalid_argument("An initial field requires solver='cg'");
     if (matrix.m() == 0 || matrix.m() != matrix.n() || matrix.m() != rhs.size())
@@ -292,15 +334,19 @@ namespace py_dealii::linear
     report.additional_data = effective_solver_data(options);
     const auto cg_options = options.cg.value_or(CGOptions{});
     const auto gmres_options = options.gmres.value_or(GMRESOptions{});
+    const auto richardson_options = options.richardson.value_or(RichardsonOptions{});
+    const bool unpreconditioned_target = !richardson ||
+      !std::get<RichardsonData>(*report.additional_data).use_preconditioned_residual;
+    const auto cap = cg ? cg_options.max_iterations :
+      gmres ? gmres_options.max_iterations : richardson_options.max_iterations;
     std::unique_ptr<dealii::SolverControl> control;
     const auto &policy = options.iteration_policy;
-    const auto cap = cg ? cg_options.max_iterations : gmres_options.max_iterations;
-    if (!cg && !gmres && (policy.reduction || policy.accept_max_iterations ||
-                        policy.record_history.has_value()))
-      throw std::invalid_argument("iteration policies require CG or GMRES");
+    if (!cg && !gmres && !richardson && (policy.reduction || policy.accept_max_iterations ||
+                                        policy.record_history.has_value()))
+      throw std::invalid_argument("iteration policies require CG, GMRES or Richardson");
     if (policy.record_history.has_value())
       report.residual_history.emplace();
-    if (cg || gmres)
+    if (cg || gmres || richardson)
       {
         const double rhs_norm = rhs.l2_norm();
         if (cg)
@@ -317,7 +363,7 @@ namespace py_dealii::linear
             detail::check_cg_matrix(matrix, report);
             report.initial_algebraic_residual_norm = rhs_norm;
           }
-        else
+        else if (gmres)
           {
             detail::validate_gmres_options(gmres_options);
             if (gmres_options.block_ssor)
@@ -328,6 +374,21 @@ namespace py_dealii::linear
                 report.residual_tolerance.reset();
                 report.termination = LinearTermination::non_finite_result;
                 throw LinearSolveError("GMRES requires a finite RHS norm and residual tolerance", report);
+              }
+          }
+        else
+          {
+            detail::validate_richardson_options(richardson_options);
+            if (richardson_options.block_ssor)
+              report.preconditioner_additional_data = richardson_options.block_ssor->settings();
+            report.residual_tolerance =
+              std::max(richardson_options.atol, richardson_options.rtol * rhs_norm);
+            if (!std::isfinite(rhs_norm) || !std::isfinite(*report.residual_tolerance))
+              {
+                report.residual_tolerance.reset();
+                report.termination = LinearTermination::non_finite_result;
+                throw LinearSolveError(
+                  "Richardson requires a finite RHS norm and residual tolerance", report);
               }
           }
         report.initial_algebraic_residual_norm = rhs_norm;
@@ -363,8 +424,12 @@ namespace py_dealii::linear
           if (policy.record_history.value_or(false))
             report.residual_history = control->get_history_data();
           if (policy.reduction)
-            report.residual_tolerance = std::max(*report.residual_tolerance,
-                                                *policy.reduction * *report.initial_algebraic_residual_norm);
+            {
+              const auto initial = richardson ? control->initial_value() :
+                *report.initial_algebraic_residual_norm;
+              report.residual_tolerance = std::max(*report.residual_tolerance,
+                                                  *policy.reduction * initial);
+            }
         }
     };
     const auto record_residual = [&]() {
@@ -408,6 +473,15 @@ namespace py_dealii::linear
             else
               solver.solve(matrix, candidate, rhs, dealii::PreconditionIdentity());
           }
+        else if (richardson)
+          {
+            dealii::SolverRichardson<dealii::Vector<double>> solver(
+              *control, std::get<RichardsonData>(*report.additional_data));
+            if (richardson_options.block_ssor)
+              solver.solve(matrix, candidate, rhs, richardson_options.block_ssor->prepare(matrix));
+            else
+              solver.solve(matrix, candidate, rhs, dealii::PreconditionIdentity());
+          }
         else
           {
 #ifdef DEAL_II_WITH_UMFPACK
@@ -431,10 +505,9 @@ namespace py_dealii::linear
       {
         record_monitor();
         record_residual();
-        if ((cg || options.gmres) && !report.monitored_residual_norm)
+        if ((cg || options.gmres || richardson) && !report.monitored_residual_norm)
           report.termination = LinearTermination::non_finite_result;
-        else if ((cg && report.iterations == cg_options.max_iterations) ||
-                 (options.gmres && report.iterations == gmres_options.max_iterations))
+        else if ((cg || options.gmres || richardson) && report.iterations == cap)
           report.termination = LinearTermination::iteration_limit;
         throw LinearSolveError(error.what(), report);
       }
@@ -465,10 +538,12 @@ namespace py_dealii::linear
         throw LinearSolveError("The iteration control did not report a finite residual", report);
       }
     const bool accepted_cap = policy.accept_max_iterations && report.iterations >= cap &&
-                              *report.residual_norm > *report.residual_tolerance;
-    if (control && !accepted_cap && *report.residual_norm > *report.residual_tolerance)
+      (unpreconditioned_target ? *report.residual_norm : *report.monitored_residual_norm) >
+        *report.residual_tolerance;
+    if (control && unpreconditioned_target && !accepted_cap &&
+        *report.residual_norm > *report.residual_tolerance)
       {
-        if (cg || options.gmres)
+        if (cg || options.gmres || richardson)
           report.termination = LinearTermination::residual_tolerance_not_met;
         throw LinearSolveError("The solver did not meet the assembled-system residual tolerance",
                                report);
@@ -506,11 +581,14 @@ namespace py_dealii::linear
         throw LinearSolveError("The reconstructed solution has a non-finite free residual", report);
       }
     report.free_residual_norm = free_norm;
-    if ((cg || options.gmres) && !accepted_cap && free_norm > *report.residual_tolerance)
+    if ((cg || options.gmres || richardson) && unpreconditioned_target && !accepted_cap &&
+        free_norm > *report.residual_tolerance)
       {
         report.termination = LinearTermination::residual_tolerance_not_met;
         throw LinearSolveError(cg ? "CG did not meet the reconstructed free residual tolerance" :
-                                   "GMRES did not meet the reconstructed free residual tolerance", report);
+                               gmres ? "GMRES did not meet the reconstructed free residual tolerance" :
+                                       "Richardson did not meet the reconstructed free residual tolerance",
+                               report);
       }
 
     solution.swap(candidate);

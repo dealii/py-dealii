@@ -7,6 +7,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/vector.h>
 
+#include <cmath>
 #include <new>
 
 namespace py_dealii::linear
@@ -67,6 +68,33 @@ namespace py_dealii::linear
       .def_rw("batched_mode", &GMRESData::batched_mode)
       .def_rw("orthogonalization_strategy", &GMRESData::orthogonalization_strategy)
       .def("_copy", [](const GMRESData &data) { return data; });
+
+    const RichardsonData richardson;
+    const auto checked_omega = [](nb::handle value) {
+      const auto real = nb::module_::import_("numbers").attr("Real");
+      const int valid = PyObject_IsInstance(value.ptr(), real.ptr());
+      if (valid < 0)
+        throw nb::python_error();
+      if (!valid || PyBool_Check(value.ptr()))
+        throw nb::type_error("Richardson omega must be a real number");
+      const auto omega = PyFloat_AsDouble(value.ptr());
+      if (PyErr_Occurred())
+        throw nb::python_error();
+      if (!std::isfinite(omega))
+        throw std::invalid_argument("Richardson omega must be finite");
+      return omega;
+    };
+    nb::class_<RichardsonData>(module, "_RichardsonAdditionalData", "Native Richardson options.")
+      .def("__init__", [checked_omega](RichardsonData *data, nb::handle omega, bool preconditioned) {
+        new (data) RichardsonData(checked_omega(omega), preconditioned);
+      }, "omega"_a = richardson.omega,
+         "use_preconditioned_residual"_a = richardson.use_preconditioned_residual)
+      .def_prop_rw("omega", [](const RichardsonData &data) { return data.omega; },
+                   [checked_omega](RichardsonData &data, nb::handle omega) {
+                     data.omega = checked_omega(omega);
+                   })
+      .def_rw("use_preconditioned_residual", &RichardsonData::use_preconditioned_residual)
+      .def("_copy", [](const RichardsonData &data) { return data; });
 
     nb::class_<UMFPACKData>(module, "_UMFPACKAdditionalData", "Empty native UMFPACK options.")
       .def(nb::init<>())
