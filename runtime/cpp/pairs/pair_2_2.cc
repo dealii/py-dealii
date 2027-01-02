@@ -12,6 +12,7 @@
 #include "discretization/tagged_connectivity.h"
 #include "discretization/triangulation_cell_bindings.h"
 #include "discretization/triangulation_manifold_bindings.h"
+#include "discretization/replicated_partition.h"
 #include "kernel/assembly_bindings.h"
 
 namespace py_dealii
@@ -54,6 +55,7 @@ namespace py_dealii
     register_grid_msh(module);
     register_assembly_2_2(module);
     register_multigrid_constraints(module);
+    register_replicated_partition<2>(module, triangulation);
     register_grid_in(module);
     register_grid_out(module);
     register_solution_transfer(module);

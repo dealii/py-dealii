@@ -210,6 +210,16 @@ class Triangulation:
             raise IndexError("active cell level is out of range")
         return _native_operation(self._handle, "active_cells_on_level")(int(level))
 
+    def partition(self, comm, *, method="metis"):
+        """Partition the serial mesh and return a rank-specific view.
+
+        The view retains the communicator and exposes
+        `locally_owned_dofs(dh)` for a current DoF handler on this mesh.
+        """
+        from ..grid_tools import _partition_for_communicator
+
+        return _partition_for_communicator(self, comm, method)
+
     def cell_diameters(self):
         """Return deal.II cell diameters in active-cell index order."""
         from ..cell_data import CellData

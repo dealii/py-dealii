@@ -30,7 +30,10 @@ def main():
     world = MPI.COMM_WORLD
     rank = world.rank
     try:
+        from replicated_partition import exercise_partition
+
         exercise(d, MPI, world)
+        exercise_partition(d, MPI, world, expect_error)
         print(f"MPI rank {rank}/{world.size}: communicator checks passed", flush=True)
         assert not MPI.Is_finalized()
         if sys.argv[1] == "dealii-first":

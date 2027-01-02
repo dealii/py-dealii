@@ -226,6 +226,13 @@ namespace py_dealii
       .def_prop_ro("diameter", &Cell::diameter)
       .def_prop_ro("measure", &Cell::measure)
       .def_prop_ro("material_id", &Cell::material_id)
+      .def_prop_ro("subdomain_id", [](const Cell &cell) {
+        const auto &native = cell.native();
+        if (!native->is_active())
+          throw std::invalid_argument("subdomain_id requires an active cell");
+        return native->subdomain_id();
+      })
+      .def("is_locally_owned", [](const Cell &cell) { return cell.native()->is_locally_owned(); })
       .def_prop_ro("has_children", &Cell::has_children)
       .def("children", &Cell::children);
 

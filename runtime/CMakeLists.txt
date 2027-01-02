@@ -69,6 +69,7 @@ target_sources(_native PRIVATE cpp/discretization/tagged_connectivity.cc
                                cpp/discretization/tagged_connectivity_bindings.cc)
 
 target_sources(_native PRIVATE cpp/mpi/communicator.cc)
+target_sources(_native PRIVATE cpp/discretization/replicated_partition.cc)
 
 include(CTest)
 if(BUILD_TESTING)

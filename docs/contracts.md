@@ -303,6 +303,29 @@ serial assembly remain local to each rank. PETSc and distributed operations
 must use the retained communicator and its rank order when they perform
 collectives.
 
+**Replicated mesh partitioning.** `GridTools.partition_triangulation(n, tria)`
+uses the installed deal.II METIS path and
+`GridTools.partition_triangulation_zorder(n, tria)` uses its built-in Z-order
+path. `GridTools.available_partitioners()` reports the methods in the installed
+build. The operations assign integer `cell.subdomain_id` on active cells.
+On a serial triangulation, `cell.is_locally_owned()` returns true for
+every active cell. Use `cell.subdomain_id == rank` to choose which replicated
+cells to assemble. `GridTools.get_subdomain_association()` returns
+the active-cell assignments in native order.
+
+After distributing DoFs, `DoFRenumbering.subdomain_wise(dh)` groups the global
+numbering by the deal.II subdomain assignment and invalidates prior spaces,
+functions and DoF snapshots. Recreate spaces and fields from the renumbered
+handler. `DoFTools.locally_owned_dofs_per_subdomain(dh)` returns one disjoint
+global `IndexSet` per partition. A DoF shared by adjacent subdomains still
+has one associated owner. An empty partition retains its index space with no
+indices. Repartition after adaptation, redistribute DoFs, and rebuild
+ownership snapshots. Repartitioning alone invalidates ownership snapshots
+and retains the current DoF numbering. For a live mpi4py intracommunicator,
+`tria.partition(comm)` uses its size to apply the same partitioning and returns
+a rank-specific view. Query `partition.locally_owned_dofs(dh)` on a current DoF
+handler. The view becomes stale after repartitioning or adaptation.
+
 ### Point-source loads
 
 `VectorTools.create_point_source_vector(W, x0)` returns the raw global

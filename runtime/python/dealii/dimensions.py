@@ -97,9 +97,8 @@ _PLANNED_OPERATIONS = {
 }
 
 _NAMESPACES = {
-    "GridTools": {"minimal_cell_diameter", "maximal_cell_diameter", "move"},
     "FETools": {"interpolate", "interpolation_difference"},
-    "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise"},
+    "DoFRenumbering": {"Cuthill_McKee", "component_wise", "block_wise", "subdomain_wise"},
     "DoFTools": {
         "count_dofs_per_fe_component",
         "count_dofs_per_fe_block",
@@ -107,6 +106,7 @@ _NAMESPACES = {
         "extract_boundary_dofs",
         "make_flux_sparsity_pattern",
         "make_hanging_node_constraints",
+        "locally_owned_dofs_per_subdomain",
         "make_sparsity_pattern",
         "map_dofs_to_support_points",
     },
@@ -120,6 +120,11 @@ _NAMESPACES = {
         "subdivided_hyper_rectangle", "subdivided_hyper_rectangle_with_simplices",
         "hyper_ball", "hyper_cube", "hyper_shell", "hyper_sphere", "parallelogram",
         "line_segment", "create_triangulation_with_removed_cells",
+    },
+    "GridTools": {
+        "minimal_cell_diameter", "maximal_cell_diameter", "move",
+        "available_partitioners", "partition_triangulation", "partition_triangulation_zorder",
+        "get_subdomain_association", "count_cells_with_subdomain_association",
     },
     "GridRefinement": {
         "refine_and_coarsen_fixed_number", "refine_and_coarsen_fixed_fraction",
@@ -247,17 +252,21 @@ def _lookup_namespace_member(pair, namespace_name, operation):
             return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "GridTools":
         backend = _native_backend(pair)
-        if operation == "move" and hasattr(backend, "_displaced_vertices"):
-            return _in_dimensions(namespace.move, pair)
-        if operation in {"minimal_cell_diameter", "maximal_cell_diameter"} and hasattr(
-            getattr(backend, "Triangulation", None), f"_{operation}"
-        ):
+        if operation in {"minimal_cell_diameter", "maximal_cell_diameter"}:
+            if hasattr(getattr(backend, "Triangulation", None), f"_{operation}"):
+                return _in_dimensions(getattr(namespace, operation), pair)
+            return None
+        native_name = "_displaced_vertices" if operation == "move" else "_partition_triangulation"
+        if hasattr(backend, native_name):
             return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "DoFTools" and hasattr(_native_backend(pair), f"_{operation}"):
         return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "DoFRenumbering" and operation in {"component_wise", "block_wise"}:
         handler = getattr(_native_backend(pair), "DoFHandler", None)
         if hasattr(handler, f"_{operation}"):
+            return _in_dimensions(getattr(namespace, operation), pair)
+    elif namespace_name == "DoFRenumbering" and operation == "subdomain_wise":
+        if hasattr(_native_backend(pair), "_subdomain_wise"):
             return _in_dimensions(getattr(namespace, operation), pair)
     elif namespace_name == "VectorTools":
         native_name = {
