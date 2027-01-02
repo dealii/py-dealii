@@ -240,6 +240,8 @@ def compile_kernel(
             )
     if isinstance(form, PointwiseForm) and form.mixed_layout is not None:
         layout.update(version=9, mixed_layout=asdict(form.mixed_layout))
+    if isinstance(form, PointwiseForm) and form.discontinuous_fields:
+        layout["discontinuous_fields"] = [asdict(field) for field in form.discontinuous_fields]
     if any(field.slot.second_axis is not None for field in form.inputs):
         layout["version"] = 7
     if scalar_type == "complex128":

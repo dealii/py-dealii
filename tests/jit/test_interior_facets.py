@@ -176,3 +176,75 @@ def test_invalid_interior_traces_and_selectors(space):
         lower_form(v("+") * ufl.dS(1))
     with pytest.raises(FormLoweringError, match="Restrictions"):
         lower_form(v("-") * ufl.ds)
+
+
+def test_vector_penalty_compiler_slots_and_four_blocks(space, tmp_path):
+    domain = space.ufl_domain()
+    V = ufl.FunctionSpace(domain, basix.ufl.element(
+        "Lagrange", "quadrilateral", 1, shape=(3,), discontinuous=True,
+    ))
+    u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    n = ufl.FacetNormal(domain)
+    form = (3. * ufl.inner(ufl.jump(u), ufl.jump(v))
+            - ufl.inner(ufl.dot(ufl.avg(ufl.grad(u)), n("+")), ufl.jump(v))) * ufl.dS
+    pointwise = interior(form + ufl.inner(u, v) * (ufl.dx + ufl.ds))
+    normal = np.array([.6, .8])
+    compiled = kernel(pointwise, tmp_path)
+    assert pointwise.test_slots == tuple(
+        Slot("value", (c,), side=side) for side in ("+", "-") for c in range(3)
+    )
+    assert pointwise.trial_slots[3:9] == tuple(
+        Slot("gradient", (c,), a, "+") for c in range(3) for a in range(2)
+    )
+    blocks = np.array(compiled(inputs(pointwise, n=normal))).reshape(2, 3, 2, 9)
+    for i, test_sign in enumerate((1, -1)):
+        for j, trial_sign in enumerate((1, -1)):
+            expected = np.concatenate((3. * test_sign * trial_sign * np.eye(3),
+                                       -.5 * test_sign * np.kron(np.eye(3), normal)), axis=1)
+            np.testing.assert_allclose(blocks[i, :, j], expected)
+    manifest = json.loads(compiled.manifest_path.read_text())
+    assert manifest["discontinuous_fields"] == [
+        {"source": "argument", "number": i, "shape": [3]} for i in range(2)
+    ]
+
+
+def test_tensor_traction_kernel_shape_order_and_orientation(space, tmp_path):
+    domain = space.ufl_domain()
+    V = ufl.FunctionSpace(domain, basix.ufl.element(
+        "Lagrange", "quadrilateral", 1, shape=(3,), discontinuous=True,
+    ))
+    T = ufl.FunctionSpace(domain, basix.ufl.element(
+        "Lagrange", "quadrilateral", 1, shape=(3, 2), discontinuous=True,
+    ))
+    v, stress = ufl.TestFunction(V), ufl.Coefficient(T)
+    normal = np.array([.8, .6])
+    n = ufl.FacetNormal(domain)
+    form = (ufl.inner(ufl.jump(stress, n), ufl.avg(v))
+            + ufl.dot(ufl.avg(ufl.grad(stress))[2, 0, :], ufl.avg(ufl.grad(v))[1, :])) * ufl.dS
+    pointwise = interior(form)
+    compiled = kernel(pointwise, tmp_path)
+    traces = np.array([[[1., 2.], [3., 5.], [7., 11.]], [[2., -3.], [4., 1.], [8., 0.]]])
+    gradients = np.array([[.2, -.4], [.6, .9]])
+
+    def evaluate(normal, values, derivatives):
+        packed = []
+        for entry in pointwise.inputs:
+            slot = entry.slot
+            side = int(slot.side == "-")
+            if entry.source == "normal":
+                packed.append((-1. if side else 1.) * normal[slot.component[0]])
+            elif slot.axis is None:
+                packed.append(values[(side, *slot.component)])
+            else:
+                assert slot.component == (2, 0)
+                packed.append(derivatives[side, slot.axis])
+        return np.array(compiled(packed)).reshape(2, 9)
+
+    reference = np.zeros((2, 9))
+    reference[:, :3] = .5 * (traces[0] - traces[1]) @ normal
+    reference[:, 5:7] = .5 * gradients.mean(axis=0)
+    np.testing.assert_allclose(evaluate(normal, traces, gradients), reference)
+    np.testing.assert_allclose(evaluate(-normal, traces[::-1], gradients[::-1]), reference[::-1])
+    np.testing.assert_allclose(evaluate(normal, traces[[0, 0]], gradients * 0.), 0.)
+    assert any(field.shape == (3, 2) and field.source == "coefficient"
+               for field in pointwise.discontinuous_fields)

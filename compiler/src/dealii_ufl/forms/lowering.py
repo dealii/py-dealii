@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from functools import cache
 from itertools import product
-from math import isfinite
+from math import isfinite, prod
 from numbers import Integral
 
 import ufl
@@ -14,7 +14,10 @@ from ufl.algorithms.check_arities import ArityMismatch
 from ufl.corealg.traversal import unique_pre_traversal
 from ufl.domain import extract_domains
 
-from ..ir import Expr, Input, PointwiseExpression, PointwiseForm, Slot, _is_supported_expression_shape
+from ..ir import (
+    DiscontinuousField, Expr, Input, PointwiseExpression, PointwiseForm, Slot,
+    _is_supported_expression_shape,
+)
 from ..particles import ParticleSamples, _particle_property_space
 
 
@@ -369,6 +372,14 @@ class _Factorization:
             subdomain_id=subdomain_id,
             quadrature_degree=quadrature_degree,
             particle_properties=tuple(self.particle_numbers),
+            discontinuous_fields=tuple(
+                DiscontinuousField(source, number, field.ufl_shape)
+                for source, fields in (("argument", self.arguments),
+                                       ("coefficient", self.coefficient_numbers))
+                for number, field in enumerate(fields)
+                if field.ufl_shape
+                and field.ufl_function_space().ufl_element().sobolev_space == ufl.L2
+            ),
             scalar_type="complex128" if self.complex_mode else "float64",
         )
 
@@ -376,7 +387,7 @@ class _Factorization:
         if number not in self.argument_slots:
             return ()
         shape = self.arguments[number].ufl_shape
-        components = [()] if not shape else [(i,) for i in range(shape[0])]
+        components = tuple(product(*(range(extent) for extent in shape)))
         used = {slot.quantity for slot in self.argument_slots[number]}
         slots = []
         if "value" in used:
@@ -461,23 +472,35 @@ def _reference_cell(domain):
     return cell.cellname
 
 
-def _check_fields(fields, *, allow_scalar_dg=False):
+def _homogeneous_discontinuous_element(element):
+    if not element.reference_value_shape:
+        return True
+    children = element.sub_elements
+    if not children or len(children) != prod(element.reference_value_shape):
+        return False
+    base = children[0]
+    return (base.sobolev_space == ufl.L2 and not base.reference_value_shape
+            and base.pullback == ufl.identity_pullback and all(child == base for child in children))
+
+
+def _check_fields(fields, *, dg_rank=-1):
     for field in fields:
         if _particle_property_space(field) is not None:
             raise FormLoweringError("Particle properties are samples on ParticleMeasure")
         element = field.ufl_function_space().ufl_element()
-        supported_space = element.sobolev_space == ufl.H1 or (
-            allow_scalar_dg and not field.ufl_shape and element.sobolev_space == ufl.L2
+        rank = len(field.ufl_shape)
+        supported_space = (element.sobolev_space == ufl.H1 and rank <= 1) or (
+            element.sobolev_space == ufl.L2 and rank <= dg_rank
+            and _homogeneous_discontinuous_element(element)
         )
         if (
-            len(field.ufl_shape) > 1
-            or not supported_space
+            not supported_space
             or element.pullback != ufl.identity_pullback
             or getattr(element, "is_mixed", False)
         ):
             raise FormLoweringError(
                 "Expected a scalar or vector H1 field"
-                + (" or scalar L2 field" if allow_scalar_dg else "")
+                + {-1: "", 0: " or scalar L2 field", 2: " or scalar, vector or tensor L2 field"}[dg_rank]
                 + f" with identity pullback, got {element}"
             )
 
@@ -496,15 +519,17 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
                 )
             selector = int(selector)
         pair = (domain.topological_dimension, domain.geometric_dimension)
-        if not mixed and (any(arg.ufl_shape for arg in arguments) or (not arguments and pair != (2, 2))):
+        has_unsupported_arguments = any(
+            arg.ufl_shape and arg.ufl_function_space().ufl_element().sobolev_space != ufl.L2
+            for arg in arguments
+        )
+        if not mixed and (has_unsupported_arguments or (not arguments and pair != (2, 2))):
             raise FormLoweringError("Exterior facets require a scalar H1 linear or bilinear form")
     elif kind == "interior_facet":
         if mixed:
             raise FormLoweringError("Mixed H(div)/L² forms support dx and ds")
         if selector != "everywhere":
             raise FormLoweringError("Unsupported interior_facet selector; expected everywhere")
-        if any(arg.ufl_shape for arg in arguments):
-            raise FormLoweringError("interior_facet requires scalar form arguments")
     elif kind == "custom" and isinstance(integral.subdomain_data(), ParticleSamples):
         if mixed:
             raise FormLoweringError("Mixed H(div)/L² forms support dx and ds")
@@ -532,8 +557,6 @@ def _check_integral(integral, domain, arguments, *, mixed=False):
         if (isinstance(node, (classes.CellAvg, classes.FacetAvg))
                 or (kind != "interior_facet" and isinstance(node, classes.Restricted))):
             raise FormLoweringError("Restrictions, jumps and averages are not supported")
-        if kind == "interior_facet" and isinstance(node, classes.Coefficient) and node.ufl_shape:
-            raise FormLoweringError("interior_facet requires scalar coefficient fields")
         if isinstance(node, classes.Coefficient):
             property_space = _particle_property_space(node)
             if property_space is not None and (
@@ -653,7 +676,7 @@ def lower_form(form, *, complex_mode=False):
         particle_properties = ()
     coefficients = tuple(c for c in form.coefficients() if _particle_property_space(c) is None)
     constants = tuple(form.constants())
-    _check_fields((arguments if mixed_layout is None else ()) + coefficients, allow_scalar_dg=True)
+    _check_fields((arguments if mixed_layout is None else ()) + coefficients, dg_rank=2)
     try:
         data = compute_form_data(
             form,
@@ -712,7 +735,7 @@ def lower_expression(
     slots refer to the original UFL objects in their respective count order.
     Square matrix outputs are flattened in row-major order.
     Set facet=True to accept supplied physical outward unit normal components.
-    Set allow_scalar_dg=True when the caller provides explicit cell-local
+    Set allow_dg=True when the caller provides explicit cell-local
     samples for scalar L2 coefficients with identity pullback.
     """
     if not isinstance(expression, classes.Expr) or isinstance(expression, classes.BaseForm):
@@ -744,7 +767,7 @@ def lower_expression(
 
     coefficients = tuple(extract_coefficients(expression))
     constants = tuple(extract_constants(expression))
-    _check_fields(coefficients, allow_scalar_dg=allow_scalar_dg)
+    _check_fields(coefficients, dg_rank=0 if allow_scalar_dg else -1)
     factorization = _Factorization(
         (), coefficients, constants, domain.geometric_dimension, exterior_facet=facet,
     )

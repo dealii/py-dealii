@@ -152,8 +152,8 @@ def test_simplex_spaces_and_continuous_family_dispatch():
         assert d.FunctionSpace(tria, family, 2).ufl_element().sobolev_space == ufl.H1
     with pytest.raises(ValueError, match="positive"):
         d.FunctionSpace(square(), "Q", 0)
-    with pytest.raises(NotImplementedError, match="continuous Q"):
-        d.VectorFunctionSpace(square(), "DG", 1)
+    with pytest.raises(NotImplementedError, match="Triangle spaces"):
+        d.VectorFunctionSpace(tria, "DG", 1)
 
 
 @pytest.mark.parametrize("dim,spacedim", [(1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)])

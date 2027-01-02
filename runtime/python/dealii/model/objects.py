@@ -3,6 +3,7 @@
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import import_module
+from math import prod
 from numbers import Integral, Real
 from threading import Lock
 
@@ -55,12 +56,12 @@ class _LagrangeElement(_NativeElement):
 
     @property
     def sub_elements(self):
-        return (_LagrangeElement(self.degree, self.cell),) * self.shape[0] if self.shape else ()
+        return (type(self)(self.degree, self.cell),) * prod(self.shape) if self.shape else ()
 
 
 @dataclass(frozen=True)
 class _DiscontinuousLagrangeElement(_LagrangeElement):
-    """Describe scalar discontinuous Lagrange elements."""
+    """Describe scalar and blocked discontinuous Lagrange elements."""
 
     sobolev_space = ufl.L2
 
@@ -492,7 +493,7 @@ class FunctionSpace(ufl.FunctionSpace):
     def __init__(self, triangulation, element, degree_or_handler):
         self._initialize(triangulation, element, degree_or_handler)
 
-    def _initialize(self, triangulation, element, degree_or_handler, *, vector=False):
+    def _initialize(self, triangulation, element, degree_or_handler, *, vector=False, shape=None):
         _check_dimensions("FunctionSpace", triangulation, element, degree_or_handler)
         if not isinstance(triangulation, Triangulation):
             raise TypeError("Expected a dealii Triangulation")
@@ -525,9 +526,10 @@ class FunctionSpace(ufl.FunctionSpace):
         discontinuous = (
             isinstance(element, getattr(native, "FE_DGQ", ()))
             or isinstance(element, getattr(native, "FE_SimplexDGP", ()))
+            or (isinstance(element, native.FESystem) and element.is_discontinuous)
         )
         if (element.degree < 1 and not discontinuous
-                or not 1 <= element.n_components <= triangulation.spacedim):
+                or not discontinuous and not 1 <= element.n_components <= triangulation.spacedim):
             raise ValueError(
                 f"Expected a positive degree element with up to {triangulation.spacedim} components"
             )
@@ -542,7 +544,8 @@ class FunctionSpace(ufl.FunctionSpace):
         self._triangulation_generation = triangulation.generation
         self._layout_generation = handler.layout_generation
         self._n_dofs = handler.n_dofs()
-        shape = (element.n_components,) if vector or element.n_components > 1 else ()
+        if shape is None:
+            shape = (element.n_components,) if vector or element.n_components > 1 else ()
         if isinstance(element, getattr(native, "FE_RaviartThomas", ())):
             symbolic_type = _RaviartThomasElement
         else:
@@ -622,7 +625,7 @@ class _FunctionSpaceLevel:
 
 
 def VectorFunctionSpace(triangulation, family, degree, *, components=None):
-    """Construct a vector Q space with up to spacedim components, defaulting to spacedim."""
+    """Construct a vector Q or DGQ space, with spacedim components by default."""
     _check_dimensions("VectorFunctionSpace", triangulation)
     if not isinstance(triangulation, Triangulation):
         raise TypeError("Expected a dealii Triangulation")
@@ -633,7 +636,7 @@ def VectorFunctionSpace(triangulation, family, degree, *, components=None):
     components = int(components)
     if components < 1:
         raise ValueError("VectorFunctionSpace components must be positive")
-    if components > triangulation.spacedim:
+    if components > triangulation.spacedim and family not in _DG_FAMILIES:
         pair = triangulation.dim, triangulation.spacedim
         raise NotImplementedError(
             f"VectorFunctionSpace with {components} components is unavailable for dimensions {pair}"
@@ -641,13 +644,35 @@ def VectorFunctionSpace(triangulation, family, degree, *, components=None):
     cell = triangulation.ufl_domain().ufl_cell()
     if cell == ufl.triangle:
         raise NotImplementedError("Triangle spaces currently support scalar elements")
-    if family in _DG_FAMILIES:
-        raise NotImplementedError("VectorFunctionSpace requires a continuous Q element")
-    element = _native().FESystem(_scalar_element(cell, family, degree), components)
+    return _blocked_space(triangulation, _scalar_element(cell, family, degree), (components,))
+
+
+def TensorFunctionSpace(triangulation, family, degree, *, shape=None):
+    """Construct a rank-two discontinuous Lagrange space in row-major component order."""
+    _check_dimensions("TensorFunctionSpace", triangulation)
+    if not isinstance(triangulation, Triangulation):
+        raise TypeError("Expected a dealii Triangulation")
+    if family not in _DG_FAMILIES:
+        raise ValueError("TensorFunctionSpace requires a discontinuous Lagrange element")
+    if shape is None:
+        shape = (triangulation.spacedim,) * 2
+    shape = tuple(shape)
+    if len(shape) != 2 or any(isinstance(n, bool) or not isinstance(n, Integral) or n < 1
+                              for n in shape):
+        raise ValueError("TensorFunctionSpace requires two positive integer extents")
+    cell = triangulation.ufl_domain().ufl_cell()
+    if cell == ufl.triangle:
+        raise NotImplementedError("Triangle spaces currently support scalar elements")
+    element = _scalar_element(cell, family, degree)
+    return _blocked_space(triangulation, element, tuple(map(int, shape)))
+
+
+def _blocked_space(triangulation, base, shape):
+    element = _native().FESystem(base, prod(shape))
     handler = DoFHandler(triangulation)
     handler.distribute_dofs(element)
     space = FunctionSpace.__new__(FunctionSpace)
-    space._initialize(triangulation, element, handler, vector=True)
+    space._initialize(triangulation, element, handler, shape=shape)
     return space
 
 

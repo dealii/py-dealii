@@ -75,6 +75,7 @@ d.FunctionSpace(triangulation, element, degree_or_handler)
 d.FunctionSpace.active_cells(self)
 d.FunctionSpace.levels(self)
 d.VectorFunctionSpace(triangulation, family, degree, *, components=None)
+d.TensorFunctionSpace(triangulation, family, degree, *, shape=None)
 ```
 
 Create a `Triangulation` and populate it with `GridGenerator` or `GridIn`.
@@ -124,6 +125,14 @@ dimension for the component count. Set `components=1` for a singleton vector
 with UFL shape `(1,)`. Use the actual space in UFL arguments
 and fields. `V.triangulation`, `V.n_dofs`, `V.dof_handler` and
 `V.finite_element` expose the runtime layout.
+
+On tensor-product cells, `VectorFunctionSpace(tria, "DG", degree)` builds
+independent discontinuous component bases. Use
+`TensorFunctionSpace(tria, "DG", degree, shape=(rows, columns))` for a
+rank-two UFL field. The default tensor extents are both `tria.spacedim`.
+The native component index is `row * columns + column`. DoF numbering
+remains independent of this value ordering. Planar DG forms can use these
+spaces for trial, test and discrete coefficient fields on `dx`, `ds` and `dS`.
 
 Automatic polynomial quadrature uses the degree of the bound space. A
 cached pointwise kernel can be shared by forms with the same arithmetic
@@ -197,7 +206,8 @@ through 2. Cubic simplex VTU, adaptive triangular coarsening, and
 tensor-product operator kernels for these elements are unavailable.
 
 Power is equivalent to repeating a single FE_Q base with the two-argument
-`FESystem` constructor. For multiple FE_Q bases, supply consecutive pairs with
+`FESystem` constructor. A single `FE_DGQ` base with a multiplicity creates
+a homogeneous discontinuous system. For multiple FE_Q bases, supply consecutive pairs with
 positive integer multiplicities. deal.II copies each base, retains the
 supplied order and assigns components in that order. For example,
 `d.FESystem(d.FE_Q(2), 2, d.FE_Q(1), 1)` has three components and 22 local
@@ -2968,10 +2978,11 @@ raises `IndexError`. Interior faces raise `ValueError`. Pass an active
 cell from the forms' DoF handler. A volume functional with no discrete fields
 also accepts an active geometric cell on the same triangulation.
 
-For scalar forms containing `dS`, `interior_face(face)` returns
+For forms containing `dS`, `interior_face(face)` returns
 `(indices, tensor)` on a face from `space.interior_faces()`. The tensor
 uses the joint global DoF order in `indices`, with both cell traces and
-one physical weight per quadrature point. For a bilinear and linear pair,
+one physical weight per quadrature point. `FEInterfaceValues` places value
+axes after the DoF axis and the physical derivative axis last. For a bilinear and linear pair,
 the second result is `(A, b)`. `assemble_workstream` accepts volume
 and exterior terms.
 

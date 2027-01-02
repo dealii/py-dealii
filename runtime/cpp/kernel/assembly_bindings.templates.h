@@ -188,41 +188,41 @@ namespace py_dealii::detail
       static std::shared_ptr<KernelForm>
       from_interior(const std::string &path,
                     const unsigned int rank,
-                    const std::vector<std::pair<unsigned int, unsigned int>> &test,
-                    const std::vector<std::pair<unsigned int, unsigned int>> &trial,
-                    const std::vector<ComponentInput> &descriptors,
+                    const std::vector<std::tuple<unsigned int, std::optional<unsigned int>, unsigned int>> &test,
+                    const std::vector<std::tuple<unsigned int, std::optional<unsigned int>, unsigned int>> &trial,
+                    const std::vector<std::tuple<std::string, unsigned int, unsigned int, unsigned int>> &descriptors,
                     std::vector<double> constants,
                     std::vector<std::vector<double>> coefficients,
                     std::vector<CoefficientLayout> coefficient_layouts)
       {
         const auto split_slots = [](const auto &slots, auto &sides) {
-          std::vector<unsigned int> codes;
-          for (const auto &[code, side] : slots)
+          std::vector<BasisSlot> basis;
+          for (const auto &[component, axis, side] : slots)
             {
               if (side > 1)
                 throw std::invalid_argument("an interior facet basis slot requires a side");
               sides.push_back(side);
-              codes.push_back(code);
+              basis.push_back({component, axis});
             }
-          return basis_slots(codes);
+          return basis;
         };
         std::vector<unsigned int> test_sides, trial_sides, input_sides;
         auto test_slots = split_slots(test, test_sides);
         auto trial_slots = split_slots(trial, trial_sides);
         std::vector<ComponentInput> inputs;
-        for (const auto &[source, index, side] : descriptors)
+        for (const auto &[source, index, component, side] : descriptors)
           {
             const bool global = source == "constant" || source == "coordinate";
             if ((global ? side != 2 : side > 1) || source == "cell_diameter" ||
                 (source.size() == 3 && source[0] == 'd'))
               throw std::invalid_argument("invalid source or side in interior facet input");
             input_sides.push_back(side);
-            inputs.emplace_back(source, index, 0);
+            inputs.emplace_back(source, index, component);
           }
         auto form = std::shared_ptr<KernelForm>(
           new KernelForm(path, {rank, std::move(test_slots), std::move(trial_slots)},
                          inputs, std::move(constants), std::move(coefficients),
-                         std::move(coefficient_layouts), false));
+                         std::move(coefficient_layouts), true));
         form->interior = true;
         form->test_sides = std::move(test_sides);
         form->trial_sides = std::move(trial_sides);
