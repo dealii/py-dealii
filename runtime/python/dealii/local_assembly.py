@@ -6,7 +6,8 @@ from threading import Lock
 import numpy as np
 
 from .assembly import (
-    AssembledSystem, _bind, _has_exterior_integrals, _integration_rules, _mapping_for_forms, _native_integral_batches, _reference_space,
+    AssembledSystem, _bind, _has_exterior_integrals, _has_interior_integrals,
+    _integration_rules, _mapping_for_forms, _native_integral_batches, _reference_space,
 )
 from .dimensions import _check_dimensions
 from .model.objects import _native
@@ -37,6 +38,7 @@ class LocalAssembler:
         self._space = _reference_space(first)
         self._geometry_only = self._ranks == (0,) and not first.lowered.coefficients
         self._has_exterior = any(_has_exterior_integrals(f) for f in self._forms)
+        self._has_interior = any(_has_interior_integrals(f) for f in self._forms)
         self._rules = _integration_rules(self._forms, self._space, quadrature)
         self._operands = tuple({
             id(operand): operand
@@ -56,10 +58,10 @@ class LocalAssembler:
         # Monotonic revisions bracket all snapshots, including both forms of a pair.
         if revisions != tuple(operand._assembly_revision() for operand in self._operands):
             raise RuntimeError("Local assembly inputs changed while taking a snapshot")
-        volume, exterior = _native_integral_batches(prepared, self._rules, self._space)
+        volume, exterior, interior = _native_integral_batches(prepared, self._rules, self._space)
         self._evaluator = _native()._LocalCellAssembly(
             self._space.dof_handler._handle, self._mapping, self._ranks,
-            volume, exterior, self._geometry_only,
+            volume, exterior, self._geometry_only, interior,
         )
         self._revisions = revisions
 
@@ -83,8 +85,23 @@ class LocalAssembler:
             raise IndexError("face index out of range")
         return self._evaluate("face", cell, int(face_no))
 
+    def interior_face(self, face):
+        """Return the joint global DoF indices and raw contribution on a dS face."""
+        if not isinstance(face, _native().InteriorFace):
+            raise TypeError("LocalAssembler.interior_face expects an InteriorFace")
+        with self._lock:
+            self._space.validate_layout()
+            self._refresh()
+            indices, tensors = self._evaluator.interior_face(
+                face.plus_cell, face.plus_face, face.plus_subface,
+                face.minus_cell, face.minus_face, face.minus_subface,
+            )
+        return tuple(indices), tensors[0] if len(tensors) == 1 else tuple(tensors)
+
     def assemble(self, cell):
         """Return the volume contribution for forms consisting of cell integrals."""
+        if self._has_interior:
+            raise ValueError("Use interior_face(face) for local interior facet integrals.")
         if self._has_exterior:
             raise ValueError(
                 "LocalAssembler.assemble cannot include exterior integrals. "

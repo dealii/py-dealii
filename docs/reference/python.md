@@ -2707,6 +2707,7 @@ d.LocalAssembler(form, L=None, *, mapping=None, quadrature=None, cache_dir=None,
 d.LocalAssembler.assemble(self, cell)
 d.LocalAssembler.cell(self, cell)
 d.LocalAssembler.face(self, cell, face_no)
+d.LocalAssembler.interior_face(self, face)
 d.LocalAssembler.assemble_workstream(self, constraints)
 ```
 
@@ -2725,8 +2726,15 @@ raises `IndexError`. Interior faces raise `ValueError`. Pass an active
 cell from the forms' DoF handler. A volume functional with no discrete fields
 also accepts an active geometric cell on the same triangulation.
 
+For scalar forms containing `dS`, `interior_face(face)` returns
+`(indices, tensor)` on a face from `space.interior_faces()`. The tensor
+uses the joint global DoF order in `indices`, with both cell traces and
+one physical weight per quadrature point. For a bilinear and linear pair,
+the second result is `(A, b)`. `assemble_workstream` accepts volume
+and exterior terms.
+
 Automatic volume quadrature follows raw assembly and uses a common rule
-for both forms of a pair. Exterior groups choose automatic rules separately,
+for both forms of a pair. Facet groups choose automatic rules separately,
 including any `quadrature_degree` metadata. To integrate an edge-only form
 with custom points, pass one reference coordinate per point and call
 `face(cell, face_no)`.
@@ -2740,7 +2748,7 @@ raise an error. Recreate the spaces, forms and assembler after refinement
 or DoF redistribution.
 
 `assemble(cell)` remains available for volume-only forms and raises
-`ValueError` when the assembler has exterior terms. For mixed forms,
+`ValueError` when the assembler has exterior or interior terms. For mixed forms,
 call `cell(cell)` once and add `face(cell, face_no)` once per exterior face
 before passing the raw tensors to constrained scatter. You can also add a
 precomputed load `extra_load(cell)` in native DoF order.

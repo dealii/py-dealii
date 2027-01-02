@@ -215,8 +215,18 @@ facet = lower_form(ufl.jump(p) * ufl.jump(v) * ufl.dS).groups[0].pointwise
 
 The descriptor has `integral_type == "interior_facet"` and
 `subdomain_id == "everywhere"`. Interior facet IDs and marker data
-are unsupported. The Python native assembly path rejects the two-sided
-descriptor until it can traverse and assemble cell pairs.
+are unsupported. On planar serial meshes, `d.assemble`, `d.assemble_system`
+and `d.solve` consume the two-sided descriptor for scalar spaces. The runtime
+visits each physical face or hanging subface once, uses the plus side's
+outward normal and weight, and scatters through the joint DoF indices.
+A bilinear `dS` term selects flux sparsity before assembly. Exterior terms
+remain on `ds` and can be combined with interior and volume terms.
+
+For inspection, `local = d.LocalAssembler(form)` and
+`indices, tensor = local.interior_face(interface)` use the same local
+contraction as global assembly. The indices are the global DoF numbers
+for the tensor rows and columns. Use the handles from
+`space.interior_faces()` on the same layout.
 
 Each input occupies one scalar position in the order of `facet.inputs`.
 Coefficient slots identify the original operand, then side, value or
