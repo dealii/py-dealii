@@ -1,6 +1,7 @@
 #ifndef PY_DEALII_CELL_KERNEL_H
 #define PY_DEALII_CELL_KERNEL_H
 
+#include "discretization/finite_element_system.h"
 #include "discretization/native_types.h"
 #include "discretization/quadrature_rule.h"
 
@@ -65,7 +66,7 @@ namespace py_dealii::assembly
                   if (&owner->get_triangulation() != &dofs->get_triangulation())
                     throw std::invalid_argument("coefficient DoF layouts must share the exact triangulation");
                   if (!compatible_elements(owner->get_fe(), dofs->get_fe()))
-                    throw std::invalid_argument("independent coefficient layouts require scalar FE_Q or FE_DGQ");
+                    throw std::invalid_argument("independent coefficient layouts require scalar FE_Q or scalar or homogeneous FE_DGQ");
                   field.layout = layout.get();
                   field.generation = generation;
                   field.foreign_element = layout->finite_element();
@@ -181,11 +182,13 @@ namespace py_dealii::assembly
     static bool
     compatible_elements(const Element &left, const Element &right)
     {
-      const auto scalar_q = [](const Element &element) {
-        return dynamic_cast<const dealii::FE_Q<dim, spacedim> *>(&element) ||
-               dynamic_cast<const dealii::FE_DGQ<dim, spacedim> *>(&element);
+      const auto supported = [](const Element &element) {
+        if (const auto *system = dynamic_cast<const dealii::FESystem<dim, spacedim> *>(&element))
+          return is_discontinuous_system(*system);
+        return dynamic_cast<const dealii::FE_Q<dim, spacedim> *>(&element) != nullptr ||
+               dynamic_cast<const dealii::FE_DGQ<dim, spacedim> *>(&element) != nullptr;
       };
-      return scalar_q(left) && scalar_q(right);
+      return supported(left) && supported(right);
     }
 
     template <typename Values>

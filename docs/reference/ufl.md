@@ -148,8 +148,8 @@ supplied or bound by the caller independently of the compiled artifact.
 
 ### Exterior facet dispatch
 
-Scalar H¹ and L² identity-pullback linear and bilinear forms can use `ds` and `ds(id)`, alone or
-alongside `dx`. The pointwise `integral_type` is `"cell"` or
+Scalar H¹ and scalar, vector or tensor L² identity-pullback linear and
+bilinear forms can use `ds` and `ds(id)`, alone or alongside `dx`. The pointwise `integral_type` is `"cell"` or
 `"exterior_facet"`. The `subdomain_id` is `"everywhere"` or the explicit
 nonnegative integer boundary ID, including zero. The
 `quadrature_degree` is the explicit metadata value or `None`.
@@ -204,8 +204,8 @@ for the piecewise step-6 coefficient and its strict interface test.
 
 ### Interior facet dispatch
 
-The standalone compiler lowers scalar H¹ and discontinuous L²
-identity-pullback forms with whole-interface `dS`, alone or alongside
+The standalone compiler lowers scalar or vector H¹ and scalar, vector or
+tensor L² identity-pullback forms with whole-interface `dS`, alone or alongside
 `dx`, `ds` and `ds(id)`. For example, on a scalar DG space:
 
 ```python
@@ -215,8 +215,8 @@ facet = lower_form(ufl.jump(p) * ufl.jump(v) * ufl.dS).groups[0].pointwise
 
 The descriptor has `integral_type == "interior_facet"` and
 `subdomain_id == "everywhere"`. Interior facet IDs and marker data
-are unsupported. On planar serial meshes, `d.assemble`, `d.assemble_system`
-and `d.solve` consume the two-sided descriptor for scalar spaces. The runtime
+are unsupported. On planar serial meshes, `d.assemble` and `d.assemble_system`
+consume the two-sided descriptor for scalar and blocked DG spaces. The runtime
 visits each physical face or hanging subface once, uses the plus side's
 outward normal and weight, and scatters through the joint DoF indices.
 A bilinear `dS` term selects flux sparsity before assembly. Exterior terms
@@ -244,13 +244,35 @@ derivatives of the trace's cell field.
 
 Each test or trial slot has `side="+"` or `side="-"`. List all plus
 slots first and all minus slots second, using the same ordered quantities
-on both sides. Within a side, put the value first and gradients in
-physical-axis order. Return the linear output as two consecutive side
+on both sides. Within a side, list values for all components first and gradients next.
+Use lexicographic value components (row-major for tensors) and physical axes
+within each gradient component. Return the linear output as two consecutive side
 vectors. For a bilinear form, interpret the flat output as a row-major
 matrix of test slots by trial slots. Its blocks are plus/plus,
 plus/minus, minus/plus and minus/minus. The example returns those four
 value coefficients as `(1, -1, -1, 1)`. The kernel does not traverse
 faces, contract basis functions or apply quadrature weights.
+
+
+For a planar tensor-product mesh, a vector diffusion penalty and an oriented
+tensor traction load can use the same test space. The tensor coefficient may
+have its own native handler on the same triangulation.
+
+```python
+V = d.VectorFunctionSpace(tria, "DG", 1)
+T = d.TensorFunctionSpace(tria, "DG", 1, shape=(2, 2))
+u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+sigma = d.Function(T)
+n = ufl.FacetNormal(V.ufl_domain())
+a = (ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx
+     + 4 * ufl.inner(ufl.jump(u), ufl.jump(v)) * ufl.dS)
+L = ufl.inner(ufl.jump(sigma, n), ufl.avg(v)) * ufl.dS
+system = d.assemble_system(a, L)
+```
+
+For this tensor `jump(sigma, n)` sums the two tractions against their own
+outward normals. Equal tensor traces therefore cancel. The test trace
+average and traction load are invariant under exchanging the two sides.
 
 ### hp family feasibility prototype
 
@@ -434,7 +456,9 @@ argument slots. Expressions use version 4 with `kind: "expression"` and
 `integral: "exterior_facet"`, form rank, argument slots, `subdomain_id` and
 `quadrature_degree`. Facet selectors and explicit degrees get separate
 artifacts even when they produce identical C++. Interior facets use version 6
-with sided slots and the same C ABI. Cache each group separately.
+with sided slots and the same C ABI. The `discontinuous_fields` descriptors
+record the value shapes of blocked L² arguments and coefficients, including
+operands whose arithmetic reads only one component. Cache each group separately.
 The manifests share the v1 C ABI, with sample-major batch rows and
 the first failing active row reported as a one-based status. Different
 shapes, dimensions or layout kinds get separate cache entries even when

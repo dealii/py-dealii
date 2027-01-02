@@ -332,12 +332,23 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
     def basis_slot(slot):
         return 0 if slot.quantity == "value" else 1 + slot.axis
 
-    def component_slot(slot):
-        component = slot.component[0] if slot.component else 0
-        return component, slot.axis
+    def component_slot(slot, shape):
+        if len(slot.component) == 2:
+            row, column = slot.component
+            return row * shape[1] + column, slot.axis
+        return slot.component[0] if slot.component else 0, slot.axis
+
+    def argument_slot(slot, space):
+        if not component_aware:
+            return basis_slot(slot)
+        component, axis = component_slot(slot, space.ufl_element().reference_value_shape)
+        return (component, axis, sides[slot.side]) if interior else (component, axis)
 
     interior = pointwise.integral_type == "interior_facet"
     sides = {"+": 0, "-": 1, None: 2}
+    component_aware = component_aware or interior or any(
+        coefficient.space.ufl_element().reference_value_shape for coefficient in prepared.coefficients
+    )
     inputs = []
     for index, inp in enumerate(pointwise.inputs):
         component = 0
@@ -354,21 +365,18 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
         else:
             source = ("value", "dx", "dy", "dz")[basis_slot(inp.slot)]
             operand = inp.number
-            component, _ = component_slot(inp.slot)
+            shape = prepared.coefficients[operand].space.ufl_element().reference_value_shape
+            component, _ = component_slot(inp.slot, shape)
         if interior:
-            inputs.append((source, operand, sides[inp.slot.side] if inp.slot else 2))
+            inputs.append((source, operand, component, sides[inp.slot.side]))
         else:
             inputs.append((source, operand, component) if component_aware
                           else (source, operand))
 
     kernel_type = _native().KernelForm
     constructor = kernel_type.from_components if component_aware else kernel_type
-    describe_slot = component_slot if component_aware else basis_slot
     if interior:
         constructor = kernel_type.from_interior
-
-        def describe_slot(slot):
-            return basis_slot(slot), sides[slot.side]
 
     coefficient_layouts = []
     if reference_space is not None and any(
@@ -379,8 +387,8 @@ def _native_kernel(prepared, *, component_aware=False, reference_space=None):
     return constructor(
         str(prepared.kernel.path),
         pointwise.rank,
-        [describe_slot(s) for s in pointwise.test_slots],
-        [describe_slot(s) for s in pointwise.trial_slots],
+        [argument_slot(s, prepared.test_space) for s in pointwise.test_slots],
+        [argument_slot(s, prepared.trial_space) for s in pointwise.trial_slots],
         inputs,
         prepared.constant_inputs.tolist(),
         [c.values.tolist() for c in prepared.coefficients],

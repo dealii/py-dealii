@@ -143,6 +143,9 @@ def bind_form(form, *, cache_dir, compiler="c++"):
     spaces = tuple(arg.ufl_function_space() for arg in form.arguments())
     for space in spaces:
         _check_space(space, triangulation, domain)
+    if (_has_interior_integrals(lowered) and len(spaces) == 2
+            and spaces[0].dof_handler is not spaces[1].dof_handler):
+        raise ValueError("Interior facet form arguments must use the same DoF handler")
     for field in lowered.coefficients:
         if not isinstance(field, Function):
             raise ValueError("Form coefficients must be dealii.model.Function objects")

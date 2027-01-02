@@ -14,6 +14,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -140,8 +141,8 @@ namespace py_dealii
           throw std::invalid_argument("unsupported FEInterfaceValues update flags");
         this->layout->triangulation()->validate_mapping_compatibility(*this->mapping);
         const auto &element = this->layout->native().get_fe();
-        if (element.n_components() != 1 || element.n_dofs_per_cell() == 0)
-          throw std::invalid_argument("FEInterfaceValues requires a scalar finite element");
+        if (element.n_dofs_per_cell() == 0)
+          throw std::invalid_argument("FEInterfaceValues requires a finite element with local DoFs");
         const auto quadrature = resolve_face_quadrature(element.reference_cell(), 0, rule);
         // Keep physical points internally even when their public flag is omitted.
         values = std::make_unique<FEInterfaceValues<dim>>(
@@ -243,23 +244,12 @@ namespace py_dealii
 
       Snapshot shapes(const bool plus, const std::uint64_t revision) const
       {
-        const auto &view = checked_view(plus, revision, update_values);
-        return snapshot({view.n_quadrature_points, view.dofs_per_cell}, [&](double *out) {
-          for (const auto q : view.quadrature_point_indices())
-            for (const auto i : view.dof_indices())
-              *out++ = view.shape_value(i, side_point(plus, q));
-        });
+        return side_basis<false>(plus, revision);
       }
 
       Snapshot gradients(const bool plus, const std::uint64_t revision) const
       {
-        const auto &view = checked_view(plus, revision, update_gradients);
-        return snapshot({view.n_quadrature_points, view.dofs_per_cell, dim}, [&](double *out) {
-          for (const auto q : view.quadrature_point_indices())
-            for (const auto i : view.dof_indices())
-              for (unsigned int axis = 0; axis < dim; ++axis)
-                *out++ = view.shape_grad(i, side_point(plus, q))[axis];
-        });
+        return side_basis<true>(plus, revision);
       }
 
       template <bool derivative>
@@ -269,38 +259,76 @@ namespace py_dealii
         require_flag(derivative ? update_gradients : update_values);
         const auto &plus = values->get_fe_face_values(0);
         const auto &minus = values->get_fe_face_values(1);
-        std::vector<std::size_t> shape{plus.n_quadrature_points, values->n_current_interface_dofs()};
-        if constexpr (derivative)
-          shape.push_back(dim);
+        const auto components = plus.get_fe().n_components();
+        const auto shape = basis_shape<derivative>(plus.n_quadrature_points,
+                                                  values->n_current_interface_dofs(), components);
         return snapshot(shape, [&](double *out) {
           for (const auto q : plus.quadrature_point_indices())
             for (const auto i : values->dof_indices())
               {
                 const auto [local_plus, local_minus] = values->interface_dof_to_dof_indices(i);
-                if constexpr (derivative)
+                for (unsigned int component = 0; component < components; ++component)
                   {
-                    Tensor<1, dim> sample;
+                    using Sample = std::conditional_t<derivative, Tensor<1, dim>, double>;
+                    Sample sample{};
                     if (local_plus != numbers::invalid_unsigned_int)
-                      sample += plus_weight * plus.shape_grad(local_plus, q);
+                      sample += plus_weight * basis_sample<derivative>(plus, local_plus, q, component);
                     if (local_minus != numbers::invalid_unsigned_int)
-                      sample += minus_weight * minus.shape_grad(local_minus, minus_points[q]);
-                    for (unsigned int axis = 0; axis < dim; ++axis)
-                      *out++ = sample[axis];
-                  }
-                else
-                  {
-                    double sample = 0.;
-                    if (local_plus != numbers::invalid_unsigned_int)
-                      sample += plus_weight * plus.shape_value(local_plus, q);
-                    if (local_minus != numbers::invalid_unsigned_int)
-                      sample += minus_weight * minus.shape_value(local_minus, minus_points[q]);
-                    *out++ = sample;
+                      sample += minus_weight * basis_sample<derivative>(minus, local_minus,
+                                                                      minus_points[q], component);
+                    store_sample<derivative>(out, sample);
                   }
               }
         });
       }
 
     private:
+      template <bool derivative>
+      static auto basis_shape(const unsigned int points, const unsigned int dofs,
+                              const unsigned int components)
+      {
+        std::vector<std::size_t> shape{points, dofs};
+        if (components > 1)
+          shape.push_back(components);
+        if constexpr (derivative)
+          shape.push_back(dim);
+        return shape;
+      }
+
+      template <bool derivative>
+      static auto basis_sample(const FEValuesBase<dim> &view, const unsigned int i,
+                               const unsigned int q, const unsigned int component)
+      {
+        if constexpr (derivative)
+          return view.shape_grad_component(i, q, component);
+        else
+          return view.shape_value_component(i, q, component);
+      }
+
+      template <bool derivative, class Sample>
+      static void store_sample(double *&out, const Sample &sample)
+      {
+        if constexpr (derivative)
+          for (unsigned int axis = 0; axis < dim; ++axis)
+            *out++ = sample[axis];
+        else
+          *out++ = sample;
+      }
+
+      template <bool derivative>
+      Snapshot side_basis(const bool plus, const std::uint64_t revision) const
+      {
+        const auto &view = checked_view(plus, revision, derivative ? update_gradients : update_values);
+        const auto components = view.get_fe().n_components();
+        const auto shape = basis_shape<derivative>(view.n_quadrature_points, view.dofs_per_cell, components);
+        return snapshot(shape, [&](double *out) {
+          for (const auto q : view.quadrature_point_indices())
+            for (const auto i : view.dof_indices())
+              for (unsigned int component = 0; component < components; ++component)
+                store_sample<derivative>(out, basis_sample<derivative>(view, i, side_point(plus, q), component));
+        });
+      }
+
       void reinit_face(const Face &face)
       {
         check_dof_generation(*layout, generation);

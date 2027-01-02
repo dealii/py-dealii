@@ -38,8 +38,6 @@ namespace py_dealii::assembly
       : dofs(dofs), mapping(mapping), element(element), ranks(std::move(ranks)),
         totals(this->ranks.size())
     {
-      if (!rules.empty() && element.n_components() != 1)
-        throw std::invalid_argument("interior facet assembly requires a scalar finite element");
       for (auto &[rule, groups] : rules)
         {
           Batch batch{std::move(rule)};
@@ -50,6 +48,7 @@ namespace py_dealii::assembly
                 throw std::invalid_argument("invalid interior facet integral group");
               if (!dofs && (kernel->layout.rank != 0 || !kernel->coefficients.empty()))
                 throw std::invalid_argument("interior facet forms with fields require a DoF layout");
+              detail::validate_components(kernel->layout, element.n_components());
               batch.flags |= basis_update_flags(kernel->layout) | kernel->flags;
               auto fields = capture_coefficients(*kernel);
               batch.entries.push_back({target, std::move(kernel), std::move(fields)});
@@ -105,6 +104,7 @@ namespace py_dealii::assembly
   private:
     struct Samples
     {
+      dealii::UpdateFlags flags = dealii::update_default;
       std::vector<double> values;
       std::vector<dealii::Tensor<1, dim>> gradients;
     };
@@ -114,7 +114,7 @@ namespace py_dealii::assembly
       const Dofs *owner = nullptr;
       dealii::Vector<double> coefficients;
       std::array<dealii::UpdateFlags, 2> flags{};
-      std::array<Samples, 2> samples;
+      std::array<std::vector<Samples>, 2> samples;
       std::optional<dealii::Quadrature<dim - 1>> rule;
       std::unique_ptr<Values> auxiliary;
     };
@@ -174,9 +174,10 @@ namespace py_dealii::assembly
             }
           const auto &owner = *field.owner;
           if (&owner.get_triangulation() != &dofs->get_triangulation() ||
-              owner.get_fe().n_components() != 1 ||
               kernel.coefficients[i].size() != owner.n_dofs())
-            throw std::invalid_argument("invalid scalar coefficient layout for an interior facet");
+            throw std::invalid_argument("invalid coefficient layout for an interior facet");
+          for (auto &side : field.samples)
+            side.resize(owner.get_fe().n_components());
           field.coefficients.reinit(owner.n_dofs());
           std::copy(kernel.coefficients[i].begin(), kernel.coefficients[i].end(),
                     field.coefficients.begin());
@@ -184,10 +185,15 @@ namespace py_dealii::assembly
       for (std::size_t k = 0; k < kernel.inputs.size(); ++k)
         {
           const auto &input = kernel.inputs[k];
-          if (input.source == Source::value)
-            fields[input.index].flags[kernel.input_sides[k]] |= dealii::update_values;
-          if (input.source == Source::gradient)
-            fields[input.index].flags[kernel.input_sides[k]] |= dealii::update_gradients;
+          if (input.source != Source::value && input.source != Source::gradient)
+            continue;
+          auto &field = fields[input.index];
+          const auto side = kernel.input_sides[k];
+          if (input.component >= field.samples[side].size())
+            throw std::invalid_argument("coefficient component exceeds interior facet field shape");
+          const auto flag = input.source == Source::value ? dealii::update_values : dealii::update_gradients;
+          field.flags[side] |= flag;
+          field.samples[side][input.component].flags |= flag;
         }
       return fields;
     }
@@ -220,16 +226,28 @@ namespace py_dealii::assembly
             for (unsigned int side = 0; side < 2; ++side)
               {
                 const auto &trace = (field.auxiliary ? *field.auxiliary : values).get_fe_face_values(side);
-                auto &result = field.samples[side];
-                if (field.flags[side] & dealii::update_values)
+                auto &samples = field.samples[side];
+                for (unsigned int component = 0; component < samples.size(); ++component)
                   {
-                    result.values.resize(trace.n_quadrature_points);
-                    trace.get_function_values(field.coefficients, result.values);
-                  }
-                if (field.flags[side] & dealii::update_gradients)
-                  {
-                    result.gradients.resize(trace.n_quadrature_points);
-                    trace.get_function_gradients(field.coefficients, result.gradients);
+                    auto &result = samples[component];
+                    if (result.flags & dealii::update_values)
+                      {
+                        result.values.resize(trace.n_quadrature_points);
+                        if (samples.size() == 1)
+                          trace.get_function_values(field.coefficients, result.values);
+                        else
+                          trace[dealii::FEValuesExtractors::Scalar(component)].get_function_values(
+                            field.coefficients, result.values);
+                      }
+                    if (result.flags & dealii::update_gradients)
+                      {
+                        result.gradients.resize(trace.n_quadrature_points);
+                        if (samples.size() == 1)
+                          trace.get_function_gradients(field.coefficients, result.gradients);
+                        else
+                          trace[dealii::FEValuesExtractors::Scalar(component)].get_function_gradients(
+                            field.coefficients, result.gradients);
+                      }
                   }
               }
           }
@@ -265,9 +283,11 @@ namespace py_dealii::assembly
                   case Source::normal:
                     inputs[k] = (side == 0 ? 1. : -1.) * plus.normal_vector(q)[index];
                     break;
-                  case Source::value: inputs[k] = entry.fields[index].samples[side].values[point[side]]; break;
+                  case Source::value:
+                    inputs[k] = entry.fields[index].samples[side][component].values[point[side]];
+                    break;
                   case Source::gradient:
-                    inputs[k] = entry.fields[index].samples[side].gradients[point[side]][axis];
+                    inputs[k] = entry.fields[index].samples[side][component].gradients[point[side]][axis];
                     break;
                   default: throw std::invalid_argument("unsupported interior facet input");
                 }

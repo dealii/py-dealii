@@ -249,7 +249,7 @@ namespace py_dealii
       return value;
     };
     const auto make_system = [checked_multiplicity](
-                               const ScalarElement &base, const nb::handle multiplicity) {
+                               const Element &base, const nb::handle multiplicity) {
       unsigned int remaining_dofs = std::numeric_limits<unsigned int>::max();
       return std::make_unique<SystemElement>(
         base, checked_multiplicity(multiplicity, base.n_dofs_per_cell(), remaining_dofs));
@@ -257,8 +257,11 @@ namespace py_dealii
     auto system = nb::class_<SystemElement, Element>(module, "FESystem");
     system
       .def(nb::new_([checked_base, make_system](
-                      const nb::typed<nb::handle, ScalarElement> base,
+                      const nb::handle base,
                       const nb::typed<nb::handle, nb::int_> multiplicity) {
+        const DiscontinuousElement *discontinuous = nullptr;
+        if (nb::try_cast(base, discontinuous) && discontinuous)
+          return make_system(*discontinuous, multiplicity);
         return make_system(checked_base(base), multiplicity);
       }), nb::arg("base_element"), nb::arg("multiplicity"))
       .def(nb::new_([checked_base, checked_multiplicity](
@@ -287,6 +290,7 @@ namespace py_dealii
         return nb::tuple(elements);
       })
       .def_prop_ro("is_mixed", &is_mixed_system<dim, spacedim>)
+      .def_prop_ro("is_discontinuous", &is_discontinuous_system<dim, spacedim>)
       .def("system_to_component_index", [](const SystemElement &fe, const unsigned int i) {
         if (i >= fe.n_dofs_per_cell())
           throw nb::index_error("FESystem local DoF index is out of range");

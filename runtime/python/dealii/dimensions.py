@@ -82,7 +82,7 @@ _SUBMODULE_OPERATIONS = {
 }
 
 _LINEAR_OPERATIONS = {
-    "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace", "Function",
+    "Triangulation", "DoFHandler", "FunctionSpace", "VectorFunctionSpace", "TensorFunctionSpace", "Function",
     "Constant", "DirichletBC", "bind_form", "assemble", "assemble_system",
     "rebind",
     "prepare_constraints", "apply_constraints", "update_constraints", "solve", "BlockFunctionSpace",

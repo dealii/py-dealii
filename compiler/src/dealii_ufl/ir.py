@@ -78,6 +78,15 @@ class ParticleProperty:
 
 
 @dataclass(frozen=True)
+class DiscontinuousField:
+    """The row-major value shape of one nonscalar L² form operand."""
+
+    source: Literal["argument", "coefficient"]
+    number: int
+    shape: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class PointwiseForm:
     """One integrand after factoring out the test and trial arguments.
 
@@ -105,6 +114,7 @@ class PointwiseForm:
     particle_properties: tuple[ParticleProperty, ...] = ()
     mixed_layout: MixedArgumentLayout | None = None
     scalar_type: Literal["float64", "complex128"] = "float64"
+    discontinuous_fields: tuple[DiscontinuousField, ...] = ()
 
     def __post_init__(self):
         if self.topological_dimension is None:

@@ -232,3 +232,156 @@ def test_explicit_facet_quadrature_and_stale_local_layout(tmp_path):
     d.DoFRenumbering.Cuthill_McKee(space.dof_handler)
     with pytest.raises(ValueError, match="stale"):
         assembler.interior_face(interface)
+
+
+def aligned_native_sides(space, quadrature, face):
+    plus = native_side(space, quadrature, face.plus_cell, face.plus_face, face.plus_subface)
+    minus = native_side(space, quadrature, face.minus_cell, face.minus_face, face.minus_subface)
+    distances = np.linalg.norm(plus.quadrature_points[:, None] - minus.quadrature_points, axis=2)
+    close(distances.min(axis=1), 0.)
+    return plus, minus, distances.argmin(axis=1)
+
+
+@pytest.mark.parametrize("adaptive", [False, True])
+def test_vector_diffusion_penalty_and_joint_scatter(tmp_path, adaptive):
+    mesh = patch(adaptive=adaptive).triangulation
+    space = d.VectorFunctionSpace(mesh, "DG", 1, components=3)
+    assert space.ufl_element().sobolev_space == ufl.L2
+    assert space.ufl_element().reference_value_shape == (3,)
+    assert all(element.sobolev_space == ufl.L2 for element in space.ufl_element().sub_elements)
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    normal = ufl.FacetNormal(space.ufl_domain())
+    # Nondiagonal penalty exercises coupling between distinct components.
+    penalty = np.array([[3., 1., 0.], [1., 4., .5], [0., .5, 2.]])
+    facet = (ufl.inner(ufl.dot(ufl.as_matrix(penalty.tolist()), ufl.jump(u)), ufl.jump(v))
+             - ufl.inner(ufl.dot(ufl.avg(ufl.grad(u)), normal("+")), ufl.jump(v))
+             - ufl.inner(ufl.dot(ufl.avg(ufl.grad(v)), normal("+")), ufl.jump(u))) * ufl.dS
+    quadrature = d.QGauss(3)
+    opts = dict(cache_dir=tmp_path)
+    local = d.LocalAssembler(facet, quadrature=quadrature, **opts)
+    interfaces = d.FEInterfaceValues(space, quadrature)
+    expected = d.SparseMatrix(d.DoFTools.make_flux_sparsity_pattern(space.dof_handler))
+    for face in space.interior_faces():
+        plus, minus, aligned = aligned_native_sides(space, quadrature, face)
+        jump = np.concatenate((plus.shape_values, -minus.shape_values[aligned]), axis=1)
+        average = .5 * np.concatenate((plus.shape_gradients, minus.shape_gradients[aligned]), axis=1)
+        normal_derivative = np.einsum("qica,qa->qic", average, plus.normal_vectors)
+        penalty_matrix = np.einsum("q,qic,cd,qjd->ij", plus.JxW, jump, penalty, jump)
+        consistency = np.einsum("q,qic,qjc->ij", plus.JxW, jump, normal_derivative)
+        tensor = penalty_matrix - consistency - consistency.T
+        indices = np.concatenate((face.plus_cell.dof_indices, face.minus_cell.dof_indices))
+        expected.add(indices, indices, tensor)
+        joint, actual = local.interior_face(face)
+        order = [list(indices).index(i) for i in joint]
+        close(actual, tensor[np.ix_(order, order)])
+        interfaces.reinit(face)
+        close(interfaces.jump_in_shape_values, jump[:, order])
+        close(interfaces.average_of_shape_gradients, average[:, order])
+    close(dense(d.assemble(facet, quadrature=quadrature, **opts)), dense(expected))
+
+    mass = ufl.inner(u, v) * ufl.dx
+    boundary = ufl.inner(u, v) * ufl.ds
+    load = ufl.dot(ufl.as_vector((1., 2., 3.)), v) * ufl.dx
+    combined = mass + boundary + facet
+    expected_all = dense(d.assemble(mass, **opts)) + dense(d.assemble(boundary, **opts)) + dense(expected)
+    system = d.assemble_system(combined, load, **opts)
+    close(dense(system.matrix), expected_all)
+    close(system.rhs, d.assemble(load, **opts))
+
+
+def test_tensor_traction_and_basis_component_order(tmp_path, monkeypatch):
+    mesh = patch(adaptive=True).triangulation
+    stress_space = d.TensorFunctionSpace(mesh, "DGQ", 1, shape=(3, 2))
+    vector_space = d.VectorFunctionSpace(mesh, "DG", 1, components=3)
+    assert stress_space.ufl_element().reference_value_shape == (3, 2)
+    assert stress_space.finite_element.n_components == 6
+    stress = d.Function(stress_space)
+    values = np.linspace(-.75, 1.25, stress_space.n_dofs)
+    stress.assign(values)
+    v = ufl.TestFunction(vector_space)
+    n = ufl.FacetNormal(mesh.ufl_domain())
+    form = (ufl.inner(ufl.jump(stress, n), ufl.avg(v))
+            + ufl.dot(ufl.avg(ufl.grad(stress))[2, 0, :], ufl.avg(ufl.grad(v))[1, :])) * ufl.dS
+    rule = d.QGauss(3)
+    opts = dict(cache_dir=tmp_path, quadrature=rule)
+    local = d.LocalAssembler(form, **opts)
+    expected = np.zeros(vector_space.n_dofs)
+    stress_cells = {cell.active_cell_index: cell for cell in stress_space.active_cells()}
+    evaluator = d.FEInterfaceValues(stress_space, rule)
+    for face in vector_space.interior_faces():
+        plus, minus, aligned = aligned_native_sides(vector_space, rule, face)
+        vector_cells = (face.plus_cell, face.minus_cell)
+        tensor_cells = [stress_cells[cell.active_cell_index] for cell in vector_cells]
+        tp = native_side(stress_space, rule, tensor_cells[0], face.plus_face, face.plus_subface)
+        tm = native_side(stress_space, rule, tensor_cells[1], face.minus_face, face.minus_subface)
+        sources = (tp, tm)
+        coefficients = [values[cell.dof_indices] for cell in tensor_cells]
+        tensors = [side.get_function_values(stress).reshape(-1, 3, 2) for side in sources]
+        gradients = [np.einsum("qica,i->qca", side.shape_gradients, values)
+                     for side, values in zip(sources, coefficients, strict=True)]
+        traction = np.einsum("qca,qa->qc", tensors[0] - tensors[1][aligned], plus.normal_vectors)
+        gradient = .5 * (gradients[0][:, 4] + gradients[1][aligned, 4])
+        expected_local = []
+        for cell, values_side, grad_side in (
+                (vector_cells[0], plus.shape_values, plus.shape_gradients),
+                (vector_cells[1], minus.shape_values[aligned], minus.shape_gradients[aligned])):
+            contribution = .5 * (np.einsum("q,qic,qc->i", plus.JxW, values_side, traction)
+                                 + np.einsum("q,qia,qa->i", plus.JxW, grad_side[:, :, 1], gradient))
+            expected[cell.dof_indices] += contribution
+            expected_local.extend(zip(cell.dof_indices, contribution, strict=True))
+        local_indices, rhs = local.interior_face(face)
+        ordered = dict(expected_local)
+        close(rhs, [ordered[index] for index in local_indices])
+
+        evaluator.reinit(tensor_cells[0], face.plus_face, face.plus_subface,
+                         tensor_cells[1], face.minus_face, face.minus_subface)
+        assert evaluator.plus.shape_values.shape[2:] == (3, 2)
+        assert evaluator.plus.shape_gradients.shape[2:] == (3, 2, 2)
+        close(evaluator.plus.get_function_values(stress), tensors[0])
+        close(evaluator.get_jump_in_function_values(stress), tensors[0] - tensors[1][aligned])
+        close(evaluator.plus.get_function_gradients(stress), gradients[0].reshape(-1, 3, 2, 2))
+    close(d.assemble(form, **opts), expected)
+    stress.assign(2. * values)
+    close(d.assemble(form, **opts), 2. * expected)
+
+    volume = stress[2, 0] * v[0] * ufl.dx
+    boundary = stress[0, 1] * v[1] * ufl.ds
+    expected_all = d.assemble(volume, cache_dir=tmp_path) + d.assemble(boundary, cache_dir=tmp_path)
+    snapshots = []
+    original_snapshot = stress.snapshot
+
+    def capture():
+        snapshots.append(stress)
+        return original_snapshot()
+
+    monkeypatch.setattr(stress, "snapshot", capture)
+    close(d.assemble(volume + boundary + form, cache_dir=tmp_path), expected_all + 2. * expected)
+    assert snapshots == [stress]
+
+    uniform = np.empty(stress_space.n_dofs)
+    constant_tensor = np.array([1., 2., 3., 5., 7., 11.])
+    element = stress_space.finite_element
+    local_components = [element.system_to_component_index(i)[0]
+                        for i in range(element.n_dofs_per_cell())]
+    for cell in stress_space.active_cells():
+        uniform[cell.dof_indices] = constant_tensor[local_components]
+    stress.assign(uniform)
+    close(d.assemble(form, **opts), 0.)
+
+    trial, test = ufl.TrialFunction(stress_space), ufl.TestFunction(stress_space)
+    tensor_matrix = d.assemble(ufl.inner(ufl.jump(trial), ufl.jump(test)) * ufl.dS, **opts)
+    assert tensor_matrix.shape == (stress_space.n_dofs, stress_space.n_dofs)
+    close(dense(tensor_matrix), dense(tensor_matrix).T)
+    close(dense(tensor_matrix).sum(axis=1), 0.)
+
+
+def test_vector_interior_preflight_rejects_unrelated_layouts(tmp_path):
+    mesh = patch().triangulation
+    first = d.VectorFunctionSpace(mesh, "DG", 1, components=3)
+    second = d.VectorFunctionSpace(mesh, "DG", 1, components=3)
+    u, v = ufl.TrialFunction(first), ufl.TestFunction(second)
+    cache = tmp_path / "jit"
+    with pytest.raises(ValueError, match="same DoF handler"):
+        d.assemble(ufl.inner(ufl.jump(u), ufl.jump(v)) * ufl.dS,
+                   cache_dir=cache, compiler="missing-compiler")
+    assert not cache.exists()
