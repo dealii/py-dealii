@@ -39,6 +39,8 @@ namespace py_dealii
     unsigned int n_children() const;
     dealii::types::boundary_id boundary_id() const;
     void set_boundary_id(std::uint64_t boundary_id) const;
+    dealii::types::manifold_id manifold_id() const;
+    void set_manifold_id(std::uint64_t manifold_id) const;
 
     static void mark_boundary(const std::shared_ptr<Mesh> &owner,
                               const std::function<bool(const CellPoint &)> &predicate,

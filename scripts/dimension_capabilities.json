@@ -18,7 +18,7 @@
       "prepare_coarsening_and_refinement": "native", "execute_coarsening_and_refinement": "native"
     },
     "TriangulationCell": {"children": null, "face": "TriangulationFace", "faces": "TriangulationFace", "neighbor": "TriangulationFace", "neighbor_is_coarser": "TriangulationFace", "neighbor_of_coarser_neighbor": "TriangulationFace", "neighbor_face_no": "TriangulationFace", "neighbor_child_on_subface": "TriangulationFace", "refine_flag": "TriangulationFace", "set_refine_flag": "TriangulationFace", "clear_refine_flag": "TriangulationFace", "coarsen_flag": "TriangulationFace", "set_coarsen_flag": "TriangulationFace", "clear_coarsen_flag": "TriangulationFace"},
-    "TriangulationFace": {"boundary_id": null, "set_boundary_id": null, "at_boundary": null, "center": null, "n_children": null},
+    "TriangulationFace": {"boundary_id": null, "set_boundary_id": null, "manifold_id": null, "set_manifold_id": null, "at_boundary": null, "center": null, "n_children": null},
     "FEPointEvaluation": {"reinit": null, "evaluate": null, "evaluate_local": null, "values": null, "gradients": null},
     "BlockFunctionSpace": {"spaces": null, "dof_handlers": null, "domains": null, "block_sizes": null, "block_offsets": null, "n_dofs": null},
     "DoFHandler": {"active_cells": "native", "cells": "native", "distribute_dofs": null, "n_dofs": null, "plot": "TriangulationFace"},
@@ -60,7 +60,7 @@
     {"operations": ["VectorFunctionSpace"], "tested": ["interval", "curve2", "curve3", "quad", "surface", "volume"], "unsupported": ["triangle"]},
     {"operations": ["TriangulationCell", "TriangulationCell.children", "Triangulation.active_cells", "Triangulation.cells", "DoFCell", "DoFCell.dof_indices", "DoFCell.get_dof_values", "DoFHandler.active_cells", "DoFHandler.cells", "FunctionSpace.active_cells", "FEValues"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["TriangulationFace", "TriangulationCell.face", "TriangulationCell.faces", "TriangulationCell.neighbor", "TriangulationCell.neighbor_is_coarser", "TriangulationCell.neighbor_of_coarser_neighbor", "TriangulationCell.neighbor_face_no", "TriangulationCell.neighbor_child_on_subface", "TriangulationCell.refine_flag", "TriangulationCell.set_refine_flag", "TriangulationFace.boundary_id", "TriangulationFace.set_boundary_id", "Triangulation.mark_boundary", "Triangulation.plot", "Triangulation.prepare_coarsening_and_refinement", "Triangulation.execute_coarsening_and_refinement", "FEFaceValues", "FESubfaceValues"], "tested": ["quad", "triangle"]},
-    {"operations": ["Triangulation.set_manifold", "Triangulation.set_all_manifold_ids_on_boundary", "TriangulationCell.coarsen_flag", "TriangulationCell.clear_coarsen_flag", "SphericalManifold"], "tested": ["quad"]},
+    {"operations": ["TriangulationFace.manifold_id", "TriangulationFace.set_manifold_id", "Triangulation.set_manifold", "Triangulation.set_all_manifold_ids_on_boundary", "TriangulationCell.coarsen_flag", "TriangulationCell.clear_coarsen_flag", "SphericalManifold"], "tested": ["quad"]},
     {"operations": ["TriangulationCell.set_coarsen_flag"], "tested": ["quad"], "unsupported": ["triangle"]},
     {"operations": ["FEValues.reinit", "FEValues.JxW", "FEValues.quadrature_points", "FEValues.shape_values", "FEValues.shape_gradients", "FEValues.get_function_values", "FEValues.get_function_gradients"], "tested": ["quad", "triangle", "volume"]},
     {"operations": ["FEInterfaceValues", "InteriorFace", "FunctionSpace.interior_faces"], "tested": ["quad", "volume"]},

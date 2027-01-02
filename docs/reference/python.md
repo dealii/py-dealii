@@ -324,6 +324,25 @@ accept integer IDs from zero up to the reserved interior ID, exclusive.
 Booleans, out-of-range IDs, interior faces and stale faces raise an exception.
 The setter edits the selected face and preserves its manifold ID.
 
+To label the geometry of one face, assign `face.manifold_id` or call
+`face.set_manifold_id(manifold_id)`. Both accept integers through the native
+flat manifold ID and preserve the face's boundary ID. Attach a manifold to
+that ID with `tria.set_manifold` before refinement to apply its geometry to
+new face vertices. For example, on a five-by-five unit square, the following
+curves the central segment on the bottom edge.
+
+```python
+for cell in tria.active_cells():
+    for face in cell.faces():
+        if face.at_boundary and np.allclose(face.center, (0.5, 0.0)):
+            face.set_manifold_id(1)
+tria.set_manifold(1, dealii.SphericalManifold((0.5, 0.3)))
+tria.refine_global(1)
+```
+
+The read and write operations raise if a face handle became stale after a
+triangulation change.
+
 `tria.mark_boundary(predicate, boundary_id=...)` passes the physical center of
 each boundary face in the all-level traversal to `predicate`, including
 inactive parent faces. A match updates that face alone. For a predicate that
