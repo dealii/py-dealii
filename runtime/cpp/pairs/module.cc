@@ -4,6 +4,7 @@
 #include "discretization/fe_point_evaluation.h"
 #include "discretization/index_set.h"
 #include "discretization/mesh_motion.h"
+#include "discretization/native_types.h"
 #include "discretization/point_values.h"
 #include "discretization/quadrature_data.h"
 #include "discretization/sparsity_patterns.h"
@@ -42,6 +43,21 @@ NB_MODULE(_native, module)
   py_dealii::register_index_set(module);
   py_dealii::register_parameter_handler(module);
   py_dealii::linear::register_solver_data(module);
+
+  using Smoothing = py_dealii::MeshSmoothing;
+  nb::enum_<Smoothing>(module, "MeshSmoothing", nb::is_flag())
+    .value("none", Smoothing::none)
+    .value("limit_level_difference_at_vertices", Smoothing::limit_level_difference_at_vertices)
+    .value("eliminate_unrefined_islands", Smoothing::eliminate_unrefined_islands)
+    .value("patch_level_1", Smoothing::patch_level_1)
+    .value("coarsest_level_1", Smoothing::coarsest_level_1)
+    .value("allow_anisotropic_smoothing", Smoothing::allow_anisotropic_smoothing)
+    .value("eliminate_refined_inner_islands", Smoothing::eliminate_refined_inner_islands)
+    .value("eliminate_refined_boundary_islands", Smoothing::eliminate_refined_boundary_islands)
+    .value("do_not_produce_unrefined_islands", Smoothing::do_not_produce_unrefined_islands)
+    .value("smoothing_on_refinement", Smoothing::smoothing_on_refinement)
+    .value("smoothing_on_coarsening", Smoothing::smoothing_on_coarsening)
+    .value("maximum_smoothing", Smoothing::maximum_smoothing);
   py_dealii::register_mpi_communicators(module);
 
   std::map<std::pair<int, int>, std::string> modules;

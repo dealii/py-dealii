@@ -110,9 +110,11 @@ class _Domain(ufl.Mesh):
 class Triangulation:
     """Own a serial native grid with an optional borrowed MPI communicator."""
 
-    def __init__(self, *, comm=_UNSPECIFIED_COMM):
+    def __init__(self, *, comm=_UNSPECIFIED_COMM, smoothing=None):
         comm = _resolve_communicator(comm)
-        self._initialize_handle(_native().Triangulation(), comm)
+        constructor = _native().Triangulation
+        handle = constructor() if smoothing is None else constructor(smoothing=smoothing)
+        self._initialize_handle(handle, comm)
 
     def _initialize_handle(self, handle, comm):
         self._comm = comm
@@ -132,6 +134,11 @@ class Triangulation:
     @property
     def spacedim(self):
         return self._handle.spacedim
+
+    @property
+    def smoothing(self):
+        """Return the native mesh smoothing flags selected during construction."""
+        return self._handle.smoothing
 
     @property
     def generation(self):

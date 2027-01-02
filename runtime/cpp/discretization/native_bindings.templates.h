@@ -31,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <typeinfo>
 
 namespace nb = nanobind;
 
@@ -76,10 +77,13 @@ namespace py_dealii
     using SystemElement = dealii::FESystem<dim, spacedim>;
 
     auto triangulation = nb::class_<Mesh>(module, "Triangulation", nb::is_weak_referenceable());
-    triangulation.def(nb::init<>())
+    triangulation.def(nb::init<MeshSmoothing>(), nb::arg("smoothing") = MeshSmoothing::none)
       .def_prop_ro("dim", [](const Mesh &) { return Mesh::dimension; })
       .def_prop_ro("spacedim", [](const Mesh &) { return Mesh::space_dimension; })
       .def_prop_ro("generation", &Mesh::generation)
+      .def_prop_ro("smoothing", [](const Mesh &mesh) {
+        return static_cast<MeshSmoothing>(mesh.native().get_mesh_smoothing());
+      })
       .def("reference_cell", &Mesh::reference_cell)
       .def("get_default_mapping", [](const Mesh &mesh) -> const Mapping & {
         mesh.native_reference_cell();
@@ -106,7 +110,14 @@ namespace py_dealii
       .def("_maximal_cell_diameter", [](const Mesh &mesh, const Mapping &mapping) {
         return dealii::GridTools::maximal_cell_diameter(mesh.native(), mapping);
       }, nb::arg("mapping"))
-      .def("boundary_ids", &Mesh::boundary_ids);
+      .def("boundary_ids", &Mesh::boundary_ids)
+      .def("_diameter", [](const Mesh &mesh) {
+        if (typeid(mesh.native()) != typeid(typename Mesh::Native))
+          throw std::invalid_argument("GridTools.diameter requires a serial triangulation");
+        if (mesh.native().n_active_cells() == 0)
+          throw std::invalid_argument("GridTools.diameter requires a populated triangulation");
+        return dealii::GridTools::diameter(mesh.native());
+      });
 
     if constexpr (dim == spacedim)
       triangulation.def("subdivided_hyper_rectangle", &Mesh::subdivided_hyper_rectangle,
