@@ -398,6 +398,24 @@ keep their original selections and values. Reprepare these snapshots to use
 new markers. Facet assembly should read current IDs when selecting faces for
 an assembly pass.
 
+### Independent triangulation copies
+
+Use `mesh2 = mesh.copy()` to create a new serial planar quadrilateral
+triangulation. Use `mesh2.copy_triangulation(mesh)` when the destination
+already exists and is empty. A new copy inherits the source's borrowed
+communicator. An explicit destination keeps its communicator and requires
+the same ranks in the same order as the source.
+
+The native copy preserves vertices, the refinement hierarchy, boundary and
+material IDs, manifold IDs and cloned manifold objects, and cell flags.
+Native cell user flags and indices follow deal.II's copy rules. Native
+user-pointer values still refer to the same user-owned objects. Signal subscriptions
+stay with the triangulation on which they were registered.
+
+The destination receives its own generation and UFL domain. Distribute
+DoFs on it and construct its fields and constraints with that new layout.
+Either mesh can then be adapted independently.
+
 ## DoF renumbering
 
 ```text wrap

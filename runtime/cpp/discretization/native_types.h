@@ -28,6 +28,9 @@ namespace py_dealii
     static constexpr int space_dimension = Native::space_dimension;
 
     void
+    copy_triangulation(const TriangulationHandle &source);
+
+    void
     generate_unit_square(unsigned int nx, unsigned int ny, bool colorize);
 
     void
@@ -241,6 +244,9 @@ namespace py_dealii
 
   template <>
   void TriangulationHandle<2, 2>::read_msh(std::istream &);
+
+  template <>
+  void TriangulationHandle<2, 2>::copy_triangulation(const TriangulationHandle<2, 2> &);
 
   template <>
   void TriangulationHandle<2, 2>::generate_unit_square(unsigned int, unsigned int, bool);

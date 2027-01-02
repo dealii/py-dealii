@@ -24,6 +24,12 @@ namespace py_dealii
   {
     auto [triangulation, handler] = register_discretization<2, 2>(module);
     triangulation
+      .def("copy_triangulation", &Mesh::copy_triangulation, nb::arg("source"))
+      .def("copy", [](const Mesh &source) {
+        auto result = std::make_shared<Mesh>();
+        result->copy_triangulation(source);
+        return result;
+      })
       .def("has_affine_cells", &Mesh::has_affine_cells)
       .def("hyper_cube", &Mesh::hyper_cube,
            nb::arg("left") = 0.0, nb::arg("right") = 1.0, nb::kw_only(),

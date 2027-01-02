@@ -12,6 +12,24 @@ namespace py_dealii
 {
   template <>
   void
+  TriangulationHandle<2, 2>::copy_triangulation(const TriangulationHandle<2, 2> &source)
+  {
+    if (&source == this)
+      throw std::invalid_argument("the source and destination triangulations must be distinct");
+    if (triangulation.n_cells() != 0)
+      throw std::invalid_argument("the destination triangulation must be empty");
+    const auto &input = source.native();
+    if (input.n_active_cells() == 0)
+      throw std::invalid_argument("the source triangulation must contain cells");
+    if (!source.native_reference_cell().is_hyper_cube())
+      throw std::invalid_argument("copy_triangulation requires a quadrilateral source");
+    triangulation.copy_triangulation(input);
+    ++mesh_generation;
+    note_flags_change();
+  }
+
+  template <>
+  void
   TriangulationHandle<2, 2>::hyper_cube(const double left, const double right, const bool colorize)
   {
     if (triangulation.n_cells() != 0)
