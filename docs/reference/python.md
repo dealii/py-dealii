@@ -2640,11 +2640,11 @@ builder and prevents solving its previously assembled systems.
 
 On a scalar nodal space, `DirichletBC` also accepts expressions such as
 `ufl.dot(x, x)` with `x = ufl.SpatialCoordinate(space.triangulation)`.
-The supported subset is real literals, indexed physical coordinates, sums,
-products, quotients, powers, exponentials and real `dot` or `inner`
-contractions. Coordinates
-must use the space's triangulation. Expressions containing arguments,
-coefficients, symbolic constants or other unsupported terminals raise
+The supported subset includes real literals, indexed physical coordinates,
+scalar runtime constants, arithmetic, `exp`, `sin`, `cos`, real `dot` and
+`inner` contractions, comparisons, conjunctions and conditionals. Coordinates
+and constants must use the space's triangulation. Form arguments, field
+coefficients, unbound UFL constants and other unsupported terminals raise
 `ValueError`, as do tensor-valued expressions.
 
 `assemble_system` and `s.prepare_constraints(space, bcs=(), *, mapping=None)`
@@ -2654,6 +2654,25 @@ at the selected support points. Conditions that meet at a DoF must prescribe
 the same value. Hanging-node relations take precedence over direct values at
 dependent DoFs. After a mesh change, DoF redistribution or DoF renumbering,
 rebuild the space and its conditions before preparing constraints again.
+
+For time-dependent data, construct the expression and condition once. Assign
+the new physical time to the same scalar `d.Constant` before interpolating
+boundary values or preparing constraints again.
+
+```python
+s = d.Dimensions(2)
+time = d.DiscreteTime(0.0, 1.0, 0.125)
+t = d.Constant(V.triangulation, 0.0)
+bc = d.DirichletBC(V, ufl.sin(4.0 * np.pi * t), "on_boundary")
+t.assign(time.get_next_time())
+constraints = s.prepare_constraints(V, [bc])
+```
+
+Each evaluation uses a snapshot of the participating constants and requires no
+form compilation. A Python callable can also read the current time. Earlier
+boundary maps and constraints keep their captured values. Assigning a new
+time changes the trace values while the constrained DoFs are still determined
+by the space and boundary selection, including where the trace evaluates to zero.
 
 A discrete `Function` must use the exact scalar `FunctionSpace` passed to
 `DirichletBC` and used by the system. For example, assign nodal data in global
