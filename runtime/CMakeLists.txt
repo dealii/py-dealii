@@ -48,6 +48,7 @@ nanobind_add_module(_native
   cpp/discretization/cell_data.cc
   cpp/discretization/cell_data_bindings.cc
   cpp/discretization/face_data_bindings.cc
+  cpp/discretization/common_cells_bindings.cc
   cpp/discretization/step_one_grids.cc
   cpp/discretization/triangulation_cells.cc
   cpp/discretization/triangulation_cell_bindings.cc
@@ -124,6 +125,17 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:test_msh_reference>"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/msh/skew-triangles-2.2.msh"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/msh/skew-quadrilateral-4.1.msh"
+  )
+
+  add_executable(test_reference_common_cells ../tests/discretization/reference_common_cells.cc)
+  target_include_directories(test_reference_common_cells PRIVATE cpp)
+  target_link_libraries(test_reference_common_cells PRIVATE dealii::dealii)
+  add_test(
+    NAME native_common_cells
+    COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$<TARGET_FILE_DIR:_native>"
+            "${Python_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/discretization/native_common_cells_check.py"
+            "$<TARGET_FILE:test_reference_common_cells>"
   )
 
   add_executable(test_native_cells

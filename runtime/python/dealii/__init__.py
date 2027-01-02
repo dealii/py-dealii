@@ -7,6 +7,7 @@ from .action import apply
 from .binding.rebind import rebind
 from .block_function_space import BlockFunctionSpace
 from .cell_data import CellData, GridRefinement
+from .common_cells import common_cells
 from .data_out import DataOut, write_vtu
 from .derivative_approximation import DerivativeApproximation
 from .dimensions import Dimensions, _NATIVE_EXPORTS
@@ -124,6 +125,7 @@ __all__ = [
     "rebind",
     "cell_max",
     "cell_min",
+    "common_cells",
     "quadrature_max",
     "quadrature_min",
     "assemble_system",

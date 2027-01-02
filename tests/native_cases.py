@@ -85,6 +85,7 @@ CASES = {
         "native_quadrature": ("test_native_quadrature",),
         "native_discrete_time": ("_native", "test_reference_discrete_time"),
         "native_manifold": ("_native", "test_reference_manifold"),
+        "native_common_cells": ("_native", "test_reference_common_cells"),
         "native_grid_in": ("_native", "test_ucd_reference"),
         "native_gmsh_streams": ("_native", "test_msh_reference"),
         "native_cells": ("test_native_cells",),

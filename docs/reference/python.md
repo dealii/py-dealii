@@ -905,6 +905,36 @@ For a function outside the target finite element space, interior values
 carry interpolation error. An L² projection would instead impose a
 variational condition on the error.
 
+## Comparing related triangulations
+
+`d.GridTools.get_finest_common_cells(first, second)` traverses deal.II's
+finest common pairs in native order. Pass two triangulations or two
+DoF handlers with numbered DoFs of the same dimension. A pair may contain an
+inactive parent from the more refined mesh. The native traversal order
+can differ from either mesh's active-cell ordering.
+
+`d.common_cells(V1, V2)` takes two function spaces and recursively expands
+each native pair until both cells are active. A coarse active cell may
+occur once for each finer cell it overlaps. Every returned tuple preserves
+the order of the input spaces. To integrate once over each region, use the
+cell with the larger level. When the levels agree either cell covers the
+same region.
+
+```python
+for first, second in d.common_cells(V_old, V_new):
+    integration_cell = first if first.level >= second.level else second
+```
+
+These traversals support serial planar quadrilateral and volume hexahedral
+meshes with isotropic refinement. Use independent copies of the same
+coarse mesh. The traversal checks ordered coarse-cell geometry,
+connectivity and the overlapping degree-one mapped geometry. Optional
+`first_mapping` and `second_mapping` accept `MappingQ1()` or `MappingQ(1)`.
+The iterator retains both owners and checks both topology and geometry
+revisions, plus the numbering revision for a DoF traversal. Recreate it
+after adapting or moving either mesh, or after redistributing or
+renumbering either DoF handler.
+
 ## Solution transfer
 
 ```text wrap
