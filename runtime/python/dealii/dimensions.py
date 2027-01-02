@@ -31,6 +31,7 @@ _SHARED_EXPORTS = {
     "Patterns": "parameter_handler",
     "ComponentMask": "kelly_estimator",
     "DiscreteTime": "_native",
+    "TimerOutput": "timer_output",
     "IndexSet": "index_set",
     "MergeConflictBehavior": "_native",
     "ConvergenceTable": "convergence_table",
@@ -339,7 +340,10 @@ class Dimensions:
 
     def __getattr__(self, name):
         if name in _SHARED_EXPORTS:
-            return getattr(import_module(f".{_SHARED_EXPORTS[name]}", __package__), name)
+            operation = getattr(import_module(f".{_SHARED_EXPORTS[name]}", __package__), name)
+            if name == "TimerOutput" and self.comm is not None:
+                return _in_dimensions(operation, (self.dim, self.spacedim), self.comm)
+            return operation
         pair = self.dim, self.spacedim
         if name in _NAMESPACES:
             return _OperationNamespace(pair, name)

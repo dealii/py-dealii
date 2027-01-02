@@ -27,6 +27,7 @@ namespace py_dealii
   void register_quadrature(nb::module_ &);
   void register_multigrid_components(nb::module_ &);
   void register_discrete_time(nb::module_ &);
+  void register_timer_output(nb::module_ &);
 
 #define PY_DEALII_PAIR(dim, spacedim) void register_pair_##dim##_##spacedim(nb::module_ &);
 #include "native_pairs.inc"
@@ -75,6 +76,7 @@ NB_MODULE(_native, module)
   py_dealii::register_quadrature(module);
   py_dealii::register_fe_point_evaluation(module);
   py_dealii::register_discrete_time(module);
+  py_dealii::register_timer_output(module);
 
   module.def("_for_dimensions", [modules = std::move(modules)](const int dim, const int spacedim) -> nb::object {
     const auto entry = modules.find({dim, spacedim});
